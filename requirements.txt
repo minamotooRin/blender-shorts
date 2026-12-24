@@ -6,3 +6,5 @@ taichi>=1.7.4
 opencv-python-headless
 OpenEXR
 astropy
+basemap-data
+geonamescache

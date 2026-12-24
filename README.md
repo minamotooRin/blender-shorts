@@ -4,7 +4,7 @@
 
 | 短片 | 内容 | 状态 |
 | --- | --- | --- |
-| [对视](films/duishi/) | 从普朗克尺度一路拉远到整个可观测宇宙，5 分钟，1080p，30 帧 | 方案与四张样张已完成 |
+| [对视](films/duishi/) | 从普朗克尺度一路拉远到整个可观测宇宙，5 分钟，1080p，30 帧 | 方案与样张已完成，等基调确认后开工 |
 
 ## 目录
 
@@ -13,6 +13,7 @@ shortkit/           公用工具
   blender.py        Blender 场景、材质、体积和渲染设置，自动选用显卡
   lumen.py          体积渲染器，同一份代码可在处理器和显卡上运行
   noise.py          带限噪声
+  raster.py         正交俯视光栅化
   grade.py          统一成像：曝光、光晕、颗粒、胶片曲线
 films/<片名>/
   film.json         规格、分镜和每张样张的参数
@@ -43,3 +44,7 @@ python films/duishi/render.py --still 14 --res 3840x2160 --samples 256 --device 
 - 渲染帧、模拟缓存和 `.blend` 不进版本库，都能由脚本重新生成。缓存默认在各短片的 `cache/`，可用环境变量 `SHORTS_CACHE` 改到别的磁盘。
 - 新短片：在 `films/` 下新建文件夹，照 `films/duishi/` 的结构放 `film.json`、`render.py`、`shots/` 和 `docs/`。
 - 用到外部数据时，在该短片的 `docs/` 里写明来源和许可。
+
+## 许可
+
+代码以 [MIT](LICENSE) 许可发布。外部数据按各自的许可使用，见各短片的说明。
