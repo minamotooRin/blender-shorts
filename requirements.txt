@@ -1,0 +1,8 @@
+bpy>=5.0
+numpy
+scipy
+numba
+taichi>=1.7.4
+opencv-python-headless
+OpenEXR
+astropy

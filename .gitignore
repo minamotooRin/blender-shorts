@@ -1,0 +1,15 @@
+# 渲染结果、缓存和大文件不进版本库，可由 render.py 重新生成
+__pycache__/
+*.pyc
+films/*/cache/
+films/*/out/
+*.exr
+*.vdb
+*.npz
+*.npy
+*.blend
+*.blend1
+*.mp4
+*.mov
+.DS_Store
+.venv/

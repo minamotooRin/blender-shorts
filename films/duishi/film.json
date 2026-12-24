@@ -1,0 +1,591 @@
+{
+ "title": "对视",
+ "fps": 30,
+ "width": 1920,
+ "height": 1080,
+ "seconds": 300,
+ "shots": [
+  {
+   "id": 1,
+   "name": "时空起伏",
+   "width_m": [
+    1e-35,
+    1e-33
+   ],
+   "seconds": 11,
+   "tool": "volume",
+   "clock": "1e-43 秒",
+   "basis": "理论，外观转译",
+   "action": "没有上下，也没有物体，几何本身在翻涌"
+  },
+  {
+   "id": 2,
+   "name": "荒原（留白）",
+   "width_m": [
+    1e-33,
+    1e-18
+   ],
+   "seconds": 9,
+   "tool": "sky",
+   "clock": "随尺度放慢",
+   "basis": "理论；没有已知结构",
+   "action": "起伏按尺度反比平息，最后只剩寂静"
+  },
+  {
+   "id": 3,
+   "name": "夸克与胶子",
+   "width_m": [
+    1e-18,
+    2e-15
+   ],
+   "seconds": 13,
+   "tool": "volume",
+   "clock": "1e-23 秒",
+   "basis": "实验与格点计算，外观转译",
+   "action": "三个夸克把周围的真空起伏推开；胶子场绷成一束后断开，生出新的夸克对"
+  },
+  {
+   "id": 4,
+   "name": "碳原子核",
+   "width_m": [
+    2e-15,
+    2e-14
+   ],
+   "seconds": 8,
+   "tool": "volume",
+   "clock": "1e-22 秒",
+   "basis": "计算与实验相符，外观转译",
+   "action": "三团 α 粒子排成三角形颤动，缩成黑暗里的一粒"
+  },
+  {
+   "id": 5,
+   "name": "原子的空",
+   "width_m": [
+    2e-14,
+    3e-11
+   ],
+   "seconds": 4,
+   "tool": "volume",
+   "clock": "1e-20 秒",
+   "basis": "观测",
+   "action": "三个数量级里几乎什么都没有"
+  },
+  {
+   "id": 6,
+   "name": "电子云",
+   "width_m": [
+    3e-11,
+    5e-10
+   ],
+   "seconds": 7,
+   "tool": "volume",
+   "clock": "1e-17 秒",
+   "basis": "观测，外观转译",
+   "action": "碳原子的电子云漫进来，与相邻原子连成一片"
+  },
+  {
+   "id": 7,
+   "name": "视黄醛转身",
+   "width_m": [
+    5e-10,
+    3e-09
+   ],
+   "seconds": 11,
+   "tool": "volume",
+   "clock": "5e-14 秒",
+   "basis": "观测，外观转译",
+   "action": "画面明暗起伏一次，分子链突然扭转"
+  },
+  {
+   "id": 8,
+   "name": "信号级联",
+   "width_m": [
+    3e-09,
+    4e-07
+   ],
+   "seconds": 11,
+   "tool": "volume",
+   "clock": "0.01 秒",
+   "basis": "观测，外观转译",
+   "action": "一个视紫红质被激活，约 16 个信使蛋白依次启动"
+  },
+  {
+   "id": 9,
+   "name": "颜色出现",
+   "width_m": [
+    4e-07,
+    3e-06
+   ],
+   "seconds": 5,
+   "tool": "cycles",
+   "clock": "0.01 秒",
+   "basis": "观测",
+   "action": "跨过可见光波长，灰色里渗出第一抹颜色"
+  },
+  {
+   "id": 10,
+   "name": "细胞器",
+   "width_m": [
+    3e-06,
+    3e-05
+   ],
+   "seconds": 7,
+   "tool": "cycles",
+   "clock": "0.5 秒",
+   "basis": "观测",
+   "action": "线粒体伸缩，囊泡沿细胞骨架运送膜盘材料"
+  },
+  {
+   "id": 11,
+   "name": "视杆之林",
+   "width_m": [
+    3e-05,
+    0.0003
+   ],
+   "seconds": 7,
+   "tool": "cycles",
+   "clock": "0.1 秒",
+   "basis": "观测",
+   "action": "上万根视杆的端面铺成一片；经过尺度中点 0.12 毫米"
+  },
+  {
+   "id": 12,
+   "name": "神经电信号",
+   "width_m": [
+    0.0003,
+    0.002
+   ],
+   "seconds": 7,
+   "tool": "volume",
+   "clock": "0.01 秒",
+   "basis": "观测；脉冲亮度为转译",
+   "action": "树突交叠成网，脉冲沿轴突汇向视神经"
+  },
+  {
+   "id": 13,
+   "name": "微血管",
+   "width_m": [
+    0.002,
+    0.01
+   ],
+   "seconds": 6,
+   "tool": "cycles",
+   "clock": "1 秒",
+   "basis": "观测",
+   "action": "红细胞排成单列挤过毛细血管"
+  },
+  {
+   "id": 14,
+   "name": "眼睛",
+   "width_m": [
+    0.01,
+    0.15
+   ],
+   "seconds": 14,
+   "tool": "cycles",
+   "clock": "1 秒",
+   "basis": "观测",
+   "action": "反光膜亮起，眼睛与镜头对视，缓缓眨眼"
+  },
+  {
+   "id": 15,
+   "name": "皮肤与来客",
+   "width_m": [
+    0.15,
+    1.5
+   ],
+   "seconds": 7,
+   "tool": "cycles",
+   "clock": "1 秒",
+   "basis": "观测",
+   "action": "水膜沿褶皱流下，藤壶伸出蔓足"
+  },
+  {
+   "id": 16,
+   "name": "母与子",
+   "width_m": [
+    1.5,
+    30.0
+   ],
+   "seconds": 15,
+   "tool": "cycles",
+   "clock": "1 秒",
+   "basis": "观测",
+   "action": "母鲸与幼鲸；一次呼气，海水发出蓝光"
+  },
+  {
+   "id": 17,
+   "name": "夜里的大迁徙",
+   "width_m": [
+    30.0,
+    600.0
+   ],
+   "seconds": 9,
+   "tool": "cycles",
+   "clock": "2 秒",
+   "basis": "观测",
+   "action": "浮游动物升到水面，鱼群划出蓝光"
+  },
+  {
+   "id": 18,
+   "name": "父岛",
+   "width_m": [
+    600.0,
+    20000.0
+   ],
+   "seconds": 7,
+   "tool": "cycles",
+   "clock": "10 秒",
+   "basis": "观测",
+   "action": "浪碎成白线，海蚀崖和港湾显形"
+  },
+  {
+   "id": 19,
+   "name": "海的纹理",
+   "width_m": [
+    20000.0,
+    300000.0
+   ],
+   "seconds": 7,
+   "tool": "planet",
+   "clock": "5 分钟",
+   "basis": "观测",
+   "action": "内波掠过岛链，涡旋卷起浮游植物"
+  },
+  {
+   "id": 20,
+   "name": "雷暴",
+   "width_m": [
+    300000.0,
+    3000000.0
+   ],
+   "seconds": 8,
+   "tool": "volume",
+   "clock": "5 分钟",
+   "basis": "观测",
+   "action": "闪电从云内部照亮云顶，列岛灯火进入画面"
+  },
+  {
+   "id": 21,
+   "name": "气辉",
+   "width_m": [
+    3000000.0,
+    12000000.0
+   ],
+   "seconds": 7,
+   "tool": "volume",
+   "clock": "5 分钟",
+   "basis": "观测",
+   "action": "约 90 千米高的发光大气里，波一圈圈荡开"
+  },
+  {
+   "id": 22,
+   "name": "地球",
+   "width_m": [
+    12000000.0,
+    100000000.0
+   ],
+   "seconds": 8,
+   "tool": "planet",
+   "clock": "1 小时",
+   "basis": "观测",
+   "action": "夜半球、极光环、一线晨光"
+  },
+  {
+   "id": 23,
+   "name": "月球",
+   "width_m": [
+    100000000.0,
+    1000000000.0
+   ],
+   "seconds": 5,
+   "tool": "planet",
+   "clock": "12 小时",
+   "basis": "观测",
+   "action": "半亮的月球从左侧滑入"
+  },
+  {
+   "id": 24,
+   "name": "太阳",
+   "width_m": [
+    1000000000.0,
+    300000000000.0
+   ],
+   "seconds": 9,
+   "tool": "planet",
+   "clock": "12 小时",
+   "basis": "观测",
+   "action": "太阳闯入，日冕物质抛射扫过内太阳系"
+  },
+  {
+   "id": 25,
+   "name": "行星与彗星",
+   "width_m": [
+    300000000000.0,
+    3000000000000.0
+   ],
+   "seconds": 7,
+   "tool": "planet",
+   "clock": "1 个月",
+   "basis": "观测",
+   "action": "行星是带影子的小圆点，彗星拖着两条尾"
+  },
+  {
+   "id": 26,
+   "name": "日球层",
+   "width_m": [
+    3000000000000.0,
+    100000000000000.0
+   ],
+   "seconds": 6,
+   "tool": "volume",
+   "clock": "1 年",
+   "basis": "观测，外观转译",
+   "action": "太阳风的气泡撞上星际介质"
+  },
+  {
+   "id": 27,
+   "name": "奥尔特云（留白）",
+   "width_m": [
+    100000000000000.0,
+    2e+16
+   ],
+   "seconds": 6,
+   "tool": "sky",
+   "clock": "1000 年",
+   "basis": "理论推断",
+   "action": "冰核稀疏到几乎看不见"
+  },
+  {
+   "id": 28,
+   "name": "邻近恒星",
+   "width_m": [
+    2e+16,
+    1e+18
+   ],
+   "seconds": 5,
+   "tool": "sky",
+   "clock": "1 万年",
+   "basis": "观测",
+   "action": "恒星按真实颜色进入画面"
+  },
+  {
+   "id": 29,
+   "name": "恒星托儿所",
+   "width_m": [
+    1e+18,
+    3e+19
+   ],
+   "seconds": 9,
+   "tool": "volume",
+   "clock": "50 万年",
+   "basis": "观测与数值模拟",
+   "action": "分子云坍缩，新星点燃，超新星撑出空腔"
+  },
+  {
+   "id": 30,
+   "name": "银河",
+   "width_m": [
+    3e+19,
+    2e+21
+   ],
+   "seconds": 11,
+   "tool": "sky",
+   "clock": "2000 万年",
+   "basis": "观测，盘面全貌为重建",
+   "action": "盘面正对镜头，约转过一圈"
+  },
+  {
+   "id": 31,
+   "name": "本星系群",
+   "width_m": [
+    2e+21,
+    1.5e+23
+   ],
+   "seconds": 6,
+   "tool": "sky",
+   "clock": "5000 万年",
+   "basis": "观测",
+   "action": "麦哲伦云拖出长流，仙女座星系进入"
+  },
+  {
+   "id": 32,
+   "name": "后发座星系团",
+   "width_m": [
+    1.5e+23,
+    1e+24
+   ],
+   "seconds": 11,
+   "tool": "sky",
+   "clock": "5000 万年",
+   "basis": "观测，透镜尺度自行计算",
+   "action": "移焦到上千个星系，再到它身后被弯曲的光弧"
+  },
+  {
+   "id": 33,
+   "name": "宇宙网",
+   "width_m": [
+    1e+24,
+    5e+25
+   ],
+   "seconds": 12,
+   "tool": "sky",
+   "clock": "逐渐停在今天",
+   "basis": "观测与数值模拟",
+   "action": "物质沿纤维流向节点，颜色退去"
+  },
+  {
+   "id": 34,
+   "name": "全貌",
+   "width_m": [
+    5e+25,
+    "半个天空"
+   ],
+   "seconds": 15,
+   "tool": "sky",
+   "clock": "停在今天",
+   "basis": "观测与数值模拟",
+   "action": "可观测宇宙收成一个完整的圆，定格 7 秒"
+  },
+  {
+   "id": 35,
+   "name": "尾声",
+   "width_m": [
+    "构图不变",
+    "构图不变"
+   ],
+   "seconds": 10,
+   "tool": "sky",
+   "clock": "倒回 138 亿年",
+   "basis": "观测；与开场的联系来自暴胀理论",
+   "action": "光速恢复有限，只剩宇宙 38 万岁时的微光"
+  }
+ ],
+ "stills": {
+  "3": {
+   "script": "shots/s03_gluon.py",
+   "args": [
+    "{out}",
+    "{w}",
+    "{h}",
+    "0"
+   ],
+   "env": {
+    "TH": ".88",
+    "SG": "34",
+    "KEY": "1.2",
+    "AMB": ".005",
+    "NG": "512",
+    "NS": "420"
+   },
+   "grade": {
+    "ev": 0.0,
+    "contrast": 1.05
+   },
+   "needs": []
+  },
+  "14": {
+   "script": "shots/s14_eye.py",
+   "args": [
+    "{out}",
+    "{w}",
+    "{h}",
+    "{spp}"
+   ],
+   "env": {
+    "Q": "1.1"
+   },
+   "spp": 64,
+   "grade": {
+    "ev": 0.35
+   },
+   "needs": []
+  },
+  "30": {
+   "script": "shots/s30_galaxy.py",
+   "args": [
+    "{cache}/hy1100.npz",
+    "{out}",
+    "{w}",
+    "{h}",
+    "42"
+   ],
+   "env": {},
+   "grade": {
+    "ev": 0.6
+   },
+   "needs": [
+    "hy1100"
+   ]
+  },
+  "34": {
+   "script": "shots/s34_universe.py",
+   "args": [
+    "{cache}/slab2160.npz",
+    "{out}",
+    "{w}",
+    "{h}",
+    ".92"
+   ],
+   "env": {
+    "LW": ".55,.75,.85,.80,.62,.45,.32,.22,.15,.10",
+    "GN": "1.1",
+    "GAM": "2.15"
+   },
+   "grade": {
+    "ev": 0.75
+   },
+   "needs": [
+    "web500",
+    "web230",
+    "slab2160"
+   ]
+  }
+ },
+ "sims": {
+  "web500": {
+   "script": "sims/nbody.py",
+   "args": [
+    "256",
+    "384",
+    "500",
+    "32",
+    "11",
+    "{cache}/web500.npz"
+   ],
+   "makes": "web500_grid.npy"
+  },
+  "web230": {
+   "script": "sims/nbody.py",
+   "args": [
+    "256",
+    "384",
+    "230",
+    "32",
+    "23",
+    "{cache}/web230.npz"
+   ],
+   "makes": "web230_grid.npy"
+  },
+  "slab2160": {
+   "script": "sims/skybake.py",
+   "args": [
+    "2160",
+    "{cache}/slab2160.npz"
+   ],
+   "makes": "slab2160.npz"
+  },
+  "hy1100": {
+   "script": "sims/galaxy_hydro.py",
+   "args": [
+    "1100",
+    "215",
+    "{cache}/hy1100"
+   ],
+   "env": {
+    "SN": "16"
+   },
+   "makes": "hy1100.npz"
+  }
+ }
+}
