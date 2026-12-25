@@ -59,7 +59,7 @@ def n3(p,s): # 与 tix.noise3 相同，角点用循环，编译快得多
 @ti.func
 def zoomz(q,L,s,flow,lo,hi,Hh,px,cap=1e9):
     """跨数量级噪声（带符号，带离焦限制）：幅度约 -1..1。第 k 个倍频波长 2^k，只在与画面宽可比时出现；cap：波长超过 2^cap 的倍频淡出（物理上有最大尺度时用）"""
-    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+1; r=0.; tw=1e-6
+    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+2; r=0.; tw=1e-6
     for j in range(n):
         k=k0+j; e=L-k; f=ti.pow(2.,e); w=ss(-hi,-hi+1.6,e)*ss(-lo,-lo-1.6,e)*(1-ss(cap-1.2,cap+.3,k)); a=w*ti.pow(2.,-e*Hh); g=sat(1.7-px*f*3.); tw+=a*a
         if a*g>1e-4:
@@ -68,7 +68,7 @@ def zoomz(q,L,s,flow,lo,hi,Hh,px,cap=1e9):
 @ti.func
 def zoomw(q,W,L,s,flow,lo,hi,Hh,px,cap=1e9):
     """同 zoomz，但每个倍频按自己的波长被 W 推开：弯曲跟着尺度走，变焦时花纹不会滑动"""
-    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+1; r=0.; tw=1e-6
+    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+2; r=0.; tw=1e-6
     for j in range(n):
         k=k0+j; e=L-k; f=ti.pow(2.,e); w=ss(-hi,-hi+1.6,e)*ss(-lo,-lo-1.6,e)*(1-ss(cap-1.2,cap+.3,k)); a=w*ti.pow(2.,-e*Hh); g=sat(1.7-px*f*3.); tw+=a*a
         if a*g>1e-4:

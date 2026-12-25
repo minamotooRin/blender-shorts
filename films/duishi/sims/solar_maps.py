@@ -27,5 +27,5 @@ if 'pluto' in which:
     a=np.asarray(L('charon'),np.float32); v=a<3; v=cv2.morphologyEx(v.astype(np.uint8),cv2.MORPH_OPEN,np.ones((15,15)))>0; np.save(O+'charon.npy',np.clip(fill(a,v,.27),0,255).astype(np.uint8))
 if 'vesta' in which: a=np.asarray(L('vesta_dem'),np.float32); la=np.radians(90-(np.arange(a.shape[0])+.5)*180/a.shape[0])[:,None]; r0=282000*229000/np.sqrt((229000*np.cos(la))**2+(282000*np.sin(la))**2); np.save(O+'vesta_dem.npy',np.rint(np.clip(a-r0,-32000,32000)).astype(np.int16))   # 减去参考椭球 282×229 千米; np.save(O+'vesta.npy',np.asarray(L('vesta'))); np.save(O+'ceres.npy',np.asarray(L('ceres')))
 if 'small' in which:
-    for n in ('io','europa','ganymede','callisto','enceladus','triton'): np.save(O+n+'.npy',np.asarray(L(n)))
+    for n in ('io','europa','ganymede','callisto','enceladus','triton','vesta','ceres'): np.save(O+n+'.npy',np.asarray(L(n)))
 if len(sys.argv)<3: open(O+'ok','w').write('1')

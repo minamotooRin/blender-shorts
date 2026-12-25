@@ -30,7 +30,7 @@ films/<片名>/
 
 ## 开始使用
 
-需要 Python 3.13 和 ffmpeg。Blender 以 Python 模块形式安装，不必另装；版本限在 5.2 以下，因为 5.2 起要求 NVIDIA 驱动 580 以上。
+需要 Python 3.13；系统没有 ffmpeg 时，会用 requirements.txt 里 imageio-ffmpeg 自带的那一份。Blender 以 Python 模块形式安装，不必另装；版本限在 5.2 以下，因为 5.2 起要求 NVIDIA 驱动 580 以上。
 
 ```
 python -m pip install -r requirements.txt

@@ -1,24 +1,36 @@
-"""近景的积雨云（雷暴、气辉两段用，画面宽 30 万到 900 万米）：先算云顶高度，再由高度得到月光、投影和闪电透出来的光。
-依据：砧状云顶约 12 公里、顺高空西风铺开并散成纤维，上风一侧是翻滚的对流塔，最强的上升气流顶穿砧面约 2 公里；月亮在西边、高 27 度，所以过冲云顶把影子投在自己的砧面上。
+"""近景的雷暴云系（雷暴、气辉两段用，画面宽 30 万到 900 万米）：先算云顶高度，再由高度得到月光、投影和闪电透出来的光。
+依据：几十个对流单体聚成十来团，砧状云顶约 12 公里，顺高空西风铺开、每团连成一片云盖，边缘散成卷云丝缕；上风一侧是翻滚的对流塔，最强的上升气流顶穿云盖约 2 公里。
+月亮在西边、高 27 度，过冲云顶把影子投在自己的砧面上。云内闪电离云顶几公里，光在云里多次散射，几十公里宽的一片从里面亮起来。
 单位公里，原点是画面中心（鲸所在处），x 向东、y 向北。"""
 import numpy as np, taichi as ti
 from shortkit import tix, lens; from shortkit.tix import *
-# 对流中心东、北（公里），砧的尺度，高空风向（弧度），强度
-CELLS=[(-88,-54,33,.34,1.),(-128,-88,40,.30,.9),(172,96,46,.42,1.),(214,140,58,.36,.9),(-322,-176,88,.30,1.),(-262,-236,60,.26,.8),(-436,-262,125,.27,.9),(505,300,112,.36,1.),(396,372,56,.40,.8),(640,440,150,.33,.9),(-860,-500,175,.24,1.),(-1010,-590,140,.22,.8),(1010,610,190,.34,1.),(1160,720,120,.36,.8),(860,-520,48,.42,.9),(-560,330,64,.30,.8),(-1310,210,135,.25,.9),(-1200,120,80,.25,.9),(80,-720,56,.38,.8),(1330,-60,90,.4,.8)]
-CUES=((1.,0),(2.4,2),(4.3,4),(6.,7))        # 与配乐对拍的四次大闪电：时刻与所在单体
-def flashes(T3,seed=77): # (单体, 全片秒, 强度, 落点东, 落点北)：大闪电一次先导加几次回击；其余的远近微闪避开对拍时刻
-    r=np.random.default_rng(seed); o=[]; cue=[T3+c for c,_ in CUES]
-    for (c,i) in CUES: x,y=r.uniform(-.05,.16),r.uniform(-.10,.10); o+=[(i,T3+c+d,a,x+r.uniform(-.03,.03),y+r.uniform(-.03,.03)) for d,a in ((0,1.),(.067,.55),(.134,.85),(.30,.42))]
+WIND=.33        # 高空风向（弧度）
+CUES=((1.,0),(2.4,1),(4.3,2),(6.,3))        # 与配乐对拍的四次大闪电：时刻与所在单体
+def systems(): # (对流中心东, 北, 砧的尺度, 高空风向, 强度)。前四个是对拍的主单体，其余聚成大小不一的十来团，团与团之间散着小单体
+    r=np.random.default_rng(23); o=[(-92,-62,52,WIND,1.),(196,112,64,WIND+.05,1.),(-318,-176,112,WIND-.03,1.),(498,292,140,WIND+.02,1.)]
+    def mass(x,y,sx,sy,n,a,b,tilt=.35): # 一团对流：沿 tilt 方向略拉长，单体大小不一
+        for k in range(n): u,v=np.clip(r.normal(0,1,2),-1.7,1.7)*(sx,sy); o.append((x+u*np.cos(tilt)-v*np.sin(tilt),y+u*np.sin(tilt)+v*np.cos(tilt),r.uniform(a,b),WIND+r.normal(0,.09),r.uniform(.55,1.)))
+    mass(-150,-112,46,24,6,30,56); mass(262,158,58,34,6,38,72,.2); mass(-430,-225,115,78,10,72,135,.1); mass(655,365,150,95,11,88,175,.55); mass(-1010,-350,190,135,11,105,200,-.2); mass(1190,770,150,120,7,110,190); mass(740,-480,140,85,7,65,140,-.4); mass(-620,480,140,80,7,55,125,.7); mass(90,-800,180,70,6,65,130,.1); mass(1330,-130,100,125,5,80,140); mass(-120,860,160,70,5,70,135)
+    for k in range(12): a=r.uniform(0,2*np.pi); d=r.uniform(330,1250); o.append((d*np.cos(a),d*.62*np.sin(a),r.uniform(14,34),WIND+r.normal(0,.1),r.uniform(.6,1.)))
+    return o
+CELLS=systems()
+def flashes(T3,seed=77): # (单体, 全片秒, 强度, 落点东, 落点北)：大闪电一次先导加几次回击，随后附近两三处先后应和；其余的远近闪光避开对拍时刻
+    r=np.random.default_rng(seed); o=[]; cue=[T3+c for c,_ in CUES]; P=np.array(CELLS)[:,:2]
+    for (c,i) in CUES:
+        x,y=r.uniform(-.02,.16),r.uniform(-.08,.08); o+=[(i,T3+c+d,a,x+r.uniform(-.03,.03),y+r.uniform(-.03,.03)) for d,a in ((0,1.),(.067,.55),(.134,.90),(.30,.45),(.42,.22))]
+        near=[j for j in np.argsort(np.hypot(*(P-P[i]).T))[1:] if CELLS[j][2]>40][:6]; k=r.choice(near,3,replace=False)
+        for n,j in enumerate(k): t=T3+c+.36+.21*n+r.uniform(0,.06); a=r.uniform(.42,.66)*(1-.12*n); o+=[(j,t+m*.06,a*q,r.uniform(-.05,.25),r.uniform(-.12,.12)) for m,q in enumerate((1.,.6,.8)[:r.integers(1,4)])]
     for i in range(len(CELLS)):
-        t=T3-1+r.uniform(0,2.)
+        if CELLS[i][2]<40: continue        # 小单体还没发展到放电
+        t=T3-1+r.uniform(0,3.)
         while t<T3+26:
-            if min(abs(t-c-.05) for c in cue)>.55: a=r.uniform(.10,.34); x,y=r.uniform(-.1,.7),r.uniform(-.25,.25); o+=[(i,t+j*r.uniform(.04,.08),a*r.uniform(.5,1.),x,y) for j in range(r.integers(1,4))]
-            t+=r.exponential(1.6)+.25
+            if min((t-c if t>c-.45 else 9.) for c in cue)>.95 or i%3==0 and min(abs(t-c) for c in cue)>.5: a=r.uniform(.14,.60); x,y=r.uniform(-.1,.5),r.uniform(-.2,.2); o+=[(i,t+j*r.uniform(.04,.08),a*r.uniform(.5,1.),x,y) for j in range(r.integers(1,4))]
+            t+=r.exponential(2.6)+.3
     return np.array(o,np.float32)
 @ti.data_oriented
 class Thunder:
     def __init__(s,W,H,T3):
-        s.W,s.H=W,H; s.n=len(CELLS); s.cell=tix.field(np.array(CELLS,np.float32),True); s.fl=flashes(T3); s.f=ti.Vector.field(4,ti.f32,s.n); s.Z=ti.field(ti.f32,(H,W)); s.A=ti.field(ti.f32,(H,W)); s.B=ti.field(ti.f32,(H,W)); s.zb=ti.field(ti.f32,(H,W)); s.o=ti.Vector.field(4,ti.f32,(H,W)); s.S=ti.field(ti.f32,(H,W)); s.zo=ti.field(ti.f32,(H,W))
+        s.W,s.H=W,H; s.n=len(CELLS); s.cell=tix.field(np.array(CELLS,np.float32),True); s.fl=flashes(T3); s.f=ti.Vector.field(4,ti.f32,s.n); f=lambda:ti.field(ti.f32,(H,W)); s.Z,s.A,s.B,s.D,s.zb,s.S,s.zo=[f() for _ in range(7)]; s.o=ti.Vector.field(4,ti.f32,(H,W))
     @ti.func
     def puff(s,p,L,px,sd,n): # 花菜状凸起：一层层球面叠起来，0..1
         o=0.; a=1.; f=1./L; t=0.; q0=p+.22*L*v2(noise2(p*f*.9,sd+40),noise2(p*f*.9+5.,sd+41))
@@ -27,28 +39,31 @@ class Thunder:
         return o/t
     @ti.kernel
     def height(s,px:ti.f32,T:ti.f32):
+        ca,sa=ti.cos(WIND),ti.sin(WIND); Wd=v2(ca,sa)
         for j,i in s.Z:
-            p=v2((i+.5-s.W/2)*px,(s.H/2-j-.5)*px); Z=0.; A=0.; B=.5
-            for c in range(s.n):
-                C=s.cell[c]; d=p-v2(C[0],C[1]); R=C[2]
-                if d.dot(d)>R*R*8.: continue
-                ca,sa=ti.cos(C[3]),ti.sin(C[3]); u=(d[0]*ca+d[1]*sa)/R; v=(-d[0]*sa+d[1]*ca)/R; sd=300+c*7
-                big=noise2(v2(u,v)*1.7+c*3.3,sd); mid=fbm2l(v2(u,v)*4.+c,sd+1,px/R*4.,5,.55); wv=.55*big+.35*mid; h1,h2=rnd2(c,3,5),rnd2(c,7,5); fib=.6*fbm2l(v2(u*2.1+.5*wv,v*6.+1.6*wv+.8*u*wv),sd+2,px/R*6.,8,.66)+.4*fbm2l(v2(u,v)*5.5+wv,sd+5,px/R*5.5,8,.62)
-                wd=(.30+.16*h1)+(.26+.30*h2)*sat((u+.35)/1.7); ln=.80+.55*h2; e=ti.sqrt(((u-.55)/(ln if u>.55 else .92))**2+(v/wd)**2)+.26*big+.15*mid; dn=ss(-.1,1.3,u)       # 砧：上风侧窄而陡，下风侧散开
-                aa=1-ss(.88-.55*dn,1.02+.34*dn,e+.42*fib*(.22+dn)); aa=ti.pow(aa,1.+.8*dn)*(1-.30*dn*sat(.5+fib*1.6))
-                rc=ti.max(ti.min(.30*R,24.),9.); q=v2(d.dot(v2(ca,sa))+.10*R,d.dot(v2(-sa,ca))); r=ti.sqrt(q[0]*q[0]*.8+q[1]*q[1])/rc; r+=.28*noise2(q/rc*1.1+c*5.,sd+3)+.12*noise2(q/rc*2.6,sd+4)
-                b=s.puff(d+v2(T*.35,0.),ti.max(rc*.62,6.),px,sd+10,6)                                                                 # 对流塔
-                zt=5.5+8.*ti.sqrt(ti.max(1-(r/1.35)**2,0.))+3.4*(b-.45); at=ss(1.34,1.16,r+.55*(.55-b))
-                ov=v2(q[0]-.30*rc,q[1]+.06*rc)/(.42*rc); o2=ov.dot(ov); zo=2.4*ti.exp(-o2*1.3)*(.55+.95*b)*C[4]; dw=ti.sqrt((d/rc-v2(.1,0.)).dot(d/rc-v2(.1,0.)))
-                za=12.2-1.6*ss(.55,1.05,e)+.22*mid+.10*fib+.16*ti.cos(dw*rc*.9-T*.5)*ti.exp(-dw/2.2)*sat(1.6-px*.5)+zo+.55*(b-.5)*ti.exp(-r*r*.45)
-                # 上风和右侧一串正在长高的小塔
-                g=v2(u+.42+.20*mid,v+.40+.16*big); gm=ti.exp(-(g[0]/.34)**2-(g[1]/.20)**2); b2=s.puff(d+3.,ti.max(rc*.40,4.),px,sd+20,5); a3=ss(.60,.68,b2*.62+gm*.55); z3=2.+8.5*gm*b2
-                z=0.; a=0.; bb=b
-                if aa>.001: z=za; a=aa
-                if at>.001 and (zt>z or a<.6): z=mix(z,ti.max(zt,z),at); a=ti.max(a,at)
-                if a3*(1-a)>.001 and a<.7: z=mix(z3,z,a); bb=mix(b2,b,a); a=ti.max(a,a3)
-                if a>.004: Z=ti.max(Z,z) if a>.35 or A<.05 else Z; B=bb if z*a>=Z*A*.6 else B; A=1-(1-A)*(1-a)
-            s.Z[j,i]=Z; s.zo[j,i]=Z*ss(.12,.85,A); s.A[j,i]=A; s.B[j,i]=B
+            p=v2((i+.5-s.W/2)*px,(s.H/2-j-.5)*px); wx=v2(noise2(p/52.,11),noise2(p/52.+7.,12)); wy=v2(noise2(p/15.,13),noise2(p/15.+5.,14))*sat(1.6-px/15.*3.); pw=p+wx*13.+wy*3.4; S=0.; Q=0.; G=0.; rm=8.
+            for c in range(s.n): # 各单体的砧叠成一片云盖；对流塔取最强的一个
+                C=s.cell[c]; d=pw-v2(C[0],C[1]); R=C[2]
+                if d.dot(d)>R*R*9.: continue
+                u=(d[0]*ti.cos(C[3])+d[1]*ti.sin(C[3]))/R; v=(-d[0]*ti.sin(C[3])+d[1]*ti.cos(C[3]))/R; wd=.52+.38*sat((u+.3)/1.7); e=(u/(1.22 if u>0 else .46))**2+(v/wd)**2; S=1-(1-S)*(1-C[4]*ti.exp(-ti.pow(e,.86)*1.15))
+                rc=ti.max(ti.min(.25*R,24.),7.); q=(d+.14*R*Wd)/rc; k=C[4]*ti.exp(-(q[0]*q[0]+q[1]*q[1])*.85)
+                if k>Q: Q=k; rm=rc
+                g=v2(u+.40+.12*wx[0],v+.34+.12*wx[1]); G=ti.max(G,C[4]*ti.exp(-(g[0]/.34)**2-(g[1]/.24)**2))
+            Z=0.; A=0.; B=.5; D=0.
+            if S>.004 or G>.02:
+                al=v2(p.dot(Wd)-T*.6,-p[0]*sa+p[1]*ca); cl=fbm2l(p/38.+.35*wx,21,px/38.,8,.58); fb=.62*fbm2l(v2(al[0]/120.,al[1]/15.)+.55*wx+v2(0.,.5*cl),22,px/15.,7,.62)+.38*fbm2l(v2(al[0]/46.,al[1]/7.)+.8*wx,23,px/7.,6,.62); mm=fbm2l(p/11.+.6*wy,24,px/11.,6,.60)
+                D=S*1.55-.42+.46*cl+.85*fb*(1-.72*ss(.45,1.,S)); aa=ti.pow(ss(-.05,.95,D),1.15); veil=ss(.04,.55,S)*ss(-.15,.85,fb+.35*cl)*.42; aa=1-(1-aa)*(1-veil)          # 厚的云盖，外面一圈卷云丝缕
+                b=.5
+                if Q>.03: b=s.puff(p+v2(T*.35,0.),ti.max(rm*.55,5.),px,40,6)
+                t0=Q+.30*(b-.5)+.10*wy[0]; at=ss(.30,.46,t0); zt=6.5+7.6*ti.sqrt(sat(t0*1.05))+3.0*(b-.5)
+                za=11.4+1.3*S+.42*cl+.34*fb+.30*mm*(1-.6*sat(S-.6))+2.3*ss(.50,1.,Q)*(.35+1.0*b)
+                b2=.5; a3=0.; z3=0.
+                if G>.10: b2=s.puff(p+3.,ti.max(rm*.42,3.6),px,50,6); a3=ss(.56,.66,b2*.60+G*.48); z3=1.6+8.*G*b2
+                z=za; a=aa; bb=.5+.55*mm+.35*cl
+                if at>.001: z=mix(z*ss(0.,.3,a),ti.max(zt,z*ss(0.,.3,a)),at); a=ti.max(a,at); bb=mix(bb,b,at)
+                if a3*(1-a)>.001: z=mix(z3,z,ss(.15,.75,a)); bb=mix(b2,bb,ss(.15,.75,a)); a=1-(1-a)*(1-a3); D=ti.max(D,.85*a3)
+                Z=z; A=sat(a); B=sat(bb)
+            s.Z[j,i]=Z; s.zo[j,i]=Z*ss(.20,.90,A); s.A[j,i]=A; s.B[j,i]=B; s.D[j,i]=D
     @ti.func
     def zat(s,x,y): i=ti.max(ti.min(ti.cast(x,ti.i32),s.W-2),0); j=ti.max(ti.min(ti.cast(y,ti.i32),s.H-2),0); a=sat(x-i); b=sat(y-j); return (s.zo[j,i]*(1-a)+s.zo[j,i+1]*a)*(1-b)+(s.zo[j+1,i]*(1-a)+s.zo[j+1,i+1]*a)*b
     @ti.kernel
@@ -61,18 +76,22 @@ class Thunder:
                 if d>36.: break
             s.S[j,i]=occ
             i0,i1=ti.max(i-1,0),ti.min(i+1,s.W-1); j0,j1=ti.max(j-1,0),ti.min(j+1,s.H-1); ga,gb=s.Z[j,i1]-s.Z[j,i],s.Z[j,i]-s.Z[j,i0]; gc,gd=s.Z[j0,i]-s.Z[j,i],s.Z[j,i]-s.Z[j1,i]; gx=.5*(ga+gb) if ti.abs(ga)<3. and ti.abs(gb)<3. else (ga if ti.abs(ga)<ti.abs(gb) else gb); gy=.5*(gc+gd) if ti.abs(gc)<3. and ti.abs(gd)<3. else (gc if ti.abs(gc)<ti.abs(gd) else gd); g=v2(gx,gy)/px; q=g.norm(); g*=1./(1+q*.55); n=v3(-g[0],-g[1],1.).normalized()
-            lam=sat((n.dot(L)+.20)/1.20); ao=sat(.62+(z-s.zb[j,i])*.10); lit=mix(.62,ti.pow(lam,1.35)*2.05,ss(.25,.95,a))*(1-.84*occ*ss(.25,.9,a)); ao=mix(.8,ao,ss(.2,.9,a))
-            p=v2((i+.5-s.W/2)*px,(s.H/2-j-.5)*px); fl=v3(0.,0.,0.); far=0.
+            lam=sat((n.dot(L)+.16)/1.16); ao=sat(.62+(z-s.zb[j,i])*.10); lit=mix(.55,ti.pow(lam,1.5)*2.25,ss(.25,.95,a))*(1-.86*occ*ss(.25,.9,a)); ao=mix(.8,ao,ss(.2,.9,a))
+            p=v2((i+.5-s.W/2)*px,(s.H/2-j-.5)*px); fl=v3(0.,0.,0.); far=0.; rel=s.B[j,i]; th=ss(.05,.9,s.D[j,i])
             for m in range(s.n):
                 f=s.f[m]
                 if f[0]>1e-4:
-                    C=s.cell[m]; w=p-v2(C[0]+f[1]*C[2],C[1]+f[2]*C[2]); r=w.norm(); h=5.; e=ti.exp(-r/12.)*(h*h/(h*h+r*r))**.5; wide=ti.exp(-r/(8.+.30*C[2]))*.42; sd=ti.cast(f[3],ti.i32)
-                    ve=ti.pow(ridge2(w/13.+.3*v2(noise2(w/9.,sd+3),noise2(w/9.+4.,sd+4)),sd,5,.55),2.5)*ti.exp(-r/19.)*1.9; tx=ti.pow(s.B[j,i]*1.25,1.8)*(.35+.95*ao)+.10; fl+=v3(.70,.83,1.05)*f[0]*((e*1.45+wide)*tx+ve*(.35+tx)); far+=f[0]*ti.exp(-r/(26.+.5*C[2]))*.05
-            lo=v3(.78,.90,1.06)*lit+v3(.46,.68,1.10)*(.20+.34*ao)*(.75+.25*n[2]); c=lo*.0785*K+fl*.95; s.o[j,i]=v4(c[0],c[1],c[2],a); s.zb[j,i]=far
+                    C=s.cell[m]; w=p-v2(C[0]+f[1]*C[2],C[1]+f[2]*C[2]); r=w.norm()
+                    if r<C[2]*3.+60.:
+                        sd=ti.cast(f[3],ti.i32); ell=12.+.30*C[2]; h=6.+.060*C[2]; r2=r*(1+.30*noise2(w/(9.+.22*C[2])+3.,sd)); dif=ti.exp(-r2/ell)/ti.sqrt(1+(r2/h)**2*.35)      # 云里多次散射：近处亮成一团，越远越暗，边界不圆
+                        lump=.22+1.35*ti.pow(ti.max(.12+.88*rel,0.),2.1)*(.45+.75*ao); shade=mix(1.35,1.,th)*(.75+.35*ss(-.4,.5,n[0]*w[0]*-.05-n[1]*w[1]*.05))
+                        ch=ti.pow(ridge2(w/(8.+.05*C[2])+.35*v2(noise2(w/7.,sd+3),noise2(w/7.+4.,sd+4)),sd,5,.55),4.)*ti.exp(-r/(7.+.05*C[2]))*(1. if sd%3!=0 else .15)*(1.3-th)       # 云薄处偶尔看得见分叉的亮芯
+                        fl+=f[0]*(v3(.66,.80,1.08)*dif*1.95*lump*shade+v3(1.,.98,1.05)*(ti.exp(-(r/(h*.55))**2)*1.1*lump+ch*2.6)); far+=f[0]*ti.exp(-r/(24.+.55*C[2]))*.060
+            body=mix(.42,1.16,ss(.05,1.15,s.D[j,i]))*(.80+.42*rel); lo=(v3(.64,.84,1.09)*lit+v3(.38,.66,1.12)*(.17+.34*ao)*(.75+.25*n[2]))*body; c=lo*.0720*K+fl*.95; s.o[j,i]=v4(c[0],c[1],c[2],a); s.zb[j,i]=far
     def draw(s,out,w,T,m,mt,K,near):
         """把积雨云叠到地球的画面上。m：月亮方位（东、北），K：与周围低云相同的月光倍率，near：0..1"""
         if near<=0: return out
-        px=w/1e3/s.W; d=T-s.fl[:,1]; a=np.where(d>=-1e-3,np.exp(-np.maximum(d,0)/.050)+.22*np.exp(-np.maximum(d,0)/.20),0)*s.fl[:,2]; f=np.zeros((s.n,4),np.float32)
+        px=w/1e3/s.W; d=T-s.fl[:,1]; a=np.where(d>=-1e-3,np.exp(-np.maximum(d,0)/.055)+.24*np.exp(-np.maximum(d,0)/.22),0)*s.fl[:,2]; f=np.zeros((s.n,4),np.float32)
         for i in range(s.n):
             k=np.flatnonzero((s.fl[:,0]==i)&(a>2e-4))
             if len(k): j=k[np.argmax(a[k])]; f[i]=[min(a[k].sum(),1.25),s.fl[j,3],s.fl[j,4],int(j)*13%900+100]

@@ -154,10 +154,15 @@ def compose(f):
         p=FR/key/f'{f:06d}.exr'; x=grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32); lk=look(key,T-F.key[key]['t0'])
         if im is None: im,g=x*2**lk['ev'],lk
         else: im=fade(im,x*2**lk['ev'],u) if soft(L[0][0],key) else lens.nest(im,x*2**lk['ev'],u); g={k:g[k]*(1-u)+lk[k]*u for k in g}
-    g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); fade=float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1)); return v*fade
+    g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); return v*float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1))   # 片头淡入，片尾收黑
+def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一份
+    import shutil
+    if shutil.which('ffmpeg'): return 'ffmpeg'
+    try: import imageio_ffmpeg; return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError: sys.exit('找不到 ffmpeg：请安装它，或运行 python -m pip install imageio-ffmpeg')
 def assemble():
     from concurrent.futures import ProcessPoolExecutor; N=int(round(F.seconds*FPS)); mp=OUT/f'{a.name}_{W}x{H}_{FPS:g}fps.mp4'; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists()]
-    cmd=['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb48le','-s',f'{W}x{H}','-r',f'{FPS:g}','-i','-']
+    cmd=[ffmpeg(),'-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb48le','-s',f'{W}x{H}','-r',f'{FPS:g}','-i','-']
     for x in aud: cmd+=['-i',str(x)]
     if aud: cmd+=['-filter_complex',''.join(f'[{i+1}:a]' for i in range(len(aud)))+f'amix=inputs={len(aud)}:normalize=0[a]','-map','0:v','-map','[a]','-c:a','aac','-b:a','320k']
     cmd+=['-c:v','libx265','-tag:v','hvc1','-pix_fmt','yuv420p10le','-crf',a.crf,'-preset','medium','-x265-params','log-level=error','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart',str(mp)]

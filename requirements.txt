@@ -8,3 +8,4 @@ OpenEXR
 astropy
 basemap-data
 rasterio
+imageio-ffmpeg          # 系统没有 ffmpeg 时用它编码

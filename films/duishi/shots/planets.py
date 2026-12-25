@@ -3,7 +3,8 @@
 位置、相位、自转轴、光环开口都来自星历表（sims/solar_table.py），表面用探测器影像和高程（tools/fetch_maps.py）。"""
 import numpy as np, taichi as ti
 from shortkit import lumen, lens; from shortkit.lens import C; from shortkit.stage import Shot; from shortkit.tix import *
-from closeup import Closeup, defocus, over, spark; from solar_main import SolarMain, AU, sm; from globes import *; from worlds import *
+from types import SimpleNamespace
+from closeup import Closeup, defocus, motion, over, spark; from solar_main import SolarMain, AU, sm; from globes import *; from worlds import *
 LOOK={'moon':{'ev':.3,'contrast':1.10,'sat':1.05},'venus_mercury':{'ev':.3,'contrast':1.10,'sat':1.05},'sun':{'ev':.3,'contrast':1.10,'sat':1.05},'mars_belt':{'ev':.3,'contrast':1.10,'sat':1.05},'jupiter':{'ev':.3,'contrast':1.10,'sat':1.05},'saturn':{'ev':.3,'contrast':1.10,'sat':1.05},'uranus_neptune':{'ev':.3,'contrast':1.10,'sat':1.05},'kuiper':{'ev':.3,'contrast':1.10,'sat':1.05},'heliosphere':{'ev':.3,'contrast':1.10,'sat':1.05}}
 SIMS={'solar_table':{'script':'sims/solar_table.py','args':['{cache}/solar_table.npz'],'makes':'solar_table.npz'},'earth_sprite':{'script':'sims/earth_sprite.py','args':['{cache}/earth_sprite.npz'],'makes':'earth_sprite.npz','deps':['shots/s22_earth.py']},'solar_maps':{'script':'sims/solar_maps.py','args':['{cache}'],'makes':'solar_maps/ok','needs':['planet_maps']},'planet_maps':{'script':'tools/fetch_maps.py','args':[],'makes':'maps/ok'},'jupiter_clouds':{'script':'sims/jupiter_flow.py','args':['{cache}/jupiter_clouds.npy','4096'],'makes':'jupiter_clouds.npy'}}
 R_={'moon':1.7374e6,'mercury':2.4397e6,'venus':6.0518e6,'mars':3.3895e6,'jupiter':7.1492e7,'saturn':6.0268e7,'uranus':2.5559e7,'neptune':2.4764e7,'pluto':1.1883e6,'charon':6.06e5,'sun':6.957e8}
@@ -108,20 +109,21 @@ class Planets(Shot):
         return s.stack(m,o)
     # ---------- 土星 ----------
     def set_saturn(s):
-        s.g=Saturn(s.W,s.H,s.ss); s.ice=Boulders(s.W,s.H,2 if s.ss>1 else 1); s.c=Closeup(R_['saturn'],[(-.5,16.),(.7,64.),(1.6,1.6e5),(2.4,2.1e7),(2.8,1.0e8),(3.2,2.45e8),(3.8,3.05e8),(7.0,3.7e8)],[(-.5,0,0),(2.4,0,0),(3.2,-.02,0),(7.,-.02,.0)],(-.5,.2),(7.1,9.1),flux=1.4,spark=(1.08,.92,.66)); s.sun=s.dirs('saturn',225.); s.pole=s.m.tab['pole_saturn']; p=s.pole; x=unit(np.cross(p,[0,0,1.])); y=unit(np.cross(p,x)); s.fv=(np.cos(-.62)*x*1.0+np.sin(-.62)*y*(1. if y[1]<0 else -1.)*-1.0)*2.105; s.ax=(x,y); s.c.look(s.fv,2.22,3.5)
+        s.pad=e=int(np.ceil(.045*s.W)); s.g=Saturn(s.W+2*e,s.H+2*e,s.ss); s.ice=Boulders(s.W+2*e,s.H+2*e); s.c=Closeup(R_['saturn'],[(-.5,16.),(.7,64.),(1.6,1.6e5),(2.4,2.1e7),(2.8,1.0e8),(3.2,2.45e8),(3.8,3.05e8),(7.0,3.7e8)],[(-.5,0,0),(2.4,0,0),(3.2,-.02,0),(7.,-.02,.0)],(-.5,.2),(7.1,9.1),flux=1.4,spark=(1.08,.92,.66)); s.sun=s.dirs('saturn',225.); s.pole=s.m.tab['pole_saturn']; p=s.pole; x=unit(np.cross(p,[0,0,1.])); y=unit(np.cross(p,x)); s.fv=(np.cos(-.62)*x*1.0+np.sin(-.62)*y*(1. if y[1]<0 else -1.)*-1.0)*2.105; s.ax=(x,y); s.c.look(s.fv,2.22,3.5)
     def do_saturn(s,t,T,w,m):
         q=s.at(s.c,t,w,s.m.xy('saturn',T))
         if q is None or q.done: return m
-        g=s.g; g.orient(s.pole,30+t*12.,s.sun); g.fade[None]=1.
+        g=s.g; g.orient(s.pole,30+t*12.,s.sun); g.fade[None]=1.; e=s.pad; W2,H2=s.W+2*e,s.H+2*e; qp=SimpleNamespace(**{**q.__dict__,'cx':q.cx+e,'cy':q.cy+e,'piv':q.piv+e,'width':q.width*W2/s.W})   # 画面四周多画一圈，变焦模糊取样才不会碰到画布边缘
         g.gain[None]=float(np.interp(np.log(q.width),np.log([150.,500.,1.6e3,5e3,1.6e4]),[.56,.60,.67,.77,.86])*np.interp(t,[2.15,2.5,2.62,2.80,3.05,3.6],[1.,1.62,1.45,1.06,1.45,1.163]))   # 快门随画面里的亮度慢慢收放，掠过稠密的 B 环时放开一些；要在画之前定好
-        c,a=g.draw(q,R_['saturn'],t,rmax=2.4) if q.disc>0 else (None,None); b=float(1-lens.sm(np.log(6.4e1),np.log(3e3),np.log(q.width))); q.shut=.40+.60*float(lens.sm(1.2,2.2,t))
-        if b>0: c2,a2=s.ice.draw(s.W,s.H,q.width,t,s.sun,s.pole); c=c*(1-b)+c2*b; a=a*(1-b)+a2*b
+        c,a=g.draw(qp,R_['saturn'],t,rmax=2.4) if q.disc>0 else (None,None); b=float(1-lens.sm(np.log(6.4e1),np.log(3e3),np.log(q.width))); q.shut=qp.shut=.40+.60*float(lens.sm(1.2,2.2,t))
+        if b>0: c2,a2=s.ice.draw(W2,H2,qp.width,t,s.sun,s.pole); c=c*(1-b)+c2*b; a=a*(1-b)+a2*b
         a=np.maximum(a,float(1-lens.sm(np.log(3e7),np.log(1.2e8),np.log(q.width)))) if a is not None else a
         if c is not None and q.u<.9 and t>3: # 土卫二：喷着冰雾
-            th=2.55+t*.03; v=(np.cos(th)*s.ax[0]+np.sin(th)*s.ax[1])*3.95; sc=q.radius; X,Y=q.cx+v[0]*sc,q.cy-v[1]*sc; r=2.52e5/R_['saturn']*sc; yy,xx=np.mgrid[0:s.H,0:s.W]; dx,dy=(xx+.5-X),(yy+.5-Y); P=s.pole; d=unit([-P[0],-P[1],0]); u=dx*d[0]-dy*d[1]; vv=dx*d[1]+dy*d[0]; pl=np.where(u>0,np.exp(-(vv/(r*.6+u*.30+.3))**2)*np.exp(-u/(r*9+4*s.K)),0)*.20; f=1-float(lens.sm(.2,.8,q.u)); c=c+(pl[...,None]*C(.75,.88,1.05)*f); lens.stars(c,[X],[Y],C(1,1,1.02)[None]*max(r,.8*s.K)**2*3.2*f,max(r*.62,.62*max(s.K,.6)))
+            th=2.55+t*.03; v=(np.cos(th)*s.ax[0]+np.sin(th)*s.ax[1])*3.95; sc=q.radius; X,Y=qp.cx+v[0]*sc,qp.cy-v[1]*sc; r=2.52e5/R_['saturn']*sc; yy,xx=np.mgrid[0:H2,0:W2]; dx,dy=(xx+.5-X),(yy+.5-Y); P=s.pole; d=unit([-P[0],-P[1],0]); u=dx*d[0]-dy*d[1]; vv=dx*d[1]+dy*d[0]; pl=np.where(u>0,np.exp(-(vv/(r*.6+u*.30+.3))**2)*np.exp(-u/(r*9+4*s.K)),0)*.20; f=1-float(lens.sm(.2,.8,q.u)); c=c+(pl[...,None]*C(.75,.88,1.05)*f); lens.stars(c,[X],[Y],C(1,1,1.02)[None]*max(r,.8*s.K)**2*3.2*f,max(r*.62,.62*max(s.K,.6)))
         if c is not None and 4.3<t<6.4 and q.u<=0: # 环后面有一颗恒星慢慢横过：厚的环挡住它，走到卡西尼缝（第 5.25 秒，与配乐对拍）时亮出来约半秒
-            rs=1.988+(t-5.25)*.16; k=(rs-g.R0)/(g.R1-g.R0)*g.nr; tb=s.tb if hasattr(s,'tb') else g.table(g.nr); s.tb=tb; tr=float(np.exp(-tb[int(k)-40:int(k)+40]/abs(s.pole[2])).mean())*float(lens.sm(4.3,4.7,t)*lens.sm(6.4,6.0,t)); v=s.ax[0]*rs*np.sign(s.ax[0][0]); X,Y=q.cx+v[0]*q.radius,q.cy-v[1]*q.radius; K=max(s.K,.5); lens.stars(c,[X],[Y],C(.86,.95,1.18)[None]*150*tr*K*K,.75*K); lens.stars(c,[X],[Y],C(.7,.86,1.2)[None]*70*tr*K*K,3.*K); lens.spikes(c,[X],[Y],C(.86,.95,1.18)[None]*1.6*tr,s.W*.009,.75*K)
-        return s.stack(m,[(q,c,a)])
+            rs=1.988+(t-5.25)*.16; k=(rs-g.R0)/(g.R1-g.R0)*g.nr; tb=s.tb if hasattr(s,'tb') else g.table(g.nr); s.tb=tb; tr=float(np.exp(-tb[int(k)-40:int(k)+40]/abs(s.pole[2])).mean())*float(lens.sm(4.3,4.7,t)*lens.sm(6.4,6.0,t)); v=s.ax[0]*rs*np.sign(s.ax[0][0]); X,Y=qp.cx+v[0]*q.radius,qp.cy-v[1]*q.radius; K=max(s.K,.5); lens.stars(c,[X],[Y],C(.86,.95,1.18)[None]*150*tr*K*K,.75*K); lens.stars(c,[X],[Y],C(.7,.86,1.2)[None]*70*tr*K*K,3.*K); lens.spikes(c,[X],[Y],C(.86,.95,1.18)[None]*1.6*tr,s.W*.009,.75*K)
+        if c is not None: x=motion(np.dstack([c,a]).astype(np.float32),qp)[e:-e,e:-e]; c,a=x[...,:3],x[...,3]; q.shut=0.
+        return s.stack(m*(1-q.focus),[(q,c,a)])   # 特写期间主曝光收掉，免得太阳从半透明的环后面透出来
     # ---------- 天王星与海王星：同一焦距并排 ----------
     def set_uranus_neptune(s):
         s.u=Ices(s.W,s.H,0,s.ss); s.n=Ices(s.W,s.H,1,s.ss); W=[(-.5,2.6e7),(1.8,6.2e7),(4.0,1.28e8),(8.0,1.52e8)]; s.cu=Closeup(R_['uranus'],W,[(-.5,0,0),(1.8,-.03,0),(4.6,-.08,.0),(6.7,-.235,.0),(8.,-.225,.01)],(-.5,.3),(8.0,9.9),flux=1.,spark=(.62,.98,1.08)); s.cn=Closeup(R_['neptune'],W,[(4.6,1.14,-.02),(5.5,.655,-.01),(6.9,.26,.02),(8.,.235,.02)],(4.6,4.7),(8.3,10.4),flux=1.,spark=(.42,.66,1.35))

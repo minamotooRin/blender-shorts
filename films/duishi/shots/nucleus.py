@@ -6,31 +6,44 @@ LOOK={'nucleus':{'ev':.1,'contrast':1.18},'emptiness':{'ev':.1,'contrast':1.18}}
 E=lambda a,b,t:float(lens.sm(a,b,t))
 @ti.data_oriented
 class Drops(Silver):
-    def __init__(s,*a,**k): super().__init__(*a,**k); s.N=ti.Vector.field(4,ti.f32,12); s.P=ti.field(ti.f32,8)
+    """密度分三层：核子的波包撑起整体形状；跨尺度的涨落把它咬出细密、不断重组的起伏；外面是两族噪声零值面相交出的细丝，介子在核子之间来回，丝就时亮时暗"""
+    def __init__(s,*a,**k): super().__init__(*a,**k); s.N=ti.Vector.field(4,ti.f32,12); s.P=ti.field(ti.f32,12); s.R=ti.Matrix.field(3,3,ti.f32,())
     @ti.func
-    def rho(s,P,px): # 核子波包之和；表面被内部运动推得起伏
-        T=s.P[1]; w=s.P[2]*v3(n3(P*.75+v3(T*.35,0.,0.),11),n3(P*.75+v3(0.,T*.3,4.),12),n3(P*.75+v3(3.,0.,T*.33),13)); q=P+w; r=0.; m=0.
-        for i in range(12): c=v3(s.N[i][0],s.N[i][1],s.N[i][2]); d=q-c; e=ti.exp(-d.dot(d)/s.N[i][3]**2); r+=e; m=ti.max(m,e)
-        return v2(r,m)
+    def env(s,P): # 波包之和；最近的一个；很宽的外晕
+        r=0.; m=0.; h=0.
+        for i in range(12): c=v3(s.N[i][0],s.N[i][1],s.N[i][2]); d=P-c; q=d.dot(d)/s.N[i][3]**2; e=ti.exp(-q); r+=e; m=ti.max(m,e); h=ti.max(h,ti.exp(-q*.34))
+        return v3(r,m,h)
+    @ti.func
+    def tex(s,Q,px): # 涨落：带符号的团块；细脊
+        L=s.P[4]; T=s.P[1]; W=v3(n3(Q*1.7+v3(T*.5,0.,0.),11),n3(Q*1.7+v3(0.,T*.45,4.),12),n3(Q*1.7+v3(3.,0.,T*.5),13))*.20; q=(Q+W)/s.P[0]
+        a=zoomz(q,L,40,T*.9,-7.2,2.,.52,px,-.2); b=zoomz(q,L,77,T*1.1,-7.4,1.,.28,px,-.9); return v2(a,1-ti.abs(b)*1.9)
     @ti.func
     def dens(s,p,px):
-        w=s.P[0]; P=p*w; e=.035+px*w; a=s.rho(P,px); b=s.rho(P+e*v3(-.803,.421,.421),px); T=s.P[1]; pw=px*w; u=P+.30*v3(n3(P*1.1+v3(T*.4,2.,0.),31),n3(P*1.1+v3(5.,T*.4,1.),32),n3(P*1.1+v3(1.,3.,T*.4),33))
-        r1=1-ti.abs(n3(u*1.55+v3(0.,0.,T*.5),21))*2.1; r2=1-ti.abs(n3(u*3.6+v3(T*.4,0.,0.),22))*2.1; g1=sat(1.7-pw*5.); g2=sat(1.7-pw*11.); f=r1*r1*r1*g1*.75+r2*r2*r2*g2*.40                       # 波包干涉出的内部丝缕，画面拉远后淡出
-        h=s.P[3]; sk=ss(h*.74,h*1.20,a[0]); rim=ti.exp(-((a[0]-h)/(h*.17))**2); d=sk*(.11+.36*a[1]**2+.62*ti.max(f,0.)*(.35+.65*a[1])+.30*(1-g1*.6))+rim*.30+.10*ss(.03,.25,a[0])*ti.max(r1,0.)**3*g1
-        return v2(ti.max(d,0.),ti.max(ti.min((a[0]-b[0])/(e*(1.2+h)),1.),-1.))
+        w=s.P[0]; T=s.P[1]; P=p*w; pw=px*w; e0=s.env(P); d=0.; f=0.; h=s.P[3]
+        if e0[2]>.05:
+            Q=s.R[None]@P; k=ss(.05,.75,e0[2])
+            if e0[0]>.05:
+                t0=s.tex(Q,px); x=e0[0]*.55+e0[1]*.75+s.P[2]*t0[0]; e=.012*w+pw*1.1; O=e*v3(-.803,.421,.421); e1=s.env(P+O); t1=s.tex(Q+s.R[None]@O,px); y=e1[0]*.55+e1[1]*.75+s.P[2]*t1[0]
+                sk=ss(h,h+.16+pw*.6,x); rg=ti.max(t0[1],0.); d=sk*(.06+1.15*rg*rg*rg+.60*ss(h+.12,h+.75,x))+.16*ss(h-.42,h,x)*rg*rg*rg*rg; f=(x-y)/(e*(1.5+1.1/(.35+w*.12)))
+            th=.034+pw*1.2; g=sat(1.6-pw*5.); S=Q+.22*v3(n3(Q*1.9+v3(0.,T*.6,0.),51),n3(Q*1.9+v3(T*.6,0.,7.),52),0.)
+            u1=n3(S*.85+v3(0.,0.,T*.34),21); u2=n3(S*.85+v3(T*.30,5.,0.),22); v1=n3(S*1.75+v3(0.,T*.5,3.),23); v2_=n3(S*1.75+v3(9.,0.,T*.5),24)
+            l=ti.exp(-(u1*u1+u2*u2)/(th*.9)**2)+ti.exp(-(v1*v1+v2_*v2_)/(th*1.3)**2)*.35*g; pul=.12+.88*(.5+.5*ti.sin(5.*n3(Q*.7+v3(T*.8,0.,2.),25)+T*2.6))
+            d+=l*pul*k*s.P[5]*(1-.6*ss(h-.1,h+.2,e0[0]))
+        return v2(ti.max(d,0.),ti.max(ti.min(f,1.),-1.))
 class Nucleus(Shot):
-    def setup(s): lumen.init(); s.v=Drops(s.W,s.H,zh=.30,steps=int(np.clip(70+70*s.W/1920,70,180)))
+    def setup(s): lumen.init(); s.v=Drops(s.W,s.H,zh=.30,steps=int(np.clip(90+90*s.W/1920,90,200)))
     def cluster(s,T,g=0.): # 12 个核子的位置：三个四面体，中心相距约 4 飞米；g：拉远后每滴内部收紧成饱满的一团
         th=.22*T+.5; tilt=.55+.12*np.sin(.5*T); R=np.array([[np.cos(th),-np.sin(th),0],[np.sin(th),np.cos(th),0],[0,0,1]]); X=np.array([[1,0,0],[0,np.cos(tilt),-np.sin(tilt)],[0,np.sin(tilt),np.cos(tilt)]]); o=[]; tet=np.array([[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]])/np.sqrt(3)
         for k in range(3):
             a=2*np.pi*k/3; c=(2.2+.28*g)*(1+(.09-.05*g)*np.sin(1.9*T+k*2.1))*np.array([np.cos(a),np.sin(a),.16*np.sin(1.3*T+k)])
-            for j in range(4): b=.5*T*(1+.2*k)+k; Y=np.array([[np.cos(b),0,np.sin(b)],[0,1,0],[-np.sin(b),0,np.cos(b)]]); o.append(R@(X@(c+(Y@tet[j])*(1.08-.38*g+(.09-.03*g)*np.sin(2.7*T+j*1.7+k)))))
-        return np.array(o)
+            for j in range(4): b=.5*T*(1+.2*k)+k; Y=np.array([[np.cos(b),0,np.sin(b)],[0,1,0],[-np.sin(b),0,np.cos(b)]]); o.append(R@(X@(c+(Y@tet[j])*(1.08-.16*g+(.09-.03*g)*np.sin(2.7*T+j*1.7+k)))))
+        s.rot=(R@X).T; return np.array(o)
     def frame(s,t,w):
         T=s.shot['t0']-29+t; f=w/1e-15; n0=s.cluster(0.); i0=int(np.argmin(np.hypot(n0[:,0],n0[:,1])-n0[:,2]*.2)); F=min(f,20.); N=s.cluster(T,E(2.6,6.5,F)); N=N-N[i0]*(1-E(1.5,6.,T)); X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); r2=X*X+Y*Y; base=.012*(1.1-.45*np.hypot(X+.25,Y))
         k=F/f                                             # 画面宽超过 20 飞米以后，先按 20 飞米拍，再缩小放回正中，直到成为一粒软点
-        s.v.N.from_numpy(np.concatenate([N,np.full((12,1),.72+.36*E(2.6,6.5,F))],1).astype(np.float32)); s.v.P[0]=F; s.v.P[1]=T*1.1; s.v.P[2]=.16+.02*E(3.,7.,F); s.v.P[3]=.42+.48*E(2.6,6.5,F)
-        im=s.v.render(sig=13.,lsig=11.,key=2.2,amb=.10,ms=.18,rim=.7,zf=.03,coc=.010,fog=2.2,lam=.85); c=im[...,0]; tr=im[...,3]
+        g=E(2.6,6.5,F); s.v.N.from_numpy(np.concatenate([N,np.full((12,1),.74+.10*g)],1).astype(np.float32)); s.v.R[None]=s.rot.astype(np.float32).tolist()
+        for i,x in enumerate((F,T*1.1,.34,.62,np.log2(F),1.)): s.v.P[i]=float(x)
+        im=s.v.render(sig=38.,lsig=20.,key=2.25,amb=.05,ms=.05,rim=.8,zf=float(np.clip((N[:,2].max()*.55+.35)/F,-.05,.24)),coc=.012,fog=1.9,lam=.92); c=im[...,0]; tr=im[...,3]
         if k<1:
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c,tr=[cv2.warpAffine(B(x),M,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=v) for x,v in ((c,0.),(tr,1.))]
             a=E(np.log(400),np.log(1500),np.log(f)); d=1.05*max(s.K,.5)/s.W*2; c=c*(1-a)+a*.95*np.exp(-r2/(d*d)); tr=tr*(1-a)+a

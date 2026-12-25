@@ -195,45 +195,66 @@ class Eject: # 日冕物质抛射：亮前沿、暗空腔、致密核心，按�
             s.im[y,x]=o
     def draw(s,x0,y0,px,d): s._d(x0,y0,px,d); return s.im.to_numpy()
 @ti.data_oriented
-class Boulders: # 光环里的冰块：从十厘米到几米，厚约十米；太阳从环面另一侧斜照上来
-    def __init__(s,W,H,ss=2): s.ss=ss; s.im=ti.Vector.field(4,ti.f32,(H,W))
+class Boulders:
+    """光环里的冰块，单位米。大小从几厘米到几米，按幂律分布，每一块都是松松粘在一起的霜雪堆；环厚约十米，前后分五层，只有靠前的一层合焦。
+    太阳从环面另一侧斜照上来：向阳面亮，背阳的一侧靠雪里透过来的光（只透进去一二十厘米，所以小粒通体发亮、大块只亮一圈边）和土星的暖色反照托住。"""
+    NS,NL,NC=5,6,16
+    def __init__(s,W,H,ss=2): s.im=ti.Vector.field(4,ti.f32,(H,W)); s.hero=ti.Vector.field(4,ti.f32,s.NC)
     @ti.func
-    def lit(s,X,zb,L,e,mu,T,vis0): # 朝太阳方向，前三层冰块是否挡光；太阳在环面另一侧，光斜着穿过整层
-        v=1.
-        for l in range(3):
-            cs=11.5*ti.pow(.47,l); of=rot2(v2(T*(.55-.07*l),T*.06*l),1.1+l*.4); dz=ti.max(4.5-zb,0.)*.5; Y=X+v2(L[0],L[1])/L[2]*dz+of; u=v2(Y.dot(e)/mu,Y[0]*e[1]-Y[1]*e[0])/cs; I=ti.floor(u).cast(ti.i32)
-            for dd in range(35):
-                c=I+ti.Vector([dd%7-3,dd//7-2]); g=rnd2(c[0],c[1],l*7+3)
-                if g<=.42+.10*(l<2):
-                    r=cs*(.13+.30*rnd2(c[0],c[1],l*7+4)**2.2); z=(rnd2(c[0],c[1],l*7+5)-.5)*9.; a=(c[0]+rnd2(c[0],c[1],l*7+1))*cs*mu; b=(c[1]+rnd2(c[0],c[1],l*7+2))*cs; q=v3(e[0]*a+e[1]*b-of[0],e[1]*a-e[0]*b-of[1],z)-v3(X[0],X[1],zb); t=q.dot(L)
-                    if t>r*.6: d=(q-L*t).norm(); v*=1-.94*(1-ss(r*.88-t*.02,r*1.06+t*.05,d))
-        return v
+    def lump(s,w,sd,sp): # 十个大小不一的雪球粘成一块：返回 (高度, 剪影内的深度) 与法线；w 以半径为 1
+        k=11.; S=0.; Z=0.; N=v3(0.,0.,0.); m=-9.
+        for b in ti.static(range(10)):
+            h=v3(rnd2(sd,b,1),rnd2(sd,b,2),rnd2(sd,b,3)); th=6.2831853*h[0]+sp; cz=h[1]*1.7-.85; q=ti.sqrt(1-cz*cz)*(.62-.30*h[2]) if b>0 else 0.; c=v3(q*ti.cos(th),cz*(.66-.26*h[2]),q*ti.sin(th)); R=(.20+.30*h[2]*h[2]) if b>0 else .58
+            d=v2(w[0]-c[0],w[1]-c[1]); l=d.norm(); m=ti.max(m,R-l) if m<-8 else ti.log(ti.exp(12.*m)+ti.exp(12.*(R-l)))/12.; hz=ti.sqrt(ti.max(R*R-l*l,1e-4)); e=ti.exp(k*(c[2]+hz-1.)-26.*ti.max(l-R,0.)); S+=e; Z+=e*(c[2]+hz); N+=e*v3(d[0]/R,d[1]/R,hz/R)
+        S=ti.max(S,1e-12); return Z/S,m,(N/S).normalized()
     @ti.kernel
-    def _d(s,fw:ti.f32,T:ti.f32,L:v3,P:v3):
-        W,H=s.im.shape[1],s.im.shape[0]; px=fw/W; n=ti.static(s.ss); e=v2(P[0],P[1]).normalized(); mu=ti.abs(P[2])
+    def _d(s,fw:ti.f32,T:ti.f32,L:v3,Sa:v3,haze:ti.f32):
+        W,H=s.im.shape[1],s.im.shape[0]; px=fw/W
         for y,x in s.im:
-            acc=v4(0.,0.,0.,0.)
-            for ij in range(n*n):
-                i,j=ij%n,ij//n; X=v2((x+(i+.5)/n-W/2)*px,(H/2-y-(j+.5)/n)*px); zb=-99.; N=v3(0.,0.,1.); hs=0.; rb=0.
-                for l in range(6):
-                    cs=11.5*ti.pow(.47,l); vis=ss(1.2,3.,cs*.3/px*n)
+            X=v2((x+.5-W/2)*px,(H/2-y-.5)*px); C=v3(0.,0.,0.); un=0.
+            for l in range(s.NL): un+=1-ss(.8,2.4,9.*ti.pow(.5,l)*.16/px) # 已经小到看不清的那几级，合成一层均匀的亮度
+            C+=haze*(un/s.NL)*v3(1.,.93,.83)*(1+.25*noise2(X/(fw*.07),87)+.18*noise2(X/(fw*.021),86))
+            for sl in range(s.NS):
+                z0=-4.5+9.*(sl+.5)/s.NS; coc=fw*.00055*ti.abs(z0-2.7)+px*.75; ba=0.; bz=-99.; bw=v2(0.,0.); br=1.; bs=0; bp=0.
+                for l in range(s.NL):
+                    cs=9.*ti.pow(.5,l); vis=ss(.8,2.4,cs*.16/px)
                     if vis<=0: continue
-                    q=X+rot2(v2(T*(.55-.07*l),T*.06*l),1.1+l*.4); a=q.dot(e)/mu; b=q[0]*e[1]-q[1]*e[0]; u=v2(a,b)/cs; I=ti.floor(u).cast(ti.i32)
-                    for dd in range(15):
-                        dy,dx=dd%5-2,dd//5-1; c=I+ti.Vector([dy,dx]); h=rnd2(c[0],c[1],l*7+1); k=rnd2(c[0],c[1],l*7+2); g=rnd2(c[0],c[1],l*7+3)
-                        if g>.42+.10*(l<2): continue
-                        r=cs*(.13+.30*rnd2(c[0],c[1],l*7+4)**2.2)*vis; z=(rnd2(c[0],c[1],l*7+5)-.5)*9.; cc=v2(c[0]+h,c[1]+k)*cs; da=(cc[0]*mu-q.dot(e)); db=cc[1]-b; d=v2(-da,-db); d2=d.dot(d)
-                        if d2<r*r*1.35:
-                            w=d/r; s0=g*37.+l*11; bump=fbm3(v3(w[0],w[1],ti.sqrt(ti.max(1.35-w.dot(w),0.)))*1.35+v3(s0,h*9,k*7),l*5+90,5,.55); R2=1+.30*bump
-                            if w.dot(w)<R2*R2:
-                                zz=ti.sqrt(R2*R2-w.dot(w)); zt=z+zz*r
-                                if zt>zb:
-                                    zb=zt; hs=g; rb=r; o_=.05; w3=v3(w[0],w[1],zz); gx=fbm3((w3+v3(o_,0,0))*1.35+v3(s0,h*9,k*7),l*5+90,5,.55)-fbm3((w3-v3(o_,0,0))*1.35+v3(s0,h*9,k*7),l*5+90,5,.55); gy=fbm3((w3+v3(0,o_,0))*1.35+v3(s0,h*9,k*7),l*5+90,5,.55)-fbm3((w3-v3(0,o_,0))*1.35+v3(s0,h*9,k*7),l*5+90,5,.55); m=(w3/R2).normalized(); m=(m-v3(gx,gy,0.)*.30/(2*o_)).normalized(); N=v3(m[0]*e[1]+m[1]*e[0]*-1.*0.,0.,0.); N=v3(e[0]*m[0]+e[1]*m[1],e[1]*m[0]-e[0]*m[1],m[2]); 
-                if zb>-90:
-                    sh=s.lit(X,zb,L,e,mu,T,1.)*(.55+.45*ss(-.3,.4,noise2(rot2(X,.6)/v2(60.,22.),88))); f=ti.max(N.dot(L),0.); ao=.25+.75*ss(-5.,4.,zb); al=.62+.30*hs; c_=v3(.98,.92,.84)*al*(ti.pow(f,1.5)*1.0*sh+.030*ao)+v3(.55,.70,.95)*.020*ao*ti.pow(1-ti.max(N[2],0.),1.5); acc+=v4(c_[0],c_[1],c_[2],1.)/(n*n)
-                else: g_=.012*(1+.8*noise2(X/14.,89)); acc+=v4(.95*g_,.85*g_,.72*g_,1.)/(n*n)
-            s.im[y,x]=acc
-    def draw(s,W,H,fw,T,L,P): s._d(fw,T,v3(*[float(v) for v in L]),v3(*[float(v) for v in P])); a=s.im.to_numpy(); return a[...,:3],a[...,3]
+                    q=rot2(X,.6+l*1.3+sl*2.1)+v2(T*(.10+.05*sl)*(1.4-.15*l)+31.*sl,T*.03*l+17.*l); I=ti.floor(q/cs).cast(ti.i32)
+                    for dd in range(9):
+                        c=I+ti.Vector([dd%3-1,dd//3-1]); sd=ti.cast(hash2(c[0],c[1],sl*13+l*5+2)&ti.u32(0xfffff),ti.i32); g=rnd2(sd,7,1)
+                        if g>.30-.012*l: continue
+                        u=rnd2(sd,8,1); r=cs*(.075+.235*u*u*u)*(1.6-.6*vis)*ti.sqrt(vis); o=v2(rnd2(sd,9,1),rnd2(sd,9,2)); o+=.10*v2(ti.sin(T*(.5+g)+6.28*o[1]),ti.cos(T*(.6+u)+6.28*o[0])); w=rot2((q-(v2(c[0],c[1])+o)*cs)/r,-(.6+l*1.3+sl*2.1))
+                        if w.dot(w)<(1.12+coc/r)**2:
+                            sp=6.28*u+T*(g-.17)*.9; h_,m_,n_=s.lump(w,sd,sp); a=ss(-coc,coc,m_*r)*vis; zt=h_*r+z0+(g-.2)*3.
+                            if a>.02 and (a*1.0+zt*.02*a>ba): ba=a+zt*.02*a; bw=w; br=r; bs=sd; bp=sp; bz=zt
+                if sl==s.NS-1: # 靠前的一层里有一对冰块慢慢碰上，粘在一起，撞下几粒碎霜
+                    for k in range(s.NC):
+                        c=s.hero[k]; r=c[3]
+                        if r<=0: continue
+                        w=v2(X[0]-c[0],X[1]-c[1])/r
+                        if w.dot(w)<(1.12+coc/r)**2:
+                            sp=c[2]; h_,m_,n_=s.lump(w,9100+k,sp); a=ss(-coc,coc,m_*r)*ss(.6,2.,r/px); zt=h_*r+z0+3.
+                            if a>.02 and a+zt*.02*a>ba: ba=a+zt*.02*a; bw=w; br=r; bs=9100+k; bp=sp; bz=zt
+                if ba>0.:
+                    h_,m_,n_=s.lump(bw,bs,bp); f0=ti.max(ti.min(br*4.2,5.2),1.8); lod=ti.max(coc,px)/br; P=v3(bw[0],bw[1],h_)+v3(rnd2(bs,3,3),rnd2(bs,4,3),0.)*31.; e=ti.max(.035,lod*.7)
+                    gr=v3(0.,0.,0.); a_=1.; f=f0; v0=0.
+                    for o in range(7): # 表面：厘米级的霜粒、蜂窝状小坑
+                        k_=sat(1.6-lod*f*2.6)
+                        if k_<=0: break
+                        n0=noise3(P*f,40+o); gr+=a_*k_*v3(noise3((P+v3(e,0.,0.))*f,40+o)-n0,noise3((P+v3(0.,e,0.))*f,40+o)-n0,0.)/e; v0+=a_*k_*n0; a_*=.70; f*=2.15
+                    N=(n_-v3(gr[0],gr[1],0.)*.100*(.25+.75*ss(.05,.6,n_[2]))).normalized(); al=ss(-coc,coc,(m_+.030*v0)*br)
+                    nl=N.dot(L); ng=n_.dot(L); sh2=(X-v2(L[0],L[1])/ti.max(L[2],.2)*bz*1.0); sh=.16+.84*ss(-.34,.26,noise2(sh2/3.1,91)+.65*noise2(sh2/1.25,92)+.35*noise2(sh2/.5,93)*sat(1.5-px*4.)+.05*(sl-1.))
+                    dif=ti.pow(sat((nl+.10)/1.10),1.15); tr=ti.exp(-2.*br*sat(-ng+.06)/.42); cre=.66+.34*ss(-.6,.4,v0+.5*(h_-.55)); tone=.80+.20*rnd2(bs,5,5); sat_=sat(.5+.5*N.dot(Sa))
+                    c_=v3(1.05,.985,.90)*(dif*sh*cre)+v3(.90,.95,1.0)*(tr*(.09+.17*sh)*(1-dif)*(.7+.3*cre))+v3(1.20,.82,.50)*(.030*cre+.105*sat_*sat_*cre)+v3(.45,.62,.95)*(.020*cre)
+                    c_*=tone*(.62+.10*sl); C=C*(1-al)+c_*al
+                C*=1-.03*(s.NS-1-sl)
+            s.im[y,x]=v4(C[0],C[1],C[2],1.)
+    def draw(s,W,H,fw,T,L,P,haze=.17):
+        h=np.zeros((s.NC,4),np.float32); A=np.array([-2.7,.55]); d=np.array([.93,.36]); d/=np.linalg.norm(d); rA,rB=2.35,1.45; t0=.42; gap=max(t0-T,0.)*1.5; h[0]=[*A,.4+.10*T,rA]; B=A+d*((rA+rB)*.80+gap); h[1]=[*B,2.2-.35*min(T,t0)-.05*T,rB]
+        if T>t0: # 碎霜
+            r=np.random.default_rng(4); c=A+d*rA*.86; n=np.array([-d[1],d[0]])
+            for k in range(2,s.NC): v=n*r.choice([-1,1])*r.uniform(.5,2.2)+d*r.normal(0,.5); h[k]=[*(c+n*r.normal(0,.35)+v*(T-t0)),r.uniform(0,6)+3*T,r.uniform(.05,.17)]
+        s.hero.from_numpy(h); u=lambda v:v3(*[float(q) for q in np.asarray(v,float)/np.linalg.norm(v)]); s._d(fw,T,u(L),u([-.75,-.25,-.10]),haze); a=s.im.to_numpy(); return a[...,:3],a[...,3]
 @ti.data_oriented
 class Arrokoth: # 两瓣贴在一起的雪人形小天体；半径单位 17 千米
     def __init__(s,W,H,ss=2): s.im=ti.Vector.field(4,ti.f32,(H,W)); s.ss=ss

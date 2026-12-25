@@ -103,7 +103,7 @@ def worley3(p,s,jit=1.):
 def zoom3(q,L,s,flow,lo,hi,H):
     """q: 以画面宽为 1 的坐标；L: log2(画面宽)。第 k 个倍频的波长是 2^k，只有波长在画面宽的 2^lo 到 2^hi 之间才参与，两端平滑进出。
     flow: 每个倍频沿第三维流动的量；H: 幅度随波长的指数。返回 (带符号的和, 脊线和)"""
-    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+1; r=0.; g=0.; tw=1e-6
+    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+2; r=0.; g=0.; tw=1e-6
     for j in range(n):
         k=k0+j; e=L-k; w=ss(-hi-.0,-hi+1.6,e)*ss(-lo+.0,-lo-1.6,e); a=w*ti.pow(2.,-e*H); K=ti.cast(k,ti.i32); f=ti.pow(2.,e)
         o=v3(rnd2(K,1,s),rnd2(K,2,s),rnd2(K,3,s))*17.3; m=noise3(turn(q*f,K%97)+o+v3(0.,0.,flow*(1+.35*(K%3))),s+K%4096); r+=a*m; v=ti.max(1-ti.abs(m)*1.7,0.); g+=a*v*v; tw+=a
