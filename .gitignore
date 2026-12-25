@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 films/*/cache/
 films/*/out/
+films/*/data/*
+!films/*/data/README.md
 *.exr
 *.vdb
 *.npz

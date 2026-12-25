@@ -86,13 +86,19 @@ def build(spine,T,left,right,curl=(.02,.02),calf=False,ns=1300,nt=900):
         if ((N*(Q-ctr)).sum(-1)).mean()<0: N=-N
         o.append((Q.reshape(-1,3),F,np.concatenate([V.reshape(-1,3),np.full((P.shape[0]*P.shape[1],1),float(k))],-1),N.reshape(-1,3)))
     return o
-def pair(T,ns=1300,nt=900,t=0.):
-    """第 16 段的母子姿态。母鲸左侧朝上，眼睛正好在画面中心，与第 14、15 段接上；幼鲸伴游在她的胸腹一侧。单位米。"""
-    m=Spine([(0,2),(.12,5),(.30,11),(.55,25),(.80,33),(1.,27),(1.1,20)],[(0,4),(.18,9),(.34,14),(.52,10),(.72,9),(.90,2),(1.1,-12)],[(0,62),(.22,58),(.45,46),(.70,26),(1.,2),(1.1,-4)],13.6)
-    m.pin([EYE[0],float(WD(EYE[0]))*.96,EYE[1]],[0,0,.05])
-    A=build(m,T,dict(d0=(.42,.80,-.62),d1=(.95,.34,-.72),twist=(18,-14),sweep=.26),dict(d0=(.30,.92,-.35),d1=(.72,.70,-.20),twist=(6,-8),sweep=.22),curl=(.030,-.012),ns=ns,nt=nt)
-    c=Spine([(0,-6),(.15,-1),(.40,13),(.65,30),(.85,36),(1.1,22)],[(0,6),(.3,2),(.6,-5),(.85,4),(1.1,16)],[(0,-10),(.4,-16),(.8,-6),(1.1,4)],4.9); c.pin([.30,0,float(ZD(.30))],[2.05,3.55,-.38])
-    B=build(c,T,dict(d0=(.62,.86,-.25),d1=(1.,.52,-.35),twist=(8,-6),sweep=.24),dict(d0=(.30,1.,-.30),d1=(.62,.90,-.45),twist=(10,-4),sweep=.18),curl=(-.02,-.03),calf=True,ns=ns*2//3,nt=nt*2//3)
+MOTHER=(14.,1.55,-21.); CALF=(8.,1.65,-12.)      # 航向（度）、速度（米/秒）、转弯半径（负为顺时针）
+def pair(T,ns=1300,nt=900,t=None,amp=1.,drift=0.,w=2*np.pi/6.4,roll=0.,lift=0.):
+    """第 16 段的母子姿态。母鲸左侧朝上，眼睛正好在画面中心，与第 14、15 段接上；幼鲸伴游在她的胸腹一侧。单位米。t: 相对样张时刻的秒数（None 为样张本身），amp: 摆尾幅度，drift: 幼鲸沿自己的弧线落后的角度（弧度）；roll、lift: 换气时翻身的角度与抬升。"""
+    sw=lambda k,A,ph,ww=w: [(x,v+(0. if t is None else amp*A(x)*(np.sin(ww*t-ph(x))-np.sin(-ph(x))))) for x,v in k]; gr=lambda x:np.clip((x-.22)/.88,0,1)**1.35
+    m=Spine([(0,2),(.12,5),(.30,11),(.55,25),(.80,33),(1.,27),(1.1,20)],sw([(0,4),(.18,9),(.34,14),(.52,10),(.72,9),(.90,2),(1.1,-12)],lambda x:20*gr(x),lambda x:3.4*x),[(0,62+roll),(.22,58+roll),(.45,46+.8*roll),(.70,26+.4*roll),(1.,2),(1.1,-4)],13.6)
+    m.pin([EYE[0],float(WD(EYE[0]))*.96,EYE[1]],[0,0,.05+lift])
+    q=lambda ww,ph:0. if t is None else amp*(np.sin(ww*t-ph)-np.sin(-ph)); f=q(w*.5,.6); g=q(w*.5,1.9); kc=q(w,3.6)
+    A=build(m,T,dict(d0=(.42-.05*f,.80,-.62+.07*f),d1=(.95-.10*g,.34+.10*g,-.72+.14*f),twist=(18+4*g,-14+6*g),sweep=.26),dict(d0=(.30,.92,-.35+.05*g),d1=(.72,.70,-.20+.08*g),twist=(6,-8),sweep=.22),curl=(.030-.022*kc,-.012-.022*kc),ns=ns,nt=nt)
+    c=Spine([(0,-6),(.15,-1),(.40,13),(.65,30),(.85,36),(1.1,22)],sw([(0,6),(.3,2),(.6,-5),(.85,4),(1.1,16)],lambda x:23*gr(x),lambda x:3.2*x+1.1,w*1.55),[(0,-10),(.4,-16),(.8,-6),(1.1,4)],4.9); c.pin([.30,0,float(ZD(.30))],[2.05,3.55,-.38+.10*q(w*.5,.3)]); fc=q(w*.8,1.)
+    B=build(c,T,dict(d0=(.62,.86,-.25+.08*fc),d1=(1.,.52,-.35+.16*fc),twist=(8,-6),sweep=.24),dict(d0=(.30,1.,-.30),d1=(.62,.90,-.45),twist=(10,-4),sweep=.18),curl=(-.02,-.03),calf=True,ns=ns*2//3,nt=nt*2//3)
+    if drift: # 绕自己的转弯圆心倒回去一点
+        h=np.radians(CALF[0]); p=c(np.array([[.30,0,0]]))[0]; o=np.array([p[0]-np.sin(h)*CALF[2],p[1]+np.cos(h)*CALF[2]]); cb,sb=np.cos(drift),np.sin(drift); M=np.array([[cb,sb,0],[-sb,cb,0],[0,0,1.]])
+        B=[(((P-[o[0],o[1],0])@M+[o[0],o[1],0]),F,V,N@M) for P,F,V,N in B]
     return A,B,m,c
 if __name__=='__main__': # 白模检查
     import cv2,sys; from shortkit.raster import Raster; T=Tex(1024,8,8); l=np.array([-.55,.5,.67])

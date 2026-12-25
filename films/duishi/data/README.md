@@ -6,11 +6,13 @@
 
 | 文件名 | 尺寸 | 用途 |
 | --- | --- | --- |
-| `BlackMarble_2016_3km_gray.jpg` | 13500 × 6750，全球 | 第 21、22 段，必需 |
-| `BlackMarble_2016_D1_gray.jpg` | 21600 × 21600，东亚与西北太平洋分块 | 第 20、21 段的日本列岛近景 |
+| `BlackMarble_2016_3km_gray.jpg` | 13500 × 6750，全球 | 雷暴、气辉、地球，必需 |
+| `BlackMarble_2016_D1_gray.jpg` | 21600 × 21600，东亚与西北太平洋分块 | 可选，目前未使用 |
 
 同名的 GeoTIFF 版 `BlackMarble_2016_3km_gray_geo.tif` 也能直接用，精度更高，两者都在时优先用它。
 
 数据放在别处时，用环境变量 `SHORTS_DATA` 指向那个目录。
 
 署名：NASA Earth Observatory / NASA's Goddard Space Flight Center。
+
+本目录里的数据文件不进版本库。

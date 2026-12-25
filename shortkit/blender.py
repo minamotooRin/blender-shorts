@@ -6,16 +6,20 @@ def reset():
     w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(0,0,0,1)
     return s
 def device(s):
-    """有显卡就用显卡，没有就用 CPU。同一套脚本换机器不用改。"""
-    p=bpy.context.preferences.addons['cycles'].preferences
-    for t in ('OPTIX','CUDA','HIP','METAL','ONEAPI'):
+    """SHORTS_GPU=cpu 只用处理器；=gpu 必须用上显卡，用不上就报错退出，绝不悄悄退回处理器；其他情况有显卡就用。"""
+    want=os.environ.get('SHORTS_GPU','auto'); s.cycles.device='CPU'
+    if want in ('0','cpu'): return 'CPU'
+    p=bpy.context.preferences.addons['cycles'].preferences; why=[]
+    for t in os.environ.get('SHORTS_CYCLES','OPTIX,CUDA,HIP,METAL,ONEAPI').split(','):
         try: p.compute_device_type=t; p.get_devices()
-        except Exception: continue
+        except Exception as e: why.append(f'{t}: {e}'); continue
         g=[d for d in p.devices if d.type==t]
         if g:
             for d in p.devices: d.use=d.type==t
-            s.cycles.device='GPU'; return t
-    s.cycles.device='CPU'; return 'CPU'
+            if p.has_active_device(): s.cycles.device='GPU'; return t
+        why.append(f'{t}: 没有可用设备')
+    if want=='gpu': raise SystemExit('指定了显卡，但 Cycles 找不到可用的显卡（'+'；'.join(why)+f'）。bpy {bpy.app.version_string}：5.2 起要求 NVIDIA 驱动 580 以上，驱动较旧请装 bpy<5.2')
+    return 'CPU'
 def setup(s,w=1920,h=960,spp=64,denoise=True,bounces=4,vol=0,transp=8,view='AgX',look='None',exposure=0,tile=None):
     r=s.render; r.resolution_x,r.resolution_y=w,h; r.resolution_percentage=100; c=s.cycles
     c.samples=spp; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; c.use_denoising=denoise

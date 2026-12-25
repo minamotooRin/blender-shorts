@@ -4,9 +4,9 @@
 
 | | |
 | --- | --- |
-| ![鲸的眼睛](docs/stills/s14.jpg) 第 14 段：鲸的眼睛 | ![母与子](docs/stills/s16.jpg) 第 16 段：月夜里的鲸母子 |
-| ![地球](docs/stills/s22.jpg) 第 22 段：地球 | ![银河](docs/stills/s30.jpg) 第 30 段：银河系正面 |
-| ![宇宙全貌](docs/stills/s34.jpg) 第 34 段：可观测宇宙全貌 | ![胶子场](docs/stills/s03.jpg) 第 3 段：质子内部的胶子场（旧基调，待提亮） |
+| ![鲸的眼睛](docs/stills/s14.jpg) 鲸的眼睛 | ![母与子](docs/stills/s16.jpg) 月夜里的鲸母子 |
+| ![地球](docs/stills/s22.jpg) 地球 | ![银河](docs/stills/s30.jpg) 银河系正面 |
+| ![宇宙全貌](docs/stills/s34.jpg) 可观测宇宙全貌 | ![胶子场](docs/stills/s03.jpg) 质子内部的胶子场（旧基调，待提亮） |
 
 - [分镜表](docs/storyboard.md)：47 段，410 秒；时间表在 `film.json`，画面和配乐共用
 - [技术说明](docs/pipeline.md)：精度、嵌套合成、时间过渡、基调、耗时实测
@@ -20,12 +20,4 @@
 
 ## 外部数据
 
-前两项由 `requirements.txt` 里的软件包在安装时取得，夜景数据需要手动下载一次。
-
-| 数据 | 用途 | 来源与许可 |
-| --- | --- | --- |
-| Blue Marble Next Generation | 第 22 段的陆地与海洋颜色 | NASA，公有领域；经 `basemap-data` 软件包（LGPL-3.0）取得 |
-| 晕渲地形图 | 第 22 段的地形起伏 | Tom Patterson，公有领域；同上 |
-| Black Marble 2016 夜景 | 第 20 至 22 段的城市灯光 | NASA，Suomi NPP 卫星的 VIIRS 昼夜波段；需手动下载，见 [data/README.md](data/README.md) |
-
-第 22 段的云由程序生成，不代表当天的真实天气。其余画面全部由程序生成。
+来源、许可和取得方式都在 [docs/data.md](docs/data.md)。地球的云由程序生成，不代表当天的真实天气；行星、卫星和岛屿的地表来自探测器影像与真实高程。

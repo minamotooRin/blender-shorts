@@ -42,7 +42,7 @@ alb=land*(1-sea[...,None])+oce*sea[...,None]; ca=C(.92,.94,.98)
 cshS=B(cv2.warpAffine(cg,np.float32([[1,0,-(sun@east)*3*K],[0,1,(sun@north)*3*K]]),(W,H)),1.2)
 def shade(mu,c_,l_,tint): a=(alb*(1+.9*l_*(1-sea))[...,None])*(np.clip(mu,0,1)*1.)[...,None]*(1-.55*cshS)[...,None]; b=ca*(np.clip(mu,0,1)**.75*(.82+.80*c_))[...,None]; o=np.clip(clo*1.05,0,1)[...,None]; return (a*(1-o)+b*o)*tint
 day=shade(muS,cs,ls,red*C(1.25,1.16,1.05))*e('SUN','1.35'); night=shade(muM,cm,lm,C(.60,.80,1.10))*e('MOON','.155'); amb=(alb*.9*(1-clo[...,None])+ca*clo[...,None]*.5)*C(.10,.17,.30)*e('AMB','.08')*on[...,None]
-hv=moon+c0; hv/=np.linalg.norm(hv); sp=np.clip(P@hv,0,1); rough=np.exp((sp-1)/.010)*.40+np.exp((sp-1)/.045)*.13; night+=(rough*sea*(1-clo)**1.5)[...,None]*C(.75,.88,1.)*e('MGL','.9'); hs=sun+c0; hs/=np.linalg.norm(hs); day+=(np.exp((np.clip(P@hs,0,1)-1)/.03)*sea*(1-clo))[...,None]*C(1.,.8,.55)*.5*(muS>0)[...,None]
+hv=moon+c0; hv/=np.linalg.norm(hv); sp=np.clip(P@hv,0,1); rough=np.exp((sp-1)/.22)*.010; night+=(rough*sea*(1-clo)**1.5)[...,None]*C(.55,.76,1.)*e('MGL','1.')   # 月光照在有风浪的海面上：不成镜面亮斑，只剩一层极淡、极宽的泛光; hs=sun+c0; hs/=np.linalg.norm(hs); day+=(np.exp((np.clip(P@hs,0,1)-1)/.03)*sea*(1-clo))[...,None]*C(1.,.8,.55)*.5*(muS>0)[...,None]
 rgb=(day+night+amb)*on[...,None]
 # ---------- 城市灯光：NASA Black Marble 2016（VIIRS 昼夜波段）的真实夜景 ----------
 PL={'父岛':(27.05,142.15),'东京':(35.68,139.69),'北京':(39.9,116.4),'加尔各答':(22.6,88.4),'德里':(28.6,77.2),'孟买':(19.1,72.9),'悉尼':(-33.9,151.2),'北极点':(89.9,0.)}; print('太阳高度角',{k:round(float(np.degrees(np.arcsin(vec(*v)@sun))),1) for k,v in PL.items()})

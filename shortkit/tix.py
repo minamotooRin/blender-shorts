@@ -111,7 +111,7 @@ def zoom3(q,L,s,flow,lo,hi,H):
 # ---------- 贴图 ----------
 @ti.func
 def tex2(f,u,v): # 双线性；u 方向循环（经度），v 方向夹住
-    h,w=f.shape[0],f.shape[1]; x=u*w-.5; y=v*h-.5; i=ti.floor(x); j=ti.floor(y); a=x-i; b=y-j; I=ti.cast(i,ti.i32); J=ti.cast(j,ti.i32); i0=ti.mod(I,w); i1=ti.mod(I+1,w); j0=ti.max(ti.min(J,h-1),0); j1=ti.max(ti.min(J+1,h-1),0)
+    h,w=f.shape[0],f.shape[1]; x=u*w-.5; y=v*h-.5; i=ti.floor(x); j=ti.floor(y); a=x-i; b=y-j; I=ti.cast(i,ti.i32); J=ti.cast(j,ti.i32); i0=((I%w)+w)%w; i1=(((I+1)%w)+w)%w; j0=ti.max(ti.min(J,h-1),0); j1=ti.max(ti.min(J+1,h-1),0)
     return (f[j0,i0]*(1-a)+f[j0,i1]*a)*(1-b)+(f[j1,i0]*(1-a)+f[j1,i1]*a)*b
 @ti.func
 def tex2c(f,u,v): # 双线性；两个方向都夹住

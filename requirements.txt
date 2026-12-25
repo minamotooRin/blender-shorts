@@ -1,4 +1,4 @@
-bpy>=5.0
+bpy>=5.0,<5.2   # 5.2 起要求 NVIDIA 驱动 580 以上，驱动较旧时会悄悄退回处理器
 numpy
 scipy
 numba
@@ -7,3 +7,4 @@ opencv-python-headless
 OpenEXR
 astropy
 basemap-data
+rasterio
