@@ -20,12 +20,12 @@
 
 ## 外部数据
 
-数据不放进本仓库，由 `requirements.txt` 里的软件包在安装时取得。
+前两项由 `requirements.txt` 里的软件包在安装时取得，夜景数据需要手动下载一次。
 
 | 数据 | 用途 | 来源与许可 |
 | --- | --- | --- |
 | Blue Marble Next Generation | 第 22 段的陆地与海洋颜色 | NASA，公有领域；经 `basemap-data` 软件包（LGPL-3.0）取得 |
 | 晕渲地形图 | 第 22 段的地形起伏 | Tom Patterson，公有领域；同上 |
-| GeoNames 城市坐标与人口 | 第 22 段的城市灯光 | [GeoNames](https://www.geonames.org/)，CC BY 4.0；经 `geonamescache` 软件包取得 |
+| Black Marble 2016 夜景 | 第 20 至 22 段的城市灯光 | NASA，Suomi NPP 卫星的 VIIRS 昼夜波段；需手动下载，见 [data/README.md](data/README.md) |
 
 第 22 段的云由程序生成，不代表当天的真实天气。其余画面全部由程序生成。

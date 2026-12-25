@@ -1,5 +1,5 @@
 """第 22 段 地球：2027-04-14 22:54 日本时间，从父岛天顶方向看整个半球。北在上，月光从西边照来，北极圈内已是白昼。
-陆地颜色用 NASA Blue Marble，地形用晕渲图（随 basemap-data 安装），城市灯光按 GeoNames 的城市人口摆放（geonamescache）；云由球面流场卷出，不代表当天真实天气。
+陆地颜色用 NASA Blue Marble，地形用晕渲图（随 basemap-data 安装），城市灯光用 NASA Black Marble 2016 真实夜景（放在 data/，取法见 docs/data.md）；云由球面流场卷出，不代表当天真实天气。
 用法 python s22_earth.py 输出.exr 宽 高 [画面宽/地球直径]"""
 import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
 import numpy as np, cv2, importlib.util; from shortkit import lumen; from shortkit.noise import *
@@ -42,17 +42,22 @@ def shade(mu,c_,l_,tint): a=(alb*(1+.9*l_*(1-sea))[...,None])*(np.clip(mu,0,1)*1
 day=shade(muS,cs,ls,red*C(1.25,1.16,1.05))*e('SUN','1.35'); night=shade(muM,cm,lm,C(.60,.80,1.10))*e('MOON','.155'); amb=(alb*.9*(1-clo[...,None])+ca*clo[...,None]*.5)*C(.10,.17,.30)*e('AMB','.08')*on[...,None]
 hv=moon+c0; hv/=np.linalg.norm(hv); sp=np.clip(P@hv,0,1); rough=np.exp((sp-1)/.010)*.40+np.exp((sp-1)/.045)*.13; night+=(rough*sea*(1-clo)**1.5)[...,None]*C(.75,.88,1.)*e('MGL','.9'); hs=sun+c0; hs/=np.linalg.norm(hs); day+=(np.exp((np.clip(P@hs,0,1)-1)/.03)*sea*(1-clo))[...,None]*C(1.,.8,.55)*.5*(muS>0)[...,None]
 rgb=(day+night+amb)*on[...,None]
-# ---------- 城市灯光 ----------
-PL={'父岛':(27.05,142.15),'东京':(35.68,139.69),'北京':(39.9,116.4),'德里':(28.6,77.2),'悉尼':(-33.9,151.2),'雅库茨克':(62.0,129.7),'北极点':(89.9,0.)}; print('太阳高度角',{k:round(float(np.degrees(np.arcsin(vec(*v)@sun))),1) for k,v in PL.items()})
-import geonamescache; ct=geonamescache.GeonamesCache(min_city_population=15000).get_cities().values(); LI=np.zeros((H,W),np.float32)
-la=np.array([c['latitude'] for c in ct]); lo=np.array([c['longitude'] for c in ct]); po=np.array([max(c['population'],8000) for c in ct],float); cc=[c['countrycode'] for c in ct]; rich=np.array([{'JP':1.7,'KR':1.7,'TW':1.6,'CN':.75,'IN':.40,'PH':.55,'VN':.6,'ID':.5,'RU':1.2,'KP':.05,'TH':.9,'MY':1.1,'AU':1.6,'MM':.2,'BD':.4}.get(q,.7) for q in cc])
-for la_,lo_,p_,k_ in zip(la,lo,po,rich):
-    v=vec(la_,lo_); d=v@c0
-    if d<.06: continue
-    n_=int(np.clip(3+p_/22000,3,260)); sg=.0011+.0035*(p_/1e7)**.42; a=rng.normal(0,sg,n_)*rng.choice([.5,1,2.0],n_); b=rng.normal(0,sg,n_)*rng.choice([.5,1,2.0],n_); ix=((v@east+a+FW-e('CX','0'))/px).astype(int); iy=((H/2*px-(v@north+b*d+(1-d)*0)+e('CY','0'))/px).astype(int); ok=(ix>=0)&(ix<W)&(iy>=0)&(iy<H); np.add.at(LI,(iy[ok],ix[ok]),(k_*(p_/n_/22000)**.55*rng.uniform(.3,1.5,n_))[ok].astype(np.float32))
-LI*=(1-sea*.93)*K*K; sunalt=np.degrees(np.arcsin(np.clip(muS,-1,1))); nt=sm((-2.-sunalt)/6.); LI*=nt  # 灯光遮罩：太阳落到地平线下 2 度才开始亮，8 度以下全亮，白昼区严格为零
-dif=1-.80*clo; tc=lambda v,k:k*(1-np.exp(-v/k)); cty=tc(B(LI,.55)*2.6*dif,13.)[...,None]*C(1.,.66,.34)+tc(B(LI,2.4)*.55*(.45+.55*dif),2.6)[...,None]*C(1.,.56,.24)+tc(B(LI,10)*.45,1.)[...,None]*C(.75,.42,.20); cty*=nt[...,None]; rgb+=cty*e('CITY','.068')
-print('白昼区灯光最大值',float(cty[(sunalt>-2)&on].max()),'夜间区灯光最大值',float(cty[(sunalt<-8)&on].max()))
+# ---------- 城市灯光：NASA Black Marble 2016（VIIRS 昼夜波段）的真实夜景 ----------
+PL={'父岛':(27.05,142.15),'东京':(35.68,139.69),'北京':(39.9,116.4),'加尔各答':(22.6,88.4),'德里':(28.6,77.2),'孟买':(19.1,72.9),'悉尼':(-33.9,151.2),'北极点':(89.9,0.)}; print('太阳高度角',{k:round(float(np.degrees(np.arcsin(vec(*v)@sun))),1) for k,v in PL.items()})
+DATA=os.environ.get('SHORTS_DATA',os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','data'))
+def night_lights(km): # km: 每个像素覆盖的公里数，先按它预滤波，缩小时才不会闪烁
+    for nm in ('BlackMarble_2016_3km_gray_geo.tif','BlackMarble_2016_3km_gray.jpg','BlackMarble_2016_01deg_gray_geo.tif','BlackMarble_2016_01deg_gray.jpg'):
+        f=os.path.join(DATA,nm)
+        if os.path.exists(f): break
+    else: sys.exit('缺少夜景数据：请把 NASA 的 BlackMarble_2016_3km_gray.jpg 放进 '+os.path.abspath(DATA)+'，下载页见 docs/data.md')
+    a=cv2.imread(f,cv2.IMREAD_UNCHANGED); a=a[...,:3].max(-1) if a.ndim==3 else a; print('夜景数据',nm,a.shape); a=a.astype(np.float32)/np.iinfo(a.dtype).max; a=np.clip((a-.035)/.965,0,1)**2.2   # 去掉底噪，还原成线性亮度
+    k=km/(40075./a.shape[1]); return cv2.GaussianBlur(a,(0,0),.42*k) if k>.8 else a
+LI=np.clip(eq(night_lights(px*6371),lat,lon),0,1)*on
+sunalt=np.degrees(np.arcsin(np.clip(muS,-1,1))); nt=sm((-6.-sunalt)/6.); LI=LI*nt      # 民用暮光结束（太阳在地平线下 6 度）才开始亮，航海暮光结束（12 度）全亮，其余严格为零
+Td=np.exp(-(clo/.20)**1.35); under=LI*(1-Td)                                           # 云越厚，直射光点透得越少，剩下的在云里散开
+haze=(B(under,3.2)*.55+B(under,8.)*.35)*np.clip(clo*1.5,0,1)*.42+B(LI*Td,5.)*.045      # 云底透出的暖光，加上晴空里很淡的大气散射
+warmth=np.clip(LI*3.,0,1)[...,None]; tc=lambda v,k:k*(1-np.exp(-v/k)); cty=tc(LI*Td*e('LGAIN','9'),6.)[...,None]*(C(1.,.62,.30)*(1-warmth)+C(1.,.80,.56)*warmth)+tc(haze*e('LGAIN','9'),1.6)[...,None]*C(1.,.56,.26); cty*=nt[...,None]; rgb+=cty*e('CITY','.30')
+print('太阳高于 -6 度处的灯光最大值',float(cty[(sunalt>-6)&on].max()),'夜间区灯光最大值',float(cty[(sunalt<-12)&on].max()))
 # ---------- 雷暴 ----------
 for (a_,o_) in ((8,136),(5,148),(-4,141),(24,114),(3,118),(-9,128)):
     v=vec(a_+rng.normal(0,1.2),o_+rng.normal(0,1.2)); u=np.hypot(X-v@east,Y-v@north); rgb+=(np.exp(-(u/.011)**2)*1.1+np.exp(-u/.018)*.30)[...,None]*C(.62,.74,1.)*(clo*.9+.1)[...,None]*rng.uniform(.3,.8)
