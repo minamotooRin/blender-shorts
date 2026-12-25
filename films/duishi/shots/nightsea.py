@@ -84,5 +84,6 @@ class NightSea(Shot):
     def paste(s,out,im,PW,fw,gain=1.):
         """把 36 米宽的鲸群画面缩小、羽化后贴进海里：海色以两边的平均色对齐，只叠加差别"""
         W,H=s.W,s.H; h,w=im.shape[:2]; k=PW/fw*W/w; q=im
-        while k<.5: q=cv2.resize(q,(q.shape[1]//2,q.shape[0]//2),interpolation=cv2.INTER_AREA); k=PW/fw*W/q.shape[1]
+        if PW/fw*W<1.5: return out          # 鲸群已经不到两个像素
+        while k<.5 and min(q.shape[:2])>3: q=cv2.resize(q,(q.shape[1]//2,q.shape[0]//2),interpolation=cv2.INTER_AREA); k=PW/fw*W/q.shape[1]
         h,w=q.shape[:2]; X,Y=np.meshgrid(np.abs((np.arange(w)+.5)/w*2-1),np.abs((np.arange(h)+.5)/h*2-1)); a=((1-lens.sm(.45,.98,X))*(1-lens.sm(.45,.98,Y))).astype(np.float32); M=np.float32([[k,0,W/2-k*w/2+(k-1)/2],[0,k,H/2-k*h/2+(k-1)/2]]); a=cv2.warpAffine(a,M,(W,H),flags=cv2.INTER_LINEAR)[...,None]; q=cv2.warpAffine(q,M,(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE); return out*(1-a)+q*gain*a
