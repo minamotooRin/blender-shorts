@@ -3,6 +3,7 @@
 import numpy as np, taichi as ti
 from shortkit import tix, lens; from shortkit.stage import Shot; from shortkit import lumen
 from shortkit.tix import *
+LOOK={'foam_storm':{'ev':-.6,'contrast':1.25},'foam_desert':{'ev':-.6,'contrast':1.25}}
 @ti.data_oriented
 class Foam(Shot):
     def setup(s):

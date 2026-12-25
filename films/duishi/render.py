@@ -8,7 +8,7 @@
   python films/duishi/render.py --assemble                    交接、统一成像、编码成片，并混入 score.wav 与 sfx.wav（有就混）
   python films/duishi/render.py --still eye                   渲染已定稿的样张
 分帧靠占位文件：同时开多少个进程、开在几台共享磁盘的机器上都可以，不会重复渲染；中断后重跑同一条命令即可续渲。"""
-import argparse, importlib, json, os, subprocess, sys, time, socket
+import argparse, ast, functools, importlib, json, os, subprocess, sys, time, socket
 from pathlib import Path
 HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str(ROOT),str(HERE),str(HERE/'shots'),str(HERE/'sims')]
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
@@ -28,9 +28,17 @@ def sim(k,force=False):
     for n in s.get('needs',[]): sim(n)
     run(s['script'],[x.format(cache=CACHE) for x in s['args']],s.get('env',{}))
 def ready(q): return (HERE/'shots'/(q['module']+'.py')).exists()
+@functools.lru_cache(None)
+def meta(module): # 读镜头脚本顶部的 LOOK（成像参数）和 SIMS（需要的模拟数据），不必导入整个脚本
+    o={'LOOK':{},'SIMS':{}}; f=HERE/'shots'/(module+'.py')
+    if f.exists():
+        for n in ast.parse(f.read_text(encoding='utf-8')).body:
+            if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','') in o: o[n.targets[0].id]=ast.literal_eval(n.value)
+    return o
+for _q in F.shots: J['sims'].update(meta(_q['module'])['SIMS'])
 def load(key):
     q=F.key[key]
-    for k in J.get('needs',{}).get(q['module'],[]): sim(k)
+    for k in meta(q['module'])['SIMS']: sim(k)
     return importlib.import_module(q['module']).make(Ctx(F,W,H,FPS),q)
 def keys(s): return [q['key'] for q in F.shots if ready(q)] if s=='all' else s.split(',')
 def save(p,im): from shortkit import lumen; t=p.with_suffix('.tmp.exr'); lumen.write_exr(str(t),np.nan_to_num(im,nan=0.,posinf=6e4)); os.replace(t,p)
@@ -56,15 +64,17 @@ def frames(sel):
 def reset():
     if 'taichi' in sys.modules:
         import taichi as ti; ti.reset()
-def look(key,t): # 该段的成像参数；look 可写成随时间变化的关键帧 [[秒, {...}], ...]
-    g=F.key[key].get('grade') or {}; return {'ev':0.,'contrast':1.12,'sat':1.,**g}
+def look(key,t): # 该段的成像参数：镜头脚本里的 LOOK={key: {...}}，或随时间变化的关键帧 [[秒, {...}], ...]
+    g=meta(F.key[key]['module'])['LOOK'].get(key,{}); b={'ev':0.,'contrast':1.12,'sat':1.}
+    if isinstance(g,dict): return {**b,**g}
+    ts=[x[0] for x in g]; ks=set(k for x in g for k in x[1]); return {**b,**{k:float(np.interp(t,ts,[x[1].get(k,b.get(k,0.)) for x in g])) for k in ks}}
 def peek(items):
     import cv2; from shortkit import grade
     P=OUT/'peek'; P.mkdir(parents=True,exist_ok=True); last=None
     for it in items:
         key,_,s=it.partition('@'); q=F.key[key]
         if last is None or last[0]!=key: last and reset(); last=(key,load(key))
-        for x in (s or '0').split('/'): t0=time.time(); im=last[1].shoot(float(x)); t1=time.time(); v=grade.grade(np.nan_to_num(im),**look(key,0)); f=P/f'{key}_{float(x):05.2f}.png'; cv2.imwrite(str(f),(v[...,::-1]*255+.5).astype('uint8')); print(f,f'{t1-t0:.1f} 秒','画面宽 %.3g 米'%F.width(q['t0']+float(x)),'分位 50/90/99/99.9',np.round(np.percentile(im,[50,90,99,99.9]),3),flush=True)
+        for x in (s or '0').split('/'): t0=time.time(); im=last[1].shoot(float(x)); t1=time.time(); v=grade.grade(np.nan_to_num(im),**look(key,float(x))); f=P/f'{key}_{float(x):05.2f}.png'; cv2.imwrite(str(f),(v[...,::-1]*255+.5).astype('uint8')); print(f,f'{t1-t0:.1f} 秒','画面宽 %.3g 米'%F.width(q['t0']+float(x)),'分位 50/90/99/99.9',np.round(np.percentile(im,[50,90,99,99.9]),3),flush=True)
 def compose(f):
     """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位"""
     from shortkit import grade, lens
