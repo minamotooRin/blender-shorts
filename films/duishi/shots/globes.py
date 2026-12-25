@@ -27,6 +27,8 @@ class Mip:
 @ti.func
 def hit(X,Y,P,flat): # 椭球求交：返回 (是否命中, 点)
     k=1/(1-flat)**2-1; po=X*P[0]+Y*P[1]; A=1+k*P[2]*P[2]; B=2*k*po*P[2]; Cc=X*X+Y*Y+k*po*po-1; D=B*B-4*A*Cc; z=(-B+ti.sqrt(ti.max(D,0.)))/(2*A); return D,v3(X,Y,z)
+def hit_np(X,Y,P,flat): # 同上，单点的 numpy 版
+    k=1/(1-flat)**2-1; po=X*P[0]+Y*P[1]; A=1+k*P[2]**2; B=2*k*po*P[2]; Cc=X*X+Y*Y+k*po*po-1; D=B*B-4*A*Cc; return D,np.array([X,Y,(-B+max(D,0.)**.5)/(2*A)])
 @ti.func
 def normal(p,P,flat): k=1/(1-flat)**2-1; return (p+k*p.dot(P)*P).normalized()
 @ti.func

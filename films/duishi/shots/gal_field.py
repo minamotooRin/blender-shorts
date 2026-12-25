@@ -73,6 +73,9 @@ def cat(n,seed,L,pos=None,size=1.,far=1.,fe=.24,blue=1.):
     xi=2*r.random(n)**(1/3); mag=np.clip(1/xi,.5,2.6); u=r.random(n); ty=np.where(u<fe,1,np.where(u<fe+.42,0,np.where(u<fe+.42+.12,2,3))); ty=np.where((ty==3)&(r.random(n)>far),0,ty); G[:,7]=ty; ln=np.exp(r.normal(0,.55,n)); h=np.select([ty==1,ty==0,ty==2],[2.6*ln,2.9*ln,1.7*ln],1.25*ln); G[:,2]=h*mag*size
     p=r.uniform(0,2*np.pi,n); G[:,3]=np.cos(p); G[:,4]=np.sin(p); ci=r.random(n); G[:,5]=np.where(ty==1,r.uniform(.52,1,n),np.sqrt(ci**2*.985+.015)); G[:,6]=np.exp(r.normal(0,.55,n))*np.select([ty==1,ty==0,ty==2],[.60,.42,.36],.34)*np.where(G[:,5]<.3,1.25,1); G[:,8]=np.clip(r.gamma(2.,.16,n),.03,.95); G[:,9]=np.where(r.random(n)<.72,2,np.where(r.random(n)<.6,3,4)); G[:,10]=r.uniform(2.0,4.6,n); G[:,11]=np.where(r.random(n)<.5,-1,1); G[:,18]=np.where(ty==1,r.random(n)*.75,r.uniform(.35,1.35,n)); G[:,19]=r.integers(1,9000,n); G[:,20]=1
     t=r.random((n,1)); G[:,12:15]=(C(.50,.72,1.12)*t+C(.86,.86,.92)*(1-t))*blue+C(1.,.78,.55)*(1-blue); b=r.random((n,1)); G[:,15:18]=C(1.05,.74,.44)*b+C(1.,.82,.60)*(1-b); z=r.random((n,1)); hz=C(1.05,.40,.15)*z+C(.98,.62,.36)*(1-z); hz=np.where(r.random((n,1))<.28,C(.55,.78,1.1),hz); m3=ty==3; G[m3,12:15]=hz[m3]; G[:,12:18]*=(r.uniform(.88,1.12,(n,6))**C(1,.3,1,1,.3,1))*r.uniform(.93,1.07,(n,1)); return G
+def near_by(n,seed,L,R):
+    """视线上离得较近的少数星系：看得清旋臂、尘埃带和星系核；倾角、大小、颜色各不相同，有几对正在相互靠近"""
+    r=np.random.default_rng(seed); G=cat(n,seed,L,far=0.,fe=.10); G[:,2]=np.clip(R*np.exp(r.normal(0,.60,n)),R*.30,R*3.2)*np.where(G[:,7]==1,.55,np.where(G[:,7]==2,.55,1.)); sp=G[:,7]==0; G[:,6]=np.where(sp,r.uniform(.26,.62,n),G[:,6]*.8); G[sp,18]=r.uniform(.8,1.6,sp.sum()); G[sp,8]=np.clip(r.gamma(2.2,.13,sp.sum()),.05,.7); g=np.arange(10); a=r.uniform(0,2*np.pi,10); d=(G[g,2]*2.6)[:,None]; G[g+10,:2]=G[g,:2]+d*np.stack([np.cos(a),np.sin(a)],-1); G[g+10,2]=G[g,2]*r.uniform(.3,.8,10); return G
 class Deep:
     """跨很多倍变焦的深空背景：每个倍频一张星表，越大的一级收进越亮越大的星系；画面张开时一级级接替，个数大致不变"""
     def __init__(s,L0=5600.,n=9000,seed=71,oct=1,size=.80,web=None):
@@ -82,7 +85,7 @@ class Deep:
             if web is not None and L>7000: pos=web(L,m,r)
             elif k==0: # 一部分成对、成群
                 pos=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1); c=pos[r.integers(0,m//30,m)]; g=r.random(m)<.30; pos[g]=c[g]+r.normal(0,55*2**k,(g.sum(),2))
-            s.G.append(cat(m,seed+k*13,L,pos,size=size*(1+.22*k),far=1. if k==0 else .75))
+            G=cat(m,seed+k*13,L,pos,size=size*(1+.22*k),far=1. if k==0 else .75); G[:,2]*=np.where(G[:,7]==3,1.,np.exp(np.maximum(r.normal(-.6,.75,m),0))); f=int(m*1.3); D=cat(f,seed+k*13+400,L,web(L,f,r) if web is not None and L>7000 else None,size=size*(1+.22*k)*.46,far=1.,fe=.12); D[:,6]*=.80; s.G.append(np.vstack([G,D]+([near_by(70,seed+k*13+800,L,(13.,17.,20.)[k])] if k<3 else []))); G=s.G[-1]; G[(k==0)&(G[:,2]>np.where(G[:,7]==1,2.2,6.))&(np.hypot(G[:,0]-150,G[:,1]-250)<330),0]=1e9   # 给仙女座星系让出位置。主体、更暗更小的底层、几十个较近而看得清旋臂的
     def paint(s,im,px,gain=1.):
         W=im.shape[1]; w=px*W
         for k,(L,G) in enumerate(zip(s.L,s.G)):

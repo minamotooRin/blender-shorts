@@ -6,17 +6,20 @@ from shortkit import lens; from shortkit.relief import *
 class Barnacles:
     def __init__(s,W,H):
         s.W,s.H=W,H; s.R=Relief(W,H,2 if W<=2000 else 1); s.o=ti.Vector.field(4,ti.f32,(H,W)); s.g=ti.field(ti.f32,(H,W)); s.lit=ti.field(ti.f32,(H,W)); g=np.random.default_rng(41); B=[]
-        for cx,cy,k,sp in ((-19.,-7.2,8,2.5),(34.,-17.,11,4.3),(-47.,20.,7,3.5),(19.,24.,5,2.6),(61.,9.,8,4.2),(9.3,-6.9,1,.1),(-10.8,7.6,1,.1),(27.,5.,1,.1),(-35.,-25.,2,1.8),(-70.,-14.,6,3.8),(3.,-31.,3,2.2)):
-            t=0; q=0
-            while t<k and q<400:
-                q+=1; p=np.array([cx,cy])+g.normal(0,sp*.72,2)*np.array([1.3,.8])*(k>1); r=g.uniform(.8,2.7)*(1. if k>1 else .5)
-                if all(np.hypot(*(p-b[:2]))>(r+b[2])*.96 for b in B): B.append((*p,r,g.uniform(0,6.283),g.random())); t+=1
-        s.B=np.array(B); s.bf=ti.Vector.field(4,ti.f32,len(B)); s.bf.from_numpy(s.B[:,:4].astype(np.float32)); s.nb=len(B)
+        # 簇：中间几只老的挤在一起、互相压着，外围零星几只小的；大小按长尾分布，多数偏小
+        for cx,cy,k,sp in ((-19.,-7.2,11,2.3),(34.,-17.,17,4.0),(-47.,20.,6,3.2),(19.,24.,4,2.0),(61.,9.,12,4.4),(9.3,-6.9,1,.1),(-10.8,7.6,1,.1),(27.,5.,2,1.),(-35.,-25.,3,1.6),(-70.,-14.,9,3.4),(3.,-31.,5,2.0)):
+            t=0; q=0; an=g.uniform(0,3.14); st=np.array([1.55,.62]) if k>3 else np.ones(2)
+            while t<k and q<600:
+                q+=1; e=g.normal(0,sp*(.45 if t<k*.6 else 1.05),2)*st*(k>1); p=np.array([cx+e[0]*np.cos(an)-e[1]*np.sin(an),cy+e[0]*np.sin(an)+e[1]*np.cos(an)]); r=float(np.clip(.62*(1+g.pareto(2.1)),.62,3.1)) if k>1 else g.uniform(.45,.9)
+                if t==0 and k>4: r=g.uniform(2.3,3.1)
+                if all(np.hypot(*(p-b[:2]))>(r+b[2])*(.80 if min(r,b[2])>1. else .93) for b in B): B.append((*p,r,g.uniform(0,6.283),g.random())); t+=1
+        s.B=np.array(B); s.bf=ti.Vector.field(4,ti.f32,len(B)); s.bf.from_numpy(s.B[:,:4].astype(np.float32)); s.nb=len(B); n=len(B)
+        z=lambda a:(lambda f:(f.from_numpy(a.astype(np.float32)),f)[1])(ti.Vector.field(4,ti.f32,n)); tl=g.normal(0,.16,(n,2)); el,ea=g.uniform(.74,1.0,n),g.uniform(0,3.14,n); s.b2=z(np.stack([el,ea,tl[:,0],tl[:,1]],-1)); q=1.3*tl/(1+1.3*np.hypot(*tl.T))[:,None]*s.B[:,2:3]*np.stack([np.ones(n),el],-1); s.mouth=np.stack([q[:,0]*np.cos(ea)-q[:,1]*np.sin(ea),q[:,0]*np.sin(ea)+q[:,1]*np.cos(ea)],-1); s.b3=z(np.stack([np.round(g.uniform(9,16,n))+0.,g.uniform(.24,.50,n),g.uniform(.30,.68,n),g.uniform(.45,1.25,n)],-1))   # 椭圆度与方向、顶口偏斜；棱数、开口、高矮、新旧
     def cirri(s,T,w): # 蔓足：六对弯曲的羽枝，一伸一收，像手抓水；每枝两侧长满细毛
         P=[]; Q=[]
-        for b in s.B:
+        for b,mo in zip(s.B,s.mouth):
             if abs(b[0])>w/2+5 or abs(b[1])>w*.2813+5: continue
-            x,y,r,a0,h=b; f=((T/(1.7+.9*h)+h*7)%1.); op=float(lens.sm(0,.24,f)*lens.sm(.96,.55,f))
+            x,y,r,a0,h=b; x+=mo[0]; y+=mo[1]; f=((T/(1.7+.9*h)+h*7)%1.); op=float(lens.sm(0,.24,f)*lens.sm(.96,.55,f))
             if op<.03: continue
             for k in range(12):
                 sd=1 if k%2 else -1; j=k//2; le=r*(1.35-.12*j)*(.30+.70*op); fan=a0+sd*(.09+.15*j)*(.35+.65*op)+.22*np.sin(T*1.1+h*9); u=np.linspace(0,1,13); curl=(2.0-1.25*op)*u**1.6; c=np.cumsum(np.stack([np.cos(fan+sd*curl*.34),np.sin(fan+sd*curl*.34),.55-.95*u],-1),0)*le/13; c=c-c[0]; X=np.stack([x+.10*r*np.cos(fan)+c[:,0],y+.10*r*np.sin(fan)+c[:,1],.42*r+c[:,2]*.5,r*.030*(1-.62*u)*op**.4],-1); P.append(np.concatenate([X[:-1],X[1:]],-1)); Q.append(np.tile([0,.75,1.,h],(12,2)))
@@ -31,13 +34,16 @@ class Barnacles:
         for i,j in R.Z:
             p=R.xy(i,j); p[1]/=sq; zc=R.Z[i,j]; z=0.; ty=0.; tn=0.; hr=1.
             for n in range(s.nb):
-                c=s.bf[n]; o=p-v2(c[0],c[1]); r=c[2]
+                c=s.bf[n]; o=p-v2(c[0],c[1]); r=c[2]; e2=s.b2[n]; e3=s.b3[n]
                 if o.dot(o)<r*r*2.1:
-                    an=ti.atan2(o[1],o[0])+c[3]; cs=v2(ti.cos(an),ti.sin(an)); d=o.norm()/r*(1+.06*noise2(cs*1.7+n*3.,161)+.03*noise2(cs*5.+n*3.,162)); hh=.50*r
-                    rb=ti.abs(ti.sin(an*17.+1.2*noise2(cs*3.+n,163))); rb=mix(rb,.55*rb+.45*ti.abs(ti.sin(an*41.+.9*noise2(cs*4.+n,164))),ss(.62,.86,d)); op=.37+.022*ti.cos(an*6.)+.03*noise2(cs*1.6+n*7.,165); seam=ti.exp(-(ti.sin(an*3.)/.085)**2)*ss(.4,.6,d)
+                    ce=ti.cos(e2[1]); se=ti.sin(e2[1]); q0=v2(o[0]*ce+o[1]*se,(o[1]*ce-o[0]*se)/e2[0]); fl=sat(1-q0.norm()/r); o=q0-v2(e2[2],e2[3])*r*fl*1.3
+                    an=ti.atan2(o[1],o[0])+c[3]; cs=v2(ti.cos(an),ti.sin(an)); d=o.norm()/r*(1+.13*noise2(cs*1.1+n*3.,161)+.05*noise2(cs*3.7+n*3.,162)); hh=e3[2]*r
+                    rb=ti.abs(ti.sin(an*e3[0]+1.8*noise2(cs*3.+n,163))); rb=mix(rb,.55*rb+.45*ti.abs(ti.sin(an*41.+.9*noise2(cs*4.+n,164))),ss(.62,.86,d)); op=e3[1]+.022*ti.cos(an*6.)+.03*noise2(cs*1.6+n*7.,165); seam=ti.exp(-(ti.sin(an*3.)/.085)**2)*ss(.4,.6,d)
                     if d<1.02:
-                        if d>op: f=(1.02-d)/(1.02-op); z=hh*ti.pow(f,.60)+.060*r*(rb-.5)*ss(op,op+.16,d)*ss(1.02,.90,d)-.055*r*seam-.010*r*ss(.2,1.,ti.sin(d*64.+4.*noise2(cs*3.,166)))*ss(.4,.6,d); ty=1.; tn=(.25+.75*rb)*(1-.7*seam); hr=ss(op,op+.05,d)
-                        else: u=d/op; v=o.dot(v2(ti.cos(c[3]*3.),ti.sin(c[3]*3.)))/r; z=hh*(.42+.30*(1-u*u)+.25*ss(.80,1.,u))-.16*hh*ti.exp(-(v/.035)**2)*ss(.95,.5,u)+.012*r*noise2(o/r*9.,167); ty=2.; tn=ss(.7,1.,u)+.5*ti.exp(-((ti.abs(v)-.07)/.035)**2)
+                        z1=0.; t1=1.; n1=0.; h1=1.
+                        if d>op: f=(1.02-d)/(1.02-op); z1=hh*ti.pow(f,.60)+.060*r*(rb-.5)*ss(op,op+.16,d)*ss(1.02,.90,d)-.055*r*seam-.010*r*ss(.2,1.,ti.sin(d*64.+4.*noise2(cs*3.,166)))*ss(.4,.6,d); n1=(.25+.75*rb)*(1-.7*seam)*e3[3]*(1-.45*ss(.1,.7,noise2(o/r*1.9+n*5.,171))); h1=ss(op,op+.05,d)
+                        else: u=d/op; v=o.dot(v2(ti.cos(c[3]*3.),ti.sin(c[3]*3.)))/r; z1=hh*(.42+.30*(1-u*u)+.25*ss(.80,1.,u))-.16*hh*ti.exp(-(v/.035)**2)*ss(.95,.5,u)+.012*r*noise2(o/r*9.,167); t1=2.; n1=ss(.7,1.,u)+.5*ti.exp(-((ti.abs(v)-.07)/.035)**2)
+                        if z1>z or ty<.5: z=z1; ty=t1; tn=n1; hr=h1       # 挤在一起的几只，高的盖住矮的
                     elif ty<.5: z=ti.max(z,.075*r*ti.exp(-((d-1.10)/.085)**2))        # 皮肤在壳边微微隆起
             if zc>z: z=zc; ty=3.; tn=0.
             R.Z[i,j]=z; R.A[i,j]=v4(ty,tn,hr,0.)

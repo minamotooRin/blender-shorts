@@ -42,7 +42,8 @@ class Universe(Shot):
             return s.fin*(1+.018*np.sin(np.pi*min(t-7,5.)/2.5))
         k=S(np.log(5600),np.log(13500),np.log(w)); D=DIAM/w*W; o=np.zeros((H,W,3),np.float32)
         if k<1:
-            o=np.ascontiguousarray(s.web.map(w),np.float32); from ton618 import RED; x,y=POS[0]/w*W+W/2,H/2-POS[1]/w*W; c=C(1.,.30,.12)*RED*K*K; lens.stars(o,[x],[y],[c],.8*max(K,.55)); lens.stars(o,[x],[y],[c*.55],3.2*K); o*=1-k
+            o=np.ascontiguousarray(s.web.depth(s.web.map(w),w,t),np.float32); from ton618 import RED; x,y=POS[0]/w*W+W/2,H/2-POS[1]/w*W; c=C(1.,.30,.12)*RED*K*K; lens.stars(o,[x],[y],[c],.8*max(K,.55)); lens.stars(o,[x],[y],[c*.55],3.2*K)
+            o*=1-k
         if k>0:
             I=s.d.at(D); h=1-S(np.log(3.2e4),np.log(7.6e4),np.log(w)); g=min(D*D*.785/1.6e6*1.5,9.)
             if h>1e-3: u=s.d.dust(D)*(.11*h*g); I=I*(1-.30*h)+u/(1+u.max(-1,keepdims=True)/1.5)

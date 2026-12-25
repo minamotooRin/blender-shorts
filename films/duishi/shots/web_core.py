@@ -3,7 +3,7 @@
 颜色有依据：星系团里以年老的红黄色椭圆星系为主，纤维上多是还在造星的蓝色星系，所以节点偏金、纤维偏蓝。"""
 import numpy as np, cv2, taichi as ti
 from shortkit import lens, lumen; from shortkit.lens import C, blur
-MPC=3.0857e22; HS=np.array([.62,.42,.26,.15,.09])*500/256*1.45; VOID=(76.3,80.8); THICK=34.; NBAR=256**3/500.**3; BACK=.42
+MPC=3.0857e22; HS=np.array([.62,.42,.26,.15,.09])*500/256*1.45; VOID=(76.3,80.8); THICK=34.; NBAR=256**3/500.**3; BACK=.42; HOLE=42000.; FILL_=(-600.,270.)
 S=lambda a,b,x:float(np.clip((x-a)/(b-a),0,1)**2*(3-2*np.clip((x-a)/(b-a),0,1)))
 fil,mid,gold,core=C(.17,.36,.88),C(.60,.50,.88),C(1.,.58,.22),C(1.,.85,.60)
 _s=lambda g,a,b:(lambda t:t*t*(3-2*t))(np.clip((g-a)/(b-a),0,1))[...,None]
@@ -37,17 +37,23 @@ class Web:
     @ti.kernel
     def clear(s):
         for I in ti.grouped(s.acc): s.acc[I]=ti.Vector([0.,0.,0.,0.,0.]); s.st[I]=0.; s.fl[I]=0.
+    @ti.func
+    def dep(s,q,x,y,i,px,g,p0,gs,seed,cx,cy):
+        a=(x-cx)/px+s.W/2-.5; b=s.H/2-(y-cy)/px-.5; I=ti.cast(ti.floor(a),ti.i32); J=ti.cast(ti.floor(b),ti.i32)
+        if I>=0 and J>=0 and I<s.W-1 and J<s.H-1:
+            f=a-I; e=b-J; k=0 if q[2]<0 else 1 if q[2]<.4771 else 2 if q[2]<.9542 else 3 if q[2]<1.4771 else 4
+            s.acc[J,I][k]+=g*(1-f)*(1-e); s.acc[J,I+1][k]+=g*f*(1-e); s.acc[J+1,I][k]+=g*(1-f)*e; s.acc[J+1,I+1][k]+=g*f*e
+            h=s.h(i,seed); p=p0*ti.pow(10.,-.30*ti.max(q[2]-.6,0.))
+            if h<p*1.5: s.put1(s.st,a,b,gs*ti.min(ti.pow(p/h,.667),45.)*ti.min(1.,(1.5-h/p)*1.6))
     @ti.kernel
     def splat(s,P:ti.template(),n:ti.i32,px:ti.f32,g:ti.f32,p0:ti.f32,gs:ti.f32,seed:ti.i32,cx:ti.f32,cy:ti.f32,sg:ti.f32):
         for i in range(n):
             q=P[i]
-            if sg<0. and q[0]*q[0]+q[1]*q[1]<s.h(i,5)*42000.: continue   # 另一层里不重复出现同一道长城
-            a=(q[0]*sg-cx)/px+s.W/2-.5; b=s.H/2-(q[1]*sg-cy)/px-.5; I=ti.cast(ti.floor(a),ti.i32); J=ti.cast(ti.floor(b),ti.i32)
-            if I>=0 and J>=0 and I<s.W-1 and J<s.H-1:
-                f=a-I; e=b-J; k=0 if q[2]<0 else 1 if q[2]<.4771 else 2 if q[2]<.9542 else 3 if q[2]<1.4771 else 4
-                s.acc[J,I][k]+=g*(1-f)*(1-e); s.acc[J,I+1][k]+=g*f*(1-e); s.acc[J+1,I][k]+=g*(1-f)*e; s.acc[J+1,I+1][k]+=g*f*e
-                h=s.h(i,seed); p=p0*ti.pow(10.,-.30*ti.max(q[2]-.6,0.))
-                if h<p*1.5: s.put1(s.st,a,b,gs*ti.min(ti.pow(p/h,.667),45.)*ti.min(1.,(1.5-h/p)*1.6))
+            if sg>0.: s.dep(q,q[0],q[1],i,px,g,p0,gs,seed,cx,cy)
+            else: # 另一层里不重复出现同一道长城：把它挖掉，用别处的一块补上，免得留下一个暗洞
+                h=s.h(i,5)*HOLE; x=q[0]-FILL_[0]; y=q[1]-FILL_[1]
+                if q[0]*q[0]+q[1]*q[1]>=h: s.dep(q,-q[0],-q[1],i,px,g,p0,gs,seed,cx,cy)
+                if x*x+y*y<h: s.dep(q,-x,-y,i,px,g,p0,gs,seed,cx,cy)
     @ti.kernel
     def stream(s,px:ti.f32,t:ti.f32,P:ti.f32,p0:ti.f32,g:ti.f32):
         for i in range(s.nf):
@@ -81,7 +87,7 @@ class Web:
         return o
     # ---------- 更大的范围：同一层的密度图 ----------
     def pyramid(s,m,px):
-        r=np.random.default_rng(3); N=r.poisson(np.clip(m,0,40)**1.2*.020); st=np.where(N>0,np.minimum(r.pareto(1.5,m.shape)+.2,45),0).astype(np.float32); a=shade(m,st,px,1.); y_,x_=np.ogrid[:a.shape[0],:a.shape[1]]; r_=np.hypot((x_-a.shape[1]/2)*px,(y_-a.shape[0]/2)*px); b=np.roll((a*lens.sm(70.,200.,r_)[...,None])[::-1,::-1],(int(-62/px),int(150/px)),(0,1)); a=np.ascontiguousarray(a*.9+cv2.GaussianBlur(b,(0,0),1.)*BACK,np.float32); o=[a]
+        r=np.random.default_rng(3); N=r.poisson(np.clip(m,0,40)**1.2*.020); st=np.where(N>0,np.minimum(r.pareto(1.5,m.shape)+.2,45),0).astype(np.float32); a=shade(m,st,px,1.); y_,x_=np.ogrid[:a.shape[0],:a.shape[1]]; k_=np.clip((((x_-a.shape[1]/2)*px)**2+((y_-a.shape[0]/2)*px)**2)/HOLE,0,1)[...,None].astype(np.float32); b=np.roll((a*k_+np.roll(a,(int(FILL_[1]/px),int(-FILL_[0]/px)),(0,1))*(1-k_))[::-1,::-1],(int(-62/px),int(150/px)),(0,1)); a=np.ascontiguousarray(a*.9+cv2.GaussianBlur(b,(0,0),1.)*BACK,np.float32); o=[a]
         while a.shape[1]>300: a=cv2.resize(a,(a.shape[1]//2,a.shape[0]//2),interpolation=cv2.INTER_AREA); o.append(a)
         return o,px
     def wide(s,w,n):
@@ -92,3 +98,11 @@ class Web:
         return o
     def map(s,w): # w: Mpc
         k=S(np.log(3000),np.log(4900),np.log(w)); return s.wide(w,'far0') if k<=0 else s.wide(w,'far1') if k>=1 else s.wide(w,'far0')*(1-k)+s.wide(w,'far1')*k
+    def near(s,w,n,ox,oy): # 离镜头更近的一层：取密度图的另一处，转半圈，画得更大
+        P,px=s.far[n]; q=w/s.W/px; i=int(np.clip(np.floor(np.log2(max(q,1e-3))),0,len(P)-1)); a=P[i]; z=a.shape[1]/P[0].shape[1]; k=q*z; M=np.float32([[-k,0,(a.shape[1]-1)/2+ox/px*z+k*(s.W-1)/2],[0,k,(a.shape[0]-1)/2-oy/px*z-k*(s.H-1)/2]]); a=cv2.warpAffine(a,M,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT); return a
+    def depth(s,o,w,t): # 光圈收小，更近的两层网从虚到实，叠出前后。t：全貌那一段开始后的秒数，从前一秒起
+        u=S(-1.,.8,t)
+        if u<=0: return o
+        for f,g,ox,oy,r in ((2.6,.80,-1350.,640.,4.),(8.5,1.25,1150.,-760.,12.)):
+            a=s.near(w/f,'far0',ox,oy); r*=s.K*(1-u)**1.2; a=blur(a,r) if r>.3 else a; l=a.max(-1,keepdims=True); k=np.clip((l-.045)/.16,0,1); o=o*(1-.26*u)+a*(k*k*(3-2*k))*(g*u)
+        return o

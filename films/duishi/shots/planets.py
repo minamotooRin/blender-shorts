@@ -3,9 +3,9 @@
 位置、相位、自转轴、光环开口都来自星历表（sims/solar_table.py），表面用探测器影像和高程（tools/fetch_maps.py）。"""
 import numpy as np, taichi as ti
 from shortkit import lumen, lens; from shortkit.lens import C; from shortkit.stage import Shot; from shortkit.tix import *
-from closeup import Closeup, defocus, over; from solar_main import SolarMain, AU, sm; from globes import *; from worlds import *
+from closeup import Closeup, defocus, over, spark; from solar_main import SolarMain, AU, sm; from globes import *; from worlds import *
 LOOK={'moon':{'ev':.3,'contrast':1.10,'sat':1.05},'venus_mercury':{'ev':.3,'contrast':1.10,'sat':1.05},'sun':{'ev':.3,'contrast':1.10,'sat':1.05},'mars_belt':{'ev':.3,'contrast':1.10,'sat':1.05},'jupiter':{'ev':.3,'contrast':1.10,'sat':1.05},'saturn':{'ev':.3,'contrast':1.10,'sat':1.05},'uranus_neptune':{'ev':.3,'contrast':1.10,'sat':1.05},'kuiper':{'ev':.3,'contrast':1.10,'sat':1.05},'heliosphere':{'ev':.3,'contrast':1.10,'sat':1.05}}
-SIMS={'solar_table':{'script':'sims/solar_table.py','args':['{cache}/solar_table.npz'],'makes':'solar_table.npz'},'earth_sprite':{'script':'sims/earth_sprite.py','args':['{cache}/earth_sprite.npz'],'makes':'earth_sprite.npz'},'solar_maps':{'script':'sims/solar_maps.py','args':['{cache}'],'makes':'solar_maps/ok','needs':['planet_maps']},'planet_maps':{'script':'tools/fetch_maps.py','args':[],'makes':'maps/moon_dem.npy'},'jupiter_clouds':{'script':'sims/jupiter_flow.py','args':['{cache}/jupiter_clouds.npy','4096'],'makes':'jupiter_clouds.npy'}}
+SIMS={'solar_table':{'script':'sims/solar_table.py','args':['{cache}/solar_table.npz'],'makes':'solar_table.npz'},'earth_sprite':{'script':'sims/earth_sprite.py','args':['{cache}/earth_sprite.npz'],'makes':'earth_sprite.npz','deps':['shots/s22_earth.py']},'solar_maps':{'script':'sims/solar_maps.py','args':['{cache}'],'makes':'solar_maps/ok','needs':['planet_maps']},'planet_maps':{'script':'tools/fetch_maps.py','args':[],'makes':'maps/ok'},'jupiter_clouds':{'script':'sims/jupiter_flow.py','args':['{cache}/jupiter_clouds.npy','4096'],'makes':'jupiter_clouds.npy'}}
 R_={'moon':1.7374e6,'mercury':2.4397e6,'venus':6.0518e6,'mars':3.3895e6,'jupiter':7.1492e7,'saturn':6.0268e7,'uranus':2.5559e7,'neptune':2.4764e7,'pluto':1.1883e6,'charon':6.06e5,'sun':6.957e8}
 unit=lambda v:np.asarray(v,float)/np.linalg.norm(v)
 class Planets(Shot):
@@ -16,17 +16,19 @@ class Planets(Shot):
         T=s.shot['t0']+t; m=s.m.draw(T,w,sun=sm(197.45,197.9,T)); e=getattr(s,'main_'+s.key,None); m=e(t,T,w,m) if e else m; f=s.ctx.film; d=.25/s.ctx.fps
         if s.key in ('jupiter','saturn','uranus_neptune'): # 行星特写时压暗主曝光里的小行星带，免得像行星自己的环
             q=s.at(getattr(s,'c',None) or s.cu,t,w,(0,0)); m=m*(1-.80*(q.focus if q else 0))
-        m=lens.zoomblur(m,f.width(T+d)/f.width(T-d))+s.m.backdrop(w); o=getattr(s,'do_'+s.key)(t,T,w,m)   # 只有真实比例的主曝光参与变焦模糊，背景星不参与
-        return np.zeros_like(m),(o[0]+o[1] if isinstance(o,tuple) else o)
+        m=lens.zoomblur(m,f.width(T+d)/f.width(T-d)); s.bd=s.m.backdrop(w); o=getattr(s,'do_'+s.key)(t,T,w,m)   # 只有真实比例的主曝光参与变焦模糊；背景星在无穷远，始终合焦，单独一层，只被天体挡住
+        return np.zeros_like(m),(o[0]+o[1] if isinstance(o,tuple) else o)+(s.bd if s.bd is not None else 0)
     def dirs(s,n,T,frm='sun'): d=s.m.day(T); p=s.m.helio(n,d); return unit(-p)
     def comp(s,main,q,col,cov,gain=1.): return over(main,q,col,cov,s.K,gain)
     def fps(s): return s.ctx.fps
     def at(s,c,t,w,xy): return c.at(t,w,xy,s.W,s.H,s.ctx.fps)
     def stack(s,main,items):
         """items: [(q,col,cov)]，后面的在前；只虚化一次主曝光"""
-        f=max([q.focus for q,_,_ in items] or [0.]); main=defocus(main,7*s.K*f,1-.5*f); sec=np.zeros_like(main)
-        for q,c,a in items: main,o=over(main,q,c,a,s.K); k=np.clip(a*q.alpha*q.disc,0,1)[...,None] if a is not None else 0; sec=sec*(1-k)+o
-        return main,sec
+        f=max([q.focus for q,_,_ in items] or [0.]); main=defocus(main,7*s.K*f,1-.5*f); bd=s.bd*(1-.35*f); s.bd=None; sec=np.zeros_like(main)
+        for q,c,a in items:
+            if c is None or q.disc<=0: sec=spark(sec,q,s.K); continue
+            main,o=over(main,q,c,a,s.K); sec=sec*(1-np.clip(a*q.alpha*q.disc,0,1)[...,None])+o; bd=bd*(1-np.clip(a*min(1.,q.alpha*1.8)*q.disc,0,1))[...,None]   # 背景星先被挡住，免得半透明的天体上露出星点
+        return main+bd,sec
     # ---------- 月球 ----------
     def set_moon(s):
         s.g=Rock(s.W,s.H,s.map('moon'),s.map('moon_dem',1/R_['moon']),s.ss,ex=1.35,tint=(.95,.92,.86),gam=1.25,lo=.05,hi=.75,sun=(8.5,8.0,7.2),fill=(.50,.70,1.02),amb=.020); s.c=Closeup(R_['moon'],[(-.5,3.3e6),(1.2,6.2e6),(2.5,9.5e6)],[(-.5,-1.42,-.06),(.6,-.838,-.045),(1.9,-.33,.0),(2.6,-.27,.02)],(.25,.70),(2.6,4.3),flux=.35,spark=(.9,.88,.84)); d=1.2; e=s.m.helio('earth',d)-s.m.helio('moon',d); p=s.m.tab['pole_moon']; s.g.orient(p,meridian(p,unit(e)),s.dirs('moon',178.2),e)
@@ -51,7 +53,7 @@ class Planets(Shot):
     def do_sun(s,t,T,w,m):
         q=s.at(s.c,t,w,-s.m.centre(T)[:2])
         if q is None or q.done: return m
-        ex=1.55+26*float(np.exp(-max(t-1.,0)/.24)); c,a=s.g.draw(q,R_['sun'],t,rmax=40.); lim=float(lens.sm(0.,.6,q.u)); c=c*ex; al=q.alpha*(1-float(lens.sm(.86,1.,q.u))); m=defocus(m,7*s.K*q.focus,1-.5*q.focus); from_=np.dstack([c,a]).astype(np.float32)
+        ex=1.12+26*float(np.exp(-max(t-1.,0)/.24)); c,a=s.g.draw(q,R_['sun'],t,rmax=40.); lim=float(lens.sm(0.,.6,q.u)); c=c*ex; al=q.alpha*(1-float(lens.sm(.86,1.,q.u))); m=defocus(m,7*s.K*q.focus,1-.5*q.focus)+s.bd*(1-.5*q.focus); s.bd=None; from_=np.dstack([c,a]).astype(np.float32)
         from closeup import motion
         x=motion(from_,q,.25); return m*(1-np.clip(x[...,3:]*al,0,1)),x[...,:3]*al
     def main_sun(s,t,T,w,m): return s.storm(m,t,T,w)
@@ -88,7 +90,10 @@ class Planets(Shot):
     # ---------- 木星 ----------
     def set_jupiter(s):
         s.g=Jupiter(s.W,s.H,Mip(np.load(s.ctx.cache/'jupiter_clouds.npy'),1/255.),s.ss); s.c=Closeup(R_['jupiter'],[(-.5,3.4e7),(2.2,7.0e7),(4.0,2.1e8),(4.55,2.8e8),(5.0,8.8e8),(5.6,2.1e9),(7.6,3.9e9)],[(-.5,0,0),(2.2,0,0),(4.0,.03,.0),(4.95,.05,0),(7.6,.03,.01)],(-.5,.3),(7.6,9.4),flux=1.7,spark=(1.05,.9,.72)); p=s.m.tab['pole_jupiter']; s.sun=s.dirs('jupiter',215.); x=np.cross(p,[0,0,1.]); x=unit(x); s.eq=(x,unit(np.cross(p,x))); s.mo=unit(np.array([0,0,1.])*.72-np.array([s.sun[0],s.sun[1],0])*.55+np.array([-.2,.1,0])); s.W0=meridian(p,unit([-.10,-.05,1.]),0.)-8.; a,b,_=[np.array([v[0],v[1],v[2]]) for v in basis(p,s.W0+5.)]; la=np.radians(-20.5); s.c.look(np.cos(la)*a+np.sin(la)*p,1.8,3.9)
-        s.sat=[]
+        s.sat=[]; cu=[]
+        for tc,u,v in ((3.4,.56,.80),(4.3,.50,.36)): # 与配乐对拍的两次：213.4 秒和 0.9 秒之后；(u,v) 为那一刻在画面里的位置
+            a,b,_=[np.array([v_[0],v_[1],v_[2]]) for v_ in basis(p,s.W0+tc*5.)]; o=s.c.pos(tc); k=s.c.width(tc)/R_['jupiter']; X=(u-.5-o[0])*k; Y=((.5-v)*s.H/s.W-o[1])*k; D,q=hit_np(X,Y,p,s.g.flat); d=unit(q); cu.append((tc,float(np.arcsin(d@p)),float(np.arctan2(d@b,d@a)),1. if tc<4 else 1.55))
+        s.g.storms(cu,-.5,9.)
         for n,r,a,ph,tint,gm in (('io',1.8216e6,4.217e8,2.9,(1,1,1),1.1),('europa',1.5608e6,6.709e8,-.35,(1.1,1.04,.95),1.),('ganymede',2.6341e6,1.0704e9,3.55,(.95,.9,.82),1.1),('callisto',2.4103e6,1.8827e9,.42,(.62,.56,.5),1.)): g=Rock(s.W,s.H,s.map(n),None,s.ss,tint=tint,gam=gm,lo=0.,hi=.85,sun=(3.4,3.2,2.9),fill=(.16,.15,.14),amb=.006); s.sat.append((g,r,a,ph))
     def do_jupiter(s,t,T,w,m):
         q=s.at(s.c,t,w,s.m.xy('jupiter',T))
@@ -103,11 +108,13 @@ class Planets(Shot):
         return s.stack(m,o)
     # ---------- 土星 ----------
     def set_saturn(s):
-        s.g=Saturn(s.W,s.H,s.ss); s.ice=Boulders(s.W,s.H,2 if s.ss>1 else 1); s.c=Closeup(R_['saturn'],[(-.5,16.),(.7,70.),(1.6,2.6e5),(2.4,3.0e7),(3.2,2.75e8),(7.0,3.7e8)],[(-.5,0,0),(2.4,0,0),(3.2,-.02,0),(7.,-.02,.0)],(-.5,.2),(7.1,9.1),flux=1.4,spark=(1.08,.92,.66)); s.sun=s.dirs('saturn',225.); s.pole=s.m.tab['pole_saturn']; p=s.pole; x=unit(np.cross(p,[0,0,1.])); y=unit(np.cross(p,x)); s.fv=(np.cos(-.62)*x*1.0+np.sin(-.62)*y*(1. if y[1]<0 else -1.)*-1.0)*2.105; s.ax=(x,y); s.c.look(s.fv,2.0,3.2)
+        s.g=Saturn(s.W,s.H,s.ss); s.ice=Boulders(s.W,s.H,2 if s.ss>1 else 1); s.c=Closeup(R_['saturn'],[(-.5,16.),(.7,64.),(1.6,1.6e5),(2.4,2.1e7),(2.8,1.0e8),(3.2,2.45e8),(3.8,3.05e8),(7.0,3.7e8)],[(-.5,0,0),(2.4,0,0),(3.2,-.02,0),(7.,-.02,.0)],(-.5,.2),(7.1,9.1),flux=1.4,spark=(1.08,.92,.66)); s.sun=s.dirs('saturn',225.); s.pole=s.m.tab['pole_saturn']; p=s.pole; x=unit(np.cross(p,[0,0,1.])); y=unit(np.cross(p,x)); s.fv=(np.cos(-.62)*x*1.0+np.sin(-.62)*y*(1. if y[1]<0 else -1.)*-1.0)*2.105; s.ax=(x,y); s.c.look(s.fv,2.22,3.5)
     def do_saturn(s,t,T,w,m):
         q=s.at(s.c,t,w,s.m.xy('saturn',T))
         if q is None or q.done: return m
-        g=s.g; g.orient(s.pole,30+t*12.,s.sun); g.fade[None]=1.; c,a=g.draw(q,R_['saturn'],t,rmax=2.4) if q.disc>0 else (None,None); b=float(1-lens.sm(np.log(9e1),np.log(1.3e3),np.log(q.width))); q.shut=.40+.60*float(lens.sm(1.2,2.2,t))
+        g=s.g; g.orient(s.pole,30+t*12.,s.sun); g.fade[None]=1.
+        g.gain[None]=float(np.interp(np.log(q.width),np.log([150.,500.,1.6e3,5e3,1.6e4]),[.56,.60,.67,.77,.86])*np.interp(t,[2.15,2.5,2.62,2.80,3.05,3.6],[1.,1.62,1.45,1.06,1.45,1.163]))   # 快门随画面里的亮度慢慢收放，掠过稠密的 B 环时放开一些；要在画之前定好
+        c,a=g.draw(q,R_['saturn'],t,rmax=2.4) if q.disc>0 else (None,None); b=float(1-lens.sm(np.log(6.4e1),np.log(3e3),np.log(q.width))); q.shut=.40+.60*float(lens.sm(1.2,2.2,t))
         if b>0: c2,a2=s.ice.draw(s.W,s.H,q.width,t,s.sun,s.pole); c=c*(1-b)+c2*b; a=a*(1-b)+a2*b
         a=np.maximum(a,float(1-lens.sm(np.log(3e7),np.log(1.2e8),np.log(q.width)))) if a is not None else a
         if c is not None and q.u<.9 and t>3: # 土卫二：喷着冰雾

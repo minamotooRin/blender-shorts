@@ -199,7 +199,7 @@ class Earth(Shot,Isles):
                         if seaw>0.: rgb+=v3(sx_[0],sx_[1],sx_[2])*(seaw*sea*cv*(1-.45*shM))
                         gn=mix(.20,.52,seaw); rgb+=(v3(Ld[0],Ld[1],Ld[2])*Ld[3]+v3(.62,.72,.80)*Sd[0]*.5*(1-Ld[3])+v3(.018,.155,.175)*Sd[1]*.40*(1-Ld[3])*seaw)*gn*cv
                         L=s.lamp(P,th,ps); Td=ti.exp(-(clo/.20)**1.35); hz=s.cs(s.hz,X,Y,px)*1.; hc=s.cs2(X,Y,px,clo); warm=sat(L*3.); sa=ti.asin(ti.max(ti.min(muS,1.),-1.))*57.29578; nt=ss(0.,1.,(-6-sa)/12)
-                        ct=6*(1-ti.exp(-L*Td*9/6))*(v3(1.,.62,.30)*(1-warm)+v3(1.,.80,.56)*warm)+1.6*(1-ti.exp(-hc*9/1.6))*v3(1.,.56,.26); rgb+=ct*nt*.30
+                        ct=6*(1-ti.exp(-L*Td*9.7/6))*(v3(1.,.62,.30)*(1-warm)+v3(1.,.80,.56)*warm)+1.6*(1-ti.exp(-hc*9/1.6))*v3(1.,.56,.26); rgb+=ct*nt*.30
                         # 闪电：光从云里透出来，朝向闪光处的云面更亮
                         for i in range(s.ncell):
                             f=s.flash[i]
@@ -214,11 +214,21 @@ class Earth(Shot,Isles):
                     nig=1-ss(0.,1.,(mS+.18)/.25); wav=.80+.35*s.T(ti.atan2(Y,X)*3.2,1.,1.4,3)
                     ag=ti.exp(-ti.abs(h_-92)/9.)*.85+((.16*ti.exp(-ti.min(92-h_,2000.)/260.) if rr>.93 else 0.) if h_<92 else 0.); rgb+=ag*nig*wav*v3(.34,.86,.42)*.15+ti.exp(-((h_-255)/70)**2)*.16*nig*v3(.80,.20,.16)*.16
                     ml_=ti.asin(ti.max(ti.min(Pn.dot(Mp),1.),-1.))*57.29578; lo2=ti.atan2(P[1],P[0])-2.4783675; lo2-=6.2831853*ti.floor(lo2/6.2831853+.5); la2=ti.asin(ti.max(ti.min(P[2]/ti.max(P.norm(),1e-6),1.),-1.))
-                    if on and ml_>58: ov=ti.exp(-((ml_-(67.5+.8*s.T(lo2*2.2,0.,1.2,2)))/1.25)**2)*(.45+.75*ti.pow(sat(s.ridT(lo2*7+tm*.05,la2*2.5,1.4,4,.6,2)),1.6)); rgb+=ov*nig*(v3(.12,.95,.42)+v3(.35,.05,.30)*sat((ml_-68.4)/2))*.34
+                    if on and ml_>62 and ml_<78: rgb+=s.aurora(ml_,lo2,tm,ps)*nig
                     # 气辉层里的重力波：从每处雷暴上空一圈圈荡开（约 90 公里高，绿光）
                     if agw>0. and on: rgb+=s.airwaves(P,ps,tm)*agw*nig
                     acc+=rgb
             s.img[y,x]=acc/(K1*K1)
+    @ti.func
+    def aurora(s,ml_,lo,tm,px):
+        """极光卵：几道并行的光幕，下缘在约 100 公里高处收得较齐，往上（画面里朝极点一侧）渐渐散掉；幕上有竖直的射线和折皱，整段明暗不匀"""
+        o=v3(0.,0.,0.); d=px*57.29578
+        for k in ti.static(range(3)):
+            q=lo+.37*k; b=66.3+1.35*k+.95*s.T(q*2.1,.3*k+tm*.004,1.,2)+.42*s.T(q*7.,.7*k+tm*.010,1.,4)+.17*s.T(q*21.,1.1*k+tm*.02,1.,6); x=ml_-b
+            ray=.8*s.T(q*30.+.4*x,.5*k+tm*.05,1.,3)+.55*s.T(q*74.+.6*x,.9*k+tm*.08,1.,5)*sat(1.7-px*2.6*74.*3.); H=(1.25+.40*k)*(1+.30*ray)
+            en=ss(-.75,1.1,s.T(q*1.25,2.3*k+tm*.006,1.,1)+.55*s.T(q*4.3,1.7*k,1.,7))*(1.-.27*k); w=ti.max(.30,d*1.2); up=ti.exp(-ti.max(x,0.)/ti.max(H,.3))*ss(-w,w,x); hh=sat(x/2.2)
+            o+=en*(.68+.32*ti.max(ti.min(ray,1.6),-1.3))*up*(v3(.11,.88,.42)*(1-.55*hh)+v3(.34,.10,.36)*hh*.8)
+        return o*.150+v3(.05,.60,.27)*ti.exp(-((ml_-68.2)/2.6)**2)*.016
     @ti.func
     def cs2(s,X,Y,px,clo): q=s.cs(s.aux1,X,Y,px); return (q[0])*sat(clo*1.5)*.42+q[1]*.045
     @ti.func
@@ -228,8 +238,8 @@ class Earth(Shot,Isles):
         for k in ti.static(range(5)):
             t=tm-8.-1.4*k
             if t>-.02:
-                t=ti.max(t,0.); R=60.+640.*ti.pow(t,.80)*(1+.10*noise2(v2(ti.cos(a),ti.sin(a))*1.3+k*4.1,62)); lam=(44.+.028*r)*(1+.16*k); sg=lam*(.9+.55*t); q=(r-R)/sg; en=ti.exp(-q*q)*ti.exp(-t/2.4)*ti.sqrt(420./(420.+r))*(1.45+.42*k)
-                br=ss(-.22,.62,noise2(v2(ti.cos(a),ti.sin(a))*1.25+k*2.7,66+k)+.75*noise2(u*2.6+k*1.9,67)+.40*noise2(u*7.+k,68)); ph=6.2831853*(r-.62*R)/lam+1.3*noise2(u*3.1+k,69); w+=en*br*ti.cos(ph)*sat(1.7-pk/lam*3.4)
+                t=ti.max(t,0.); R=60.+640.*ti.pow(t,.80)*(1+.17*noise2(v2(ti.cos(a),ti.sin(a))*1.3+k*4.1,62)+.05*noise2(u*3.+k,61)); lam=(42.+.034*r)*(1+.13*k); q=(r-R)/lam; en=(ti.exp(-(q/.95)**2) if q>0 else ti.exp(-ti.pow(-q/(1.2+2.6*sat(t*1.4)),1.6)))*ti.exp(-t/2.6)*ti.sqrt(420./(420.+r))*(1.0+.32*k)   # 前沿短、尾巴长：一列四五道波，越往里越淡
+                br=ss(-.12,.80,noise2(v2(ti.cos(a),ti.sin(a))*1.25+k*2.7,66+k)+.95*noise2(u*2.2+k*1.9,67)+.55*noise2(u*6.+k,68)+.12); ph=6.2831853*(r-.62*R)/lam+2.4*noise2(u*2.3+k,69)+.9*noise2(u*6.3+k,60); w+=en*br*ti.cos(ph)*sat(1.7-pk/lam*3.4)
                 w+=ti.exp(-(r/(90.+60.*t))**2)*ti.exp(-t/.35)*.55     # 起波的那一刻，中心微微一亮
         b=noise2(rot2(u,.5)*v2(.80,.26)+tm*.02,63); f=noise2(rot2(u,-.3)*v2(2.6,.62)-tm*.05,64)*.5; g=fbm2(u*1.3+tm*.01,70,4); bw=ti.cos(6.2831853*rot2(u,1.05)[0]/.052+3.*noise2(u*1.1,71))*ss(.12,.6,noise2(u*.9+7.,72))*sat(1.7-pk/52.*3.4)
         m=.27+.24*b+.15*f+.18*g+.05*bw; edge=1/ti.max(P.dot(C0_),.25); return ti.max(ti.max(m,.06)*(1+.62*w)+.10*w,0.)*edge**.25*v3(.13,.62,.27)
@@ -238,7 +248,7 @@ class Earth(Shot,Isles):
         d=T-s.Tref; f=lambda x:np.where(x<0,0.,np.where(x<3,x*x*x/9-x*x*x*x/54,x-1.5)); return (5/60)*d+(1-5/60)*float(f(d)),rad(12.)*float(f(d))
     def frame(s,t,w):
         T=s.shot['t0']+t; hr,th=s.clock(T); fw=w/RE; W,H=s.W,s.H; px=fw/W; tm=T-s.T3
-        near=float(1-lens.sm(np.log(3.2e6),np.log(9e6),np.log(w)))*s.near(T); agw=float(lens.sm(np.log(1.3e6),np.log(3.2e6),np.log(w))*(1-lens.sm(np.log(6.5e6),np.log(1.6e7),np.log(w))))*.085
+        near=float(1-lens.sm(np.log(3.2e6),np.log(9e6),np.log(w)))*s.near(T); agw=float(lens.sm(np.log(1.3e6),np.log(3.2e6),np.log(w))*(1-lens.sm(np.log(5.8e6),np.log(1.25e7),np.log(w))))*.085
         fx=np.zeros((s.ncell,4),np.float32); d=T-s.fl[:,1]; a=np.where(d>=-1/60,np.exp(-np.maximum(d,0)/.055)+.25*np.exp(-np.maximum(d,0)/.22),0)*s.fl[:,2]
         for i in range(s.ncell):
             m=(s.fl[:,0]==i)&(a>1e-4)

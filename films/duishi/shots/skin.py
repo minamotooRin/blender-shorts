@@ -3,7 +3,7 @@
 import numpy as np, taichi as ti, cv2
 from shortkit import lumen, lens; from shortkit.stage import Shot, Ctx; from shortkit.tix import *; import whales
 LOOK={'skin':[[0,{'ev':.55,'contrast':1.13,'sat':1.08}],[3.5,{'ev':.55,'contrast':1.15,'sat':1.}]]}
-SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz'}}
+SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz','deps':['shots/s14_eye.py']},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py']}}
 def eye_image(ctx): # 优先用整幅渲染的定稿鲸眼；其次用缓存的小图；都没有时把样张反算回线性光
     from shortkit import grade
     for p in sorted((ctx.film.dir/'out').glob('eye_*x*.exr'),key=lambda p:-p.stat().st_size): return grade.load(str(p))

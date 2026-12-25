@@ -32,9 +32,11 @@ def get(name,f,k,out,threads=8):
     with ThreadPoolExecutor(threads) as ex: list(ex.map(job,range(0,h,step)))
     a.flush(); os.replace(tmp,out); print(f'{name} {w}x{h}x{nb} {time.time()-t0:.0f}s',flush=True)
 if __name__=='__main__':
-    D=cache('duishi')/'maps'; D.mkdir(exist_ok=True); names=sys.argv[1:] or list(M)
+    D=cache('duishi')/'maps'; D.mkdir(exist_ok=True); names=sys.argv[1:] or list(M); bad=[]
     for n in names:
         o=D/(n+'.npy')
         if o.exists(): print('已有',n); continue
         try: get(n,*M[n],o)
-        except Exception as e: print('失败',n,str(e)[:200],flush=True)
+        except Exception as e: print('失败',n,str(e)[:200],flush=True); bad.append(n)
+    if bad: sys.exit('没有下载完整：'+'、'.join(bad)+'。重跑同一条命令会接着下载缺的几张')
+    if all((D/(n+'.npy')).exists() for n in M): (D/'ok').write_text('ok')

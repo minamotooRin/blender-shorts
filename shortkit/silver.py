@@ -65,6 +65,15 @@ def zoomz(q,L,s,flow,lo,hi,Hh,px,cap=1e9):
         if a*g>1e-4:
             K=ti.cast(k,ti.i32); o=v3(rnd2(K,1,s),rnd2(K,2,s),rnd2(K,3,s))*17.3; r+=a*g*n3(turn(q*f,K%97)+o+v3(0.,0.,flow*(1+.35*(K%3))),s+K%4096)
     return r/ti.sqrt(tw)
+@ti.func
+def zoomw(q,W,L,s,flow,lo,hi,Hh,px,cap=1e9):
+    """同 zoomz，但每个倍频按自己的波长被 W 推开：弯曲跟着尺度走，变焦时花纹不会滑动"""
+    k0=ti.floor(L+lo); n=ti.cast(hi-lo,ti.i32)+1; r=0.; tw=1e-6
+    for j in range(n):
+        k=k0+j; e=L-k; f=ti.pow(2.,e); w=ss(-hi,-hi+1.6,e)*ss(-lo,-lo-1.6,e)*(1-ss(cap-1.2,cap+.3,k)); a=w*ti.pow(2.,-e*Hh); g=sat(1.7-px*f*3.); tw+=a*a
+        if a*g>1e-4:
+            K=ti.cast(k,ti.i32); o=v3(rnd2(K,1,s),rnd2(K,2,s),rnd2(K,3,s))*17.3; r+=a*g*n3(turn(q*f+W,K%97)+o+v3(0.,0.,flow*(1+.35*(K%3))),s+K%4096)
+    return r/ti.sqrt(tw)
 def silver(c): return np.stack([c*.985,c,c*1.02],-1).astype(np.float32)   # 银盐照片的中性灰，极淡的冷调
 @ti.func
 def segd(p,a,b): # 点到线段的距离和沿线参数

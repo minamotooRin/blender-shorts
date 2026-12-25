@@ -1,6 +1,6 @@
 """从 5 亿光年量级到 400 亿光年量级的宇宙网薄片：把 nbody.py 演化出的粒子转到镜头坐标，取出焦平面所在的一层。
 画面正中放模拟里质量最大的星系团，代表后发座星系团；朝向选成一道“墙”横贯画面，代表 CfA2 长城。
-牧夫座空洞放在它的真实方位（离轴 30 度，直径约 4 亿光年），用守恒的径向膨胀把那里的星系推到洞壁上，只留零星几个。
+牧夫座空洞放在它的真实方位（离轴 30 度，直径约 4 亿光年），用径向膨胀把那里的星系推向四周；推力有起伏，所以边界参差，洞里仍有零星星系和几缕细丝。
 粒子之间按初始格点插值出更多星系，所以近看也有连续的薄片和细丝。盒子是周期的，斜着切就不会看出重复。
 用法 python web_slices.py 粒子.npz 输出目录
 输出（单位 Mpc，右为 +x，上为 +y）：near/mid/wide.npy 列为 x、y、log10 密度；flow.npy 为物质流的路径；far*.npy 为更大范围的密度图。"""
@@ -16,8 +16,11 @@ def h3(i,s): # 0-1 散列
     x=np.uint64(i)*np.uint64(0x9E3779B97F4A7C15)+np.uint64(s)*np.uint64(0xBF58476D1CE4E5B9); x^=x>>np.uint64(30); x*=np.uint64(0xBF58476D1CE4E5B9); x^=x>>np.uint64(27); x*=np.uint64(0x94D049BB133111EB); x^=x>>np.uint64(31); return float(x>>np.uint64(40))/16777216.
 @njit(fastmath=True)
 def hollow(x,y,z,V,R):
+    """把空洞里的物质推向四周。推力随位置起伏：有的地方推得干净，有的地方几乎不动，于是边界参差，洞里还留着几缕很细的纤维"""
     dx=x-V[0]; dy=y-V[1]; dz=z-V[2]; r=np.sqrt(dx*dx+dy*dy+dz*dz)+1e-6; a=dx/r; b=dy/r; c=dz/r
-    w=1+.16*np.sin(3.1*a+1.7*b+.6)+.13*np.sin(4.3*b-2.9*c+2.)+.05*np.sin(5.7*c+3.7*a+4.); A=(R*w)**3*(1-np.exp(-(r/15.)**2)); q=(r*r*r+A)**(1/3.)/r
+    w=1+.17*np.sin(2.3*a+1.1*b+.6)+.15*np.sin(3.9*b-2.1*c+2.)+.10*np.sin(6.1*c+4.3*a+4.)+.07*np.sin(9.7*a-7.9*b+1.)
+    n=.50*np.sin(dx*.119+1.1*np.sin(dy*.083+.7)+1.3)*np.sin(dy*.107+1.2*np.sin(dz*.097)+.4)+.38*np.sin(dy*.171+1.3*np.sin(dx*.137)+2.6)*np.sin(dz*.153+.9)+.30*np.sin(dx*.263+dy*.191+1.1*np.sin(dy*.229))*np.sin(dy*.247-dx*.143+dz*.21)
+    st=min(max(.50+1.15*n,0.),1.); st*=st; A=(R*w)**3*st*(1-np.exp(-(r/9.)**2)); q=(r*r*r+A)**(1/3.)/r
     return V[0]+dx*q,V[1]+dy*q,V[2]+dz*q
 def copies(M,c0,L,X,Y,Z): # 哪些周期副本会碰到这块薄片
     k=int(np.ceil((np.hypot(X,Y)+L)/L))+1; g=np.arange(-k,k+1); a=np.stack(np.meshgrid(g,g,g,indexing='ij'),-1).reshape(-1,3); q=((a+.5)*L-c0)@M.T; h=np.abs(M).sum(1)*L/2; ok=(np.abs(q[:,0])<X+h[0])&(np.abs(q[:,1])<Y+h[1])&(np.abs(q[:,2])<Z+h[2]); return a[ok].astype(np.float32)*L
@@ -43,7 +46,7 @@ def pick(pos,dens,N,L,M,c0,cp,X,Y,H,nc,V,R,cap,seed):
                             da,db,dc=e>>2,(e>>1)&1,e&1; j=((a+da)%N)*N*N+((b+db)%N)*N+(c+dc)%N; g=(f[0] if da else 1-f[0])*(f[1] if db else 1-f[1])*(f[2] if dc else 1-f[2]); d0=pos[j,0]-pos[i,0]; d1=pos[j,1]-pos[i,1]; d2=pos[j,2]-pos[i,2]; d0-=L*np.round(d0/L); d1-=L*np.round(d1/L); d2-=L*np.round(d2/L); sx+=g*d0; sy+=g*d1; sz+=g*d2; sl+=g*np.log10(max(dens[j],1e-2))
                         x_=x+sx; y_=y+sy; z_=z+sz; ld=sl
                     p=M[0,0]*x_+M[0,1]*y_+M[0,2]*z_; r=M[1,0]*x_+M[1,1]*y_+M[1,2]*z_; s=M[2,0]*x_+M[2,1]*y_+M[2,2]*z_
-                    if h3(i*37+k,5)>(.05 if nc==1 else .012): p,r,s=hollow(p,r,s,V,R)
+                    if h3(i*37+k,5)>(.10 if nc>9 else .22 if nc>1 else .50): p,r,s=hollow(p,r,s,V,R)   # 留一部分不推：画面越宽，单看空洞越容易像一个洞，所以留得越多
                     if abs(p)>X or abs(r)>Y: continue
                     q_=min(max((H+3-abs(s))/6,0.),1.)
                     if h3(i*37+k,4)>q_: continue
@@ -51,7 +54,7 @@ def pick(pos,dens,N,L,M,c0,cp,X,Y,H,nc,V,R,cap,seed):
         cnt[t]=n
     return out,cnt
 def region(pos,dens,L,M,X,Y,nc,seed=0):
-    N=round(len(pos)**(1/3)); t0=time.time(); cp=copies(M,CEN,L,X+70,Y+70,HALF+70); est=int(4*X*Y*(2*HALF+3)/L**3*len(pos)*nc*1.9)+200000; nt=16; cap=np.linspace(0,est,nt+1).astype(np.int64); o,c=pick(pos,dens,N,L,M,CEN,cp,X,Y,HALF,nc,VOID,RV,cap,seed); a=np.concatenate([o[cap[t]:cap[t]+c[t]] for t in range(nt)]); print(f'{2*X:.0f}x{2*Y:.0f} Mpc 副本 {len(cp)} 星系 {len(a)} 最满 {(c/np.diff(cap)).max():.2f} 用时 {time.time()-t0:.0f}s',flush=True); return a
+    N=round(len(pos)**(1/3)); t0=time.time(); cp=copies(M,CEN,L,X+70,Y+70,HALF+70); est=int(4*X*Y*(2*HALF+3)/L**3*len(pos)*nc*(12 if nc>9 else 3.2))+200000; nt=16; cap=np.linspace(0,est,nt+1).astype(np.int64); o,c=pick(pos,dens,N,L,M,CEN,cp,X,Y,HALF,nc,VOID,RV,cap,seed); a=np.concatenate([o[cap[t]:cap[t]+c[t]] for t in range(nt)]); print(f'{2*X:.0f}x{2*Y:.0f} Mpc 副本 {len(cp)} 星系 {len(a)} 最满 {(c/np.diff(cap)).max():.2f} 用时 {time.time()-t0:.0f}s',flush=True); return a
 @njit(parallel=True,fastmath=True)
 def bigmap(pos,cls,L,M,c0,cp,W,H,px,h,nt,nc,V,R):
     g=np.zeros((nt,nc,H,W),np.float32); n=len(pos)
@@ -61,7 +64,7 @@ def bigmap(pos,cls,L,M,c0,cp,W,H,px,h,nt,nc,V,R):
                 x=pos[i,0]+cp[q,0]-c0[0]; y=pos[i,1]+cp[q,1]-c0[1]; z=pos[i,2]+cp[q,2]-c0[2]; w=M[2,0]*x+M[2,1]*y+M[2,2]*z
                 if abs(w)>h+70: continue
                 u=M[0,0]*x+M[0,1]*y+M[0,2]*z; v=M[1,0]*x+M[1,1]*y+M[1,2]*z
-                if u*u+v*v<62500. and h3(i*37,5)>.05: u,v,w=hollow(u,v,w,V,R)
+                if u*u+v*v<62500. and h3(i*37,5)>.50: u,v,w=hollow(u,v,w,V,R)
                 if abs(w)>h: continue
                 a=u/px+W/2-.5; b=H/2-v/px-.5; k=int(np.floor(a)); j=int(np.floor(b))
                 if k<0 or j<0 or k>=W-1 or j>=H-1: continue
@@ -95,7 +98,7 @@ if __name__=='__main__':
         for q in copies(M,CEN,L,X,Y,HALF):
             i=r.choice(len(pos),1500000,replace=False); i=i[(dens[i]>1.2)&(dens[i]<25)]; P=pos[i]; u=(P+q-CEN)@M.T; ok=(np.abs(u[:,0])<X)&(np.abs(u[:,1])<Y)&(np.abs(u[:,2])<HALF); P=P[ok]
             if len(P): out.append(((trace(P,gx,gy,gz,c,1.15,9)+q-CEN)@M.T.astype(np.float32)).astype(np.float32))
-        o=np.concatenate(out); d=np.linalg.norm(o-VOID.astype(np.float32),axis=-1); o=o[(d.min(1)>RV*1.12)]; np.save(f'{D}/flow.npy',o[...,:2].reshape(len(o),-1)); print('物质流路径',len(o),flush=True)
+        o=np.concatenate(out); d=np.linalg.norm(o-VOID.astype(np.float32),axis=-1); o=o[(d.min(1)>RV*.85)]; np.save(f'{D}/flow.npy',o[...,:2].reshape(len(o),-1)); print('物质流路径',len(o),flush=True)
     for n,W,H,px in (('far0',6000,3376,.90),('far1',6400,3600,2.4)):
         if n in which: t0=time.time(); cls=np.searchsorted(np.array([1.,3.,9.,30.]),dens).astype(np.int8); g=bigmap(pos,cls,L,M,CEN,copies(M,CEN,L,W*px/2+70,H*px/2+70,HALF+70),W,H,px,HALF,int(os.environ.get('NUMBA_NUM_THREADS','4')) if int(os.environ.get('NUMBA_NUM_THREADS','4'))<9 else 8,5,VOID,RV); m=smooth(g,px,len(pos)/L**3*2*HALF*px*px); np.savez(f'{D}/{n}.npz',m=m.astype(np.float16),px=px); print(n,m.shape,'平均 %.2f 最大 %.0f'%(m.mean(),m.max()),f'{time.time()-t0:.0f}s',flush=True)
     open(D+'/ok','w').write('1')

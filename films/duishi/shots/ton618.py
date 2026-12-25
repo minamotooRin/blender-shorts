@@ -79,7 +79,7 @@ class Ton618(Shot):
         s.web=Web(s.ctx,lists=('wide',),flow=True,far=('far0','far1')); s.bh=Hole(s.W,s.H); s.cu=Closeup(size=1.7*NU*RG,width=[(-.6,40*RG),(0,42*RG),(2,52*RG),(3,84*RG),(4.,200*RG),(4.7,900*RG),(5.3,3e4*RG),(5.9,1.6e6*RG),(6.45,1.5e7*RG),(7.,3.4e7*RG),(8.95,4.8e7*RG)],place=[(0,0,0),(9,0,0)],show=(-.02,.0),home=(8.95,10.2),flux=.5,spark=(1.,.36,.17))
         G=lens.deepfield(2600,33,11.,6.2); G[:,2]*=.0068; G[:,6]*=.075; s.G=G; r=np.random.default_rng(77); n=9000; s.hr=np.exp(r.uniform(np.log(3e3),np.log(4e7),n)); a=r.uniform(0,2*np.pi,n); s.hx,s.hy=s.hr*np.cos(a),s.hr*np.sin(a)*.72; s.hc=(lens.bbody(np.clip(r.lognormal(np.log(4600),.28,n),2900,12000))*np.minimum(r.pareto(1.3,n)*.3+.10,6)[:,None]).astype(np.float32); b=s.bh; b.disk(300.,s.W/2,s.H/2,3.,9999.,1); a=b.o.to_numpy()[...,:3].max(-1); s.ex=1.05/np.percentile(a[a>1e-3],97.)
     def main(s,t,w):
-        o=s.web.image(w/MPC,flow=(t+13.,.65)) if t<1 else s.web.map(w/MPC); return np.ascontiguousarray(o,np.float32)
+        o=s.web.image(w/MPC,flow=(t+13.,.65)) if t<1 else s.web.depth(s.web.map(w/MPC),w/MPC,t-12.); return np.ascontiguousarray(o,np.float32)
     def quasar(s,q,t): # 特写：col 已乘好亮度
         W,H,K=s.W,s.H,s.K; wr=q.width/RG; o=np.zeros((H,W,3),np.float32); cov=np.ones((H,W),np.float32); Lg=S(2.,2.7,t)*(1-S(7.75,9.35,t))
         if wr<6e4:
@@ -93,7 +93,7 @@ class Ton618(Shot):
             u=S(np.log(1.5e6),np.log(1.1e7),np.log(wr)); far=q.u>.0 and wr>8.2e7; ww=8.2e7 if far else wr; cx,cy=(W/2,H/2) if far else (q.cx,q.cy); f=-1. if t<7.75 else .02+2.0*S(7.75,9.3,t); L=.85+.75*np.exp(-((t-7.)/.55)**2); s.bh.nebula(ww/NU,cx,cy,t,L*1.75,f,26 if W<1300 else 40); fg=.45+.55*S(np.log(8e6),np.log(2.6e7),np.log(wr)); a=cv2.resize(cv2.GaussianBlur(s.bh.h.to_numpy(),(0,0),.8),(W,H),interpolation=cv2.INTER_CUBIC); n=a[...,:3]*fg; g=np.zeros_like(o); lens.galaxies(g,s.G,ww/NU/W,(W/2-cx)*ww/NU/W,(cy-H/2)*ww/NU/W); n=n+g*(1-a[...,3:]*.75)+C(.0020,.0026,.0060); X,Y=lens.grid(W,H,ww/NU); X-=(cx-W/2)*ww/NU/W; Y+=(cy-H/2)*ww/NU/W; R=np.hypot(X,Y); h=np.exp(-7.67*((R/.17+.002)**.25-1)); n=n+(h*.035)[...,None]*(C(1.,.62,.38)*Lg*1.6+C(1.,.36,.18)*(1-Lg))
             k=S(0,.10,q.u); cv=1-lens.sm(2.3-1.1*k,3.2-1.2*k,R); cv=cv if q.u>0 else np.ones_like(cv); n=n*cv[...,None]
             if far: n,cv=put(n,ww/wr,q.cx,q.cy,W,H),put(cv,ww/wr,q.cx,q.cy,W,H)
-            o=o*(1-u)+n*u+(o*u if u<1 else 0); cov=cv if q.u>0 else cov
+            o=o*(1-u)+n*u+(o*u if u<1 else 0); cov=cv*(1-S(.10,.50,q.u)) if q.u>0 else cov
         if wr>1.5e4: # 盘小于几个像素以后，它就是一颗类星体
             k=S(np.log(1.5e4),np.log(8e4),np.log(wr))*Lg*(1-S(.2,.75,q.u)); A=k*(1+.8*np.exp(-((t-7.)/.5)**2)); c=C(.86,.93,1.12)*A
             if k>1e-3: o=np.ascontiguousarray(o,np.float32); lens.stars(o,[q.cx],[q.cy],[c*260*K*K],1.5*K); lens.stars(o,[q.cx],[q.cy],[c*520*K*K],7*K); lens.stars(o,[q.cx],[q.cy],[c*3600*K*K],52*K); lens.spikes(o,[q.cx],[q.cy],[c*7.],[19*K],s=.95*max(K,.7),rot=0.)
@@ -107,6 +107,7 @@ class Ton618(Shot):
             z=lens.zoomblur(z,f.width(T+d)/f.width(T-d))
         if q and not q.done:
             q.shut=.45; col,cov=s.quasar(q,t); fo=q.focus if q.u>0 else 1.; z=defocus(z,7*K*fo,1-.5*fo) if t>8.4 else z; a=1. if t>.3 else S(0.,.28,t); q.alpha=1.; q.disc=1. if q.u<=0 else q.disc; m,o=over(z,q,col,cov*(1. if t>.3 else 0.),K,gain=.0 if q.u<.5 else 1.); z=m+o*a
+            if q.u>.08: b=S(.08,.35,q.u)*(.45+.55*S(1.,6.,q.radius))*(1-S(9.9,10.15,t))*max(K,.5)**2; c=C(1.,.36,.17)*RED*b; z=np.ascontiguousarray(z,np.float32); lens.stars(z,[q.cx],[q.cy],[c],.8*max(K,.55)); lens.stars(z,[q.cx],[q.cy],[c*.55],3.2*K)   # 归途中类星体始终是一粒红光
         return z.astype(np.float32)
     def frame(s,t,w): return s.main(t,w)
 make=Ton618

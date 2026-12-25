@@ -4,7 +4,7 @@ import os, sys, numpy as np, cv2, scipy.fft as sf, taichi as ti; from numba impo
 from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import Tex, band2; from shortkit.raster import Raster, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
 import humpback as hb, whale_motion as wm; from barnacles import Barnacles
 LOOK={'whales':{'ev':.55,'contrast':1.15,'sat':1.}}
-SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz'}}
+SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz','deps':['shots/s14_eye.py']},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py']}}
 C=lens.C; TW,TH=28.5,28.5*9/16; NH=min(os.cpu_count() or 4,8); RW,RH,RFW=2048,1152,36.
 az,el=np.radians(166),np.radians(50); LD=np.array([np.cos(el)*np.cos(az),np.cos(el)*np.sin(az),np.sin(el)]); L_=v3(*[float(x) for x in LD]); HX=(float(np.cos(az)*.40),float(np.sin(az)*.40)); HD=v2(*[float(x) for x in wm.HEAD])
 sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1))
@@ -48,19 +48,23 @@ class Whales(Shot):
         s.ta=ti.Vector.field(4,ti.f32,(s.ny,s.nx)); s.tc=ti.Vector.field(4,ti.f32,(s.ny//(4//s.q),s.nx//(4//s.q)))
         s.m1=ti.Vector.field(4,ti.f32,(RH,RW)); s.m2=ti.Vector.field(3,ti.f32,(RH,RW)); d=(s.h2,s.w2); s.Zf=ti.field(ti.f32,d); s.A1=ti.Vector.field(4,ti.f32,d); s.A2=ti.Vector.field(4,ti.f32,d); s.W1=ti.Vector.field(4,ti.f32,d); s.W2=ti.Vector.field(2,ti.f32,d); s.col=ti.Vector.field(3,ti.f32,d); s.skn=ti.Vector.field(4,ti.f32,d); s.nrm=ti.Vector.field(3,ti.f32,d); s.gl=ti.Vector.field(4,ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W))
         rs=np.random.default_rng(9); sc=[]
-        for A0,cnt,Lw in ((0,130,13.6),(1,20,4.9)):
-            for _ in range(cnt): s0,l0,r0=rs.beta(1.3,1.9)*.92,rs.uniform(-.85,.85),rs.uniform(.022,.055)*(.6 if A0 else 1); sc.append((s0,l0,r0,rs.uniform(.3,1),Lw,A0,0,0))
+        for A0,cnt,Lw in ((0,64,13.6),(1,9,4.9)): # 藤壶脱落后的旧疤：大小按长尾分布，有的只剩一段弧，有的褪成一片浅斑
+            for _ in range(cnt): s0,l0,r0=rs.beta(1.3,1.9)*.92,rs.uniform(-.85,.85),min(.014*(1+rs.pareto(1.9)),.062)*(.6 if A0 else 1); sc.append((s0,l0,r0,rs.uniform(.12,1.)**1.4,Lw,A0,rs.uniform(0,6.283),rs.random()))
         s.sc=tix.field(np.array(sc,np.float32),True); s.nsc=len(sc); s.bar=Barnacles(W,H); s.fish_setup()
         z=np.load(s.ctx.cache/'whale_wake.npz'); s.vel=z['vel'].astype(np.float32); s.born=z['born']; s.wk=(float(z['T0']),float(z['dt']),float(z['dx']),float(z['cx'])); r=np.random.default_rng(21); n=170000; s.bg=(r.uniform(-24,24,n).astype(np.float32),r.uniform(-14,14,n).astype(np.float32),np.minimum(r.pareto(1.6,n)*.22,9).astype(np.float32)*.84,r.uniform(0,6.28,n).astype(np.float32))
         e=s.ctx.cache/'eye_decal.npz'; s.eye=None
         if e.exists(): z=np.load(e); s.eye=(z['rgb'].astype(np.float32),z['a'].astype(np.float32),float(z['fw']))
-    def fish_setup(s):
-        r=np.random.default_rng(4); nf=3000; th=r.uniform(-1.75,.55,nf); s.f=dict(th=th,rad=7.0+r.normal(0,.95,nf)+1.1*np.sin(th*2.4+1),jx=r.normal(0,.3,nf),jy=r.normal(0,.3,nf),fa=r.normal(0,.13,nf),fz=-3.2-r.gamma(2.,1.1,nf),fl=r.uniform(.16,.24,nf)); q=r.random((nf,2)); s.f['ph']=q[:,0]*6.28; s.f['c']=q[:,1]; s.nf=nf
+    def fish_setup(s): # 鱼群绕开鲸，排成几股流线；股与股之间留出水色，股内疏密不匀
+        r=np.random.default_rng(4); nf=3400; k=r.choice(9,nf,p=np.array([.17,.15,.14,.13,.12,.10,.08,.06,.05])); th=r.uniform(-1.85,.62,nf*3); q=(.5+.5*np.sin(th*5.1+np.repeat(k,3)*2.1))*(.5+.5*np.sin(th*11.3-np.repeat(k,3)*1.3)); th=np.array([v[np.argmax(w_+r.random(3)*.45)] for v,w_ in zip(th.reshape(-1,3),q.reshape(-1,3))])
+        s.f=dict(th=th,k=k,off=(np.array([0,-.75,.80,1.55,-1.35,2.4,3.3,4.3,5.6])[k]+r.normal(0,.17,nf)*(1+.35*k)),jx=r.normal(0,.22,nf),jy=r.normal(0,.22,nf),fa=r.normal(0,.20,nf)+(r.random(nf)<.10)*r.normal(0,.7,nf),fz=-2.6-r.gamma(2.2,1.0,nf)-.35*k,fl=np.clip(.185*np.exp(r.normal(0,.30,nf)),.09,.36)); q=r.random((nf,4)); s.f['ph']=q[:,0]*6.28; s.f['c']=q[:,1]; s.f['sh']=q[:,2]; s.f['gl']=np.where(q[:,3]<.30,q[:,3]/.30*2.,0.); s.nf=nf
         t=np.linspace(0,1,9); F=quads(9,3); s.fF=(F[None]+np.arange(nf)[:,None,None]*27).reshape(-1,3).astype(np.int32)
+    def lane(s,th,off,d): return 7.0+off+.95*np.sin(th*2.4+1+.16*d)+.38*np.sin(th*5.3-.30*d+off)   # 一股鱼的走向，随时间慢慢起伏
     def fish(s,t):
-        f=s.f; d=t-s.tr; tau=-d; th=f['th']+.030*d+.05*np.sin(.7*t+f['ph'])*.3; op=1-.16*(1-np.exp(-max(tau,0)/5.)); rad=f['rad']*op; x=-1.0+rad*1.30*np.cos(th)+f['jx']; y=1.2+rad*np.sin(th)+f['jy']; fa=th+np.pi/2+f['fa']; z=f['fz']; L=f['fl']; u=np.linspace(0,1,9); wd=np.array([.001,.045,.070,.075,.064,.045,.024,.014,.060])
-        bend=.09*np.sin(f['ph']+d*13.)[:,None]; ox=(.5-u)[None]*L[:,None]; off=bend*L[:,None]*u[None]**2*1.2; v=np.stack([off+wd[None]*L[:,None]*g for g in (-1,0,1)],-1); ca,sa=np.cos(fa)[:,None,None],np.sin(fa)[:,None,None]; o=ox[...,None]
-        P=np.stack([x[:,None,None]+o*ca-v*sa,y[:,None,None]+o*sa+v*ca,np.broadcast_to(z[:,None,None],v.shape)+np.array([0,1,0])*.045*L[:,None,None]],-1).reshape(-1,3); a=np.broadcast_to(np.array([-1.,0,1.]),v.shape); V=np.stack([np.broadcast_to(u[None,:,None],v.shape),a,0*v,0*v+9.,-sa*a*.6,ca*a*.6,0*v+1,np.broadcast_to(f['c'][:,None,None],v.shape)],-1).reshape(-1,8); return P,s.fF,V,(x,y,z,fa,L)
+        f=s.f; d=t-s.tr; tau=-d; th=f['th']+.034*d+.018*np.sin(.7*t+f['ph']); op=1-.16*(1-np.exp(-max(tau,0)/5.)); xy=lambda a:(lambda rad:(-1.0+rad*1.30*np.cos(a),1.2+rad*np.sin(a)))(s.lane(a,f['off'],d)*op); x,y=xy(th); x1,y1=xy(th+.01); hd=np.arctan2(y1-y,x1-x); x=x+f['jx']; y=y+f['jy']; fa=hd+f['fa']+.10*np.sin(1.9*t+f['ph']); z=f['fz']; L=f['fl']; u=np.linspace(0,1,9); wd=np.array([.001,.040,.062,.066,.056,.040,.021,.012,.052])
+        # 转向的波沿着鱼群传过去，轮到谁谁侧一下身，银色的腹侧亮一瞬
+        wv=np.cos(6.283*(th*1.15+.10*f['k']-.42*t)+1.3*(f['sh']-.5)); fl=np.where(f['sh']<.55,np.clip((wv-.93)/.07,0,1)**2,0)*(.35+.65*f['c']); wide=1-.45*fl
+        bend=.09*np.sin(f['ph']+d*13.*(.185/L)**.5)[:,None]; ox=(.5-u)[None]*L[:,None]; off=bend*L[:,None]*u[None]**2*1.2; v=np.stack([off+wd[None]*(L*wide)[:,None]*g for g in (-1,0,1)],-1); ca,sa=np.cos(fa)[:,None,None],np.sin(fa)[:,None,None]; o=ox[...,None]
+        P=np.stack([x[:,None,None]+o*ca-v*sa,y[:,None,None]+o*sa+v*ca,np.broadcast_to(z[:,None,None],v.shape)+np.array([0,1,0])*.045*L[:,None,None]],-1).reshape(-1,3); a=np.broadcast_to(np.array([-1.,0,1.]),v.shape); V=np.stack([np.broadcast_to(u[None,:,None],v.shape),a,np.broadcast_to(fl[:,None,None],v.shape),0*v+9.,-sa*a*.6,ca*a*.6,0*v+1,np.broadcast_to(f['c'][:,None,None],v.shape)],-1).reshape(-1,8); return P,s.fF,V,(x,y,z,fa,L)
     # ---------- 与样张相同的噪声 ----------
     @ti.func
     def T(s,u,v,f,i):
@@ -129,9 +133,12 @@ class Whales(Shot):
                         sc=0.
                         for i in range(s.nsc):
                             c=s.sc[i]
-                            if (c[5]>.5)==cf and ti.abs(s_-c[0])<.012 and ti.abs(l_-c[1])<.03: dd=ti.sqrt(((s_-c[0])*c[4])**2+((l_-c[1])*c[4]*.42)**2); sc=ti.max(sc,ti.exp(-((dd-c[2])/(.30*c[2]))**2)*c[3])
-                        skin+=sc*.13*(1-.7*wt)*v3(1.,1.02,1.0)
-                else: skin=v3(.10,.17,.20)*(1-av)+v3(.20,.27,.29)*(.35+who)*av
+                            if (c[5]>.5)==cf and ti.abs(s_-c[0])<.012 and ti.abs(l_-c[1])<.03:
+                                ex=(s_-c[0])*c[4]; ey=(l_-c[1])*c[4]*.42; ca_=ti.cos(c[6]); sa_=ti.sin(c[6]); e1=(ex*ca_+ey*sa_)/c[2]; e2=(ey*ca_-ex*sa_)/c[2]/(.72+.25*c[7]); dd=ti.sqrt(e1*e1+e2*e2)
+                                if dd<2.2:
+                                    w1=noise2(v2(e1,e2)*1.1+i*3.7,81); w2=noise2(v2(e1,e2)*3.6+i*1.9,82); w3=noise2(v2(e1,e2)*9.+i,83); dd*=1+.30*w1+.13*w2; arc=ss(-.55,.75,e1/ti.max(dd,.2)+.9*w1); ring=ti.exp(-((dd-.92)/(.13+.12*c[7]))**2)*arc*ss(-.55,.25,w2+.6*w3+.25); disc=ss(1.02,.62,dd)*(.42+.55*w2+.45*w3); k_=ss(.35,.62,c[7]); sc=ti.max(sc,sat(ring*(1-k_*.85)+disc*(.22+.55*k_))*c[3])
+                        skin+=sc*.115*(1-.7*wt)*v3(1.,1.02,1.0)
+                else: skin=(v3(.022,.034,.044)*(1-av)+v3(.055,.075,.085)*av)*(.55+.9*who)+v3(.86,.96,1.)*q_*ti.exp(-((av-.45)/.5)**2)*ss(1.,.62,s_)*.9   # 平时只是一道暗影
                 skin=ti.max(ti.min(skin,1.),.006); N=v3(A2[0],A2[1],A2[2]).normalized()
                 if ani: bx=(s.W1[y,ti.min(x+1,s.w2-1)][1]-s.W1[y,ti.max(x-1,0)][1])/(2*px); by=(s.W1[ti.max(y-1,0),x][1]-s.W1[ti.min(y+1,s.h2-1),x][1])/(2*px); kk=ti.min(1.,.35/ti.max(ti.sqrt(bx*bx+by*by),1e-6)); N-=v3(bx*kk,by*kk,0.); N=N.normalized()
                 nl=sat((N.dot(L_)+.10)/1.10); ao=ti.max(ti.min(1-(m1[3]-Z)*.55,1.08),.45); e_=v3(.34,.070,.042); dn=ti.exp(-e_*dep*1.3); up=ti.exp(-e_*dep); sky=v3(.32,.60,.95)*(.50+.50*N[2])*ao
@@ -157,7 +164,7 @@ class Whales(Shot):
                     y=y0*s.SS+sy; x=x0*s.SS+sx; X,Y=s.xy(y,x,px); Z=s.Zf[y,x]; ani=Z>-1e8 and s.A1[y,x][3]<8; hit=Z>-1e8; W=s.W1[y,x]; wv=W[0]; wet=W[2]>.5
                     gx=(s.W1[y,ti.min(x+1,s.w2-1)][0]-s.W1[y,ti.max(x-1,0)][0])/(2*px); gy=(s.W1[ti.max(y-1,0),x][0]-s.W1[ti.min(y+1,s.h2-1),x][0])/(2*px); dep=ti.max(wv-(Z if hit else -60.),0.); d1=0. if wet else ti.min(dep,2.2)
                     o=tix.tex2c(s.col,(x+.5-.25*gx*d1/px)/s.w2,(y+.5+.25*gy*d1/px)/s.h2); sl=gx*gx+gy*gy; F=.050+.55*sat(1-1/ti.sqrt(1+sl)); skyc=v3(.13,.23,.42)*(1+2.6*ti.max(ti.min(gx*L_[0]*1.6+gy*L_[1]*1.6,.9),-.35)); o=o*(1-F)+skyc*(F*1.7)
-                    q=s.wrap(s.ta,X+ox,Y+oy); gl=ti.exp(-((-(gx*1.35+q[1])-HX[0])**2+(-(gy*1.35+q[2])-HX[1])**2)/(2*.034**2))
+                    q=s.wrap(s.ta,X+ox,Y+oy); nc=ss(.0060,.0022,px*s.SS); sg=mix(.034,.050,nc); gl=ti.exp(-((-(gx*1.35+q[1])-HX[0])**2+(-(gy*1.35+q[2])-HX[1])**2)/(2*sg*sg))*mix(1.,.45,nc)
                     if not wet: o+=gl*.9*v3(1.,.94,.85)*1.2
                     bl=s.W2[y,x]; dry=bl[0]; m1=s.wmap(s.m1,X,Y)
                     if dry>.002:
@@ -179,7 +186,7 @@ class Whales(Shot):
         sdw=B(cv2.warpAffine(an.astype(np.float32),np.float32([[1,0,-LD[0]/LD[2]*4./px],[0,1,LD[1]/LD[2]*4./px]]),(RW,RH)),.9); s.m1.from_numpy(np.stack([dist,Zh,B(sh,.045),B(np.maximum(Zf,Zm-1.2),.32)],-1)); s.m2.from_numpy(np.stack([B(np.where(an,np.exp(np.clip(Zm,-9,0)/3.),0.),.7),sdw,B((Zm>.01)*1.,.10)],-1)); s.att=np.where(an,np.exp(-np.clip(-Zm,0,9)*.2)*.16,1.).astype(np.float32)
     def glow(s,t,fw,ox,oy,fishes):
         W,H=s.W,s.H; px=fw/W; T0,dt,dx,cx=s.wk; q=(t-T0)/dt; q1=int(q); a=(q-s.born[:,2])*dt; m=(a>0)&(a<8.5); b=s.born[m]; a=a[m]; x,y=advance(b[:,0],b[:,1],b[:,2],s.vel,dx,cx,max(q1,0),dt,q-q1); L=b[:,3]*np.exp(-a/2.1)*np.clip(a/.12,0,1); r=np.random.default_rng(31)
-        bx,by,bl,bp=s.bg; bx=(bx-ox+24)%48-24; by=(by-oy+14)%28-14; f=fishes; n_=24; u=r.random((s.nf,n_)); fx,fy,fz,fa,fl=f; g=(fz[:,None]*0+1); tx=(fx[:,None]-np.cos(fa)[:,None]*(fl[:,None]*.4+u*.7)+r.normal(0,.015,(s.nf,n_))).ravel(); ty=(fy[:,None]-np.sin(fa)[:,None]*(fl[:,None]*.4+u*.7)+r.normal(0,.015,(s.nf,n_))).ravel(); tl=(np.exp(-u*3.)*np.exp(fz*.22)[:,None]*r.pareto(2.,(s.nf,n_))*.22*50/n_).ravel()
+        bx,by,bl,bp=s.bg; bx=(bx-ox+24)%48-24; by=(by-oy+14)%28-14; f=fishes; n_=24; u=r.random((s.nf,n_)); fx,fy,fz,fa,fl=f; g=(fz[:,None]*0+1); tx=(fx[:,None]-np.cos(fa)[:,None]*(fl[:,None]*.4+u*.7)+r.normal(0,.015,(s.nf,n_))).ravel(); ty=(fy[:,None]-np.sin(fa)[:,None]*(fl[:,None]*.4+u*.7)+r.normal(0,.015,(s.nf,n_))).ravel(); tl=(np.exp(-u*3.)*(np.exp(fz*.22)*s.f['gl'])[:,None]*r.pareto(2.,(s.nf,n_))*.22*50/n_*.8).ravel()
         X=np.concatenate([x,bx,tx]).astype(np.float32); Y=np.concatenate([y,by,ty]).astype(np.float32); A=np.concatenate([L,bl*(.75+.25*np.sin(bp+t*1.7)),tl]).astype(np.float32); k=(np.abs(X)<fw/2+2.5)&(np.abs(Y)<fw*H/W/2+2.5); X,Y,A=X[k],Y[k],A[k]
         h,w=s.slope.shape; xw=((X+ox)/TW+.5)%1*w; yw=(.5-(Y+oy)/TH)%1*h; sl=at(s.slope,xw,yw,np.empty_like(X)); at_=at(s.att,(X/RFW+.5)*RW,(.5-Y/(RFW*RH/RW))*RH,np.empty_like(X)); A=A*(.45+1.15*sm((sl-.02)/.13))*at_
         p=1. if px>.0035 else 1.; acc=np.zeros((H,W),np.float32); splat(acc,X/px+W/2,H/2-Y/px,A*(.00859/px)**2,max(.45,.0022/px)); B=lambda a,m_:lens.blur(a,m_/px); g1,g2,g3,g4=B(acc,.018),B(acc,.07),B(acc,.24),B(acc,.80); G=(acc*.10+g1*.50)[...,None]*C(.14,.74,.95)+(g2*.85)[...,None]*C(.030,.56,.80)+(g3*1.35)[...,None]*C(.008,.38,.62)+(g4*1.9)[...,None]*C(.002,.17,.42); G*=.115; G=G/(1+G.max(-1,keepdims=True)*.55); s.gl.from_numpy(np.concatenate([G,(g3*1.6+g4*2.6)[...,None]],-1).astype(np.float32))
@@ -199,12 +206,23 @@ class Whales(Shot):
             h,w=a.shape; c=np.cos(np.radians(23)*wm.breath(t)); M=np.float32([[k,0,W/2-k*w/2],[0,k*c,H/2-k*c*h/2]]); q=cv2.warpAffine(q,M,(W,H),flags=cv2.INTER_LINEAR); a=cv2.warpAffine(a,M,(W,H),flags=cv2.INTER_LINEAR)[...,None]; out=out*(1-a)+q*a
         d=t-wm.BLOW
         if d<=0 or d>7: return out
-        # 换气：暖湿的气流冲出气孔，在冷空气里凝成雾柱，被月光照亮，随后留在原地被鲸甩在身后
-        r=np.random.default_rng(5); n=520; b=r.beta(1.2,2.2,n)*1.05; a=d-b; k=a>0; P0=np.array([[.200,0,float(hb.ZD(.200))]]); p=m(P0)[0]; dr=m(P0+[[-.004,0,.03]])[0]-p; dr/=np.linalg.norm(dr); dr=dr*[.42,.42,1]+[0,0,.35]; sp=r.normal(0,.13,(n,3)); v=(dr+sp)*(5.2+2.6*r.random(n)*(1-b*.5))[:,None]; g=(1-np.exp(-2.3*np.maximum(a,0)))/2.3; w_=np.array([.30,-.12])-wm.speed(t)*wm.HEAD*.9
-        x=p[0]+v[:,0]*g+w_[0]*np.maximum(a,0)*np.clip(a,0,1); y=p[1]+v[:,1]*g+w_[1]*np.maximum(a,0)*np.clip(a,0,1); R=.045+.50*(1-np.exp(-1.1*np.maximum(a,0)))*(.6+.8*r.random(n))+.05*np.maximum(a,0); A=.0062/R**1.55*np.exp(-np.maximum(a,0)/1.9)*k*(.5+r.random(n))
-        q=2 if W>=960 else 1; h2,w2=H//q,W//q; px=fw/w2; tau=np.zeros((h2,w2),np.float32); puffs(tau,(x/px+w2/2).astype(np.float32),(h2/2-y/px).astype(np.float32),(R/px).astype(np.float32),A.astype(np.float32)); X,Y=lens.grid(w2,h2,fw); X=X-w_[0]*d*.8; Y=Y-w_[1]*d*.8; T=s.T_; nz=T(X,Y+.25*d,.9,2)*.55+T(X+.3*d,Y,2.3,4)*.42+T(X,Y,5.5,1)*.30+T(X,Y,12.,3)*.18; tau*=np.exp(np.clip(1.15*nz,-2.2,1.6)-.35); gx=lens.blur(tau,.10/px); sh=np.clip(.62+.9*(gx-np.roll(gx,int(max(.16/px,1)),1))/(gx+.05),.25,1.35)
-        o=np.stack([1-np.exp(-tau),sh],-1); o=cv2.resize(o,(W,H),interpolation=cv2.INTER_LINEAR); f=o[...,:1]*.93; col=C(.80,.92,1.06)*.92; out=out*(1-f)+(col*o[...,1:])*f
-        nd=900; bd=r.random(nd)*.5; a=d-bd; k=(a>0)&(a<1.3); v=(dr+r.normal(0,.17,(nd,3)))*(6+5*r.random(nd))[:,None]; g=(1-np.exp(-1.2*np.maximum(a,0)))/1.2; x=(p[0]+v[:,0]*g)[k]; y=(p[1]+v[:,1]*g)[k]; c=(.5*np.exp(-a[k]*2.2)*r.pareto(2.,nd)[k])[:,None]*C(1.,1.,1.)*(.02/(fw/W))**1.2; o=np.zeros((H,W,3),np.float32); lens.stars(o,x/(fw/W)+W/2,H/2-y/(fw/W),np.minimum(c,40),max(.6,.006/(fw/W))); return out+o
+        # 换气：气流从头顶两个气孔朝上冲出，先是一束紧密的白；升到两三米高散成薄雾，被海风吹向一侧，拉成丝，两秒多就没了
+        if d>3.: return out
+        r=np.random.default_rng(5); P0=np.array([[.200,0,float(hb.ZD(.200))]]); p=m(P0)[0]; dr=m(P0+[[-.004,0,.03]])[0]-p; dr/=np.linalg.norm(dr); dr=dr*[.30,.30,1]+[0,0,.8]; dr/=np.linalg.norm(dr); wind=np.array([.95,1.15]); go=wm.speed(t)*wm.HEAD
+        nk=26; bk=np.sort(r.beta(1.1,2.0,nk))*.62; ck=r.normal(0,1,(nk,3)); ng=nk*16; kg=np.repeat(np.arange(nk),16); cg=ck[kg]*.70+r.normal(0,.36,(ng,3)); n=ng*110; gi=np.repeat(np.arange(ng),110); c3=cg[gi]+r.normal(0,.11,(n,3))*(1+1.2*r.random(ng)[gi])[:,None]; b=np.maximum(bk[kg[gi]]+r.normal(0,.010,n),0); a=np.maximum(d-b,0.); v0=9.5*(1-.55*b/.62)*(.72+.5*r.random(nk)[kg[gi]])*(1-.16*np.hypot(c3[:,0],c3[:,1])**2).clip(.25)
+        up=v0*(1-np.exp(-3.1*a))/3.1; g1=1-np.exp(-1.7*a); wd=(.030+.50*(1-np.exp(-1.15*a)))*(.30+.70*np.clip(up/2.4,0,1))+.075*a; T=s.T_; x_,y_=c3[:,0],c3[:,1]; e=b*2.5+c3[:,2]*.25   # 湍流把雾团层层卷开：先大弯，再细丝
+        for f_,A_,i in ((.50,.95,1),(1.25,.62,3),(3.1,.34,5),(7.,.15,7)): x_,y_=x_+A_*g1*T(x_+e,y_*.8,f_,i),y_+A_*g1*T(x_*.8,y_-e,f_,i+1)
+        lift=np.clip(up/2.2,0,1.3); dw=(a-(1-np.exp(-2.6*a))/2.6)*(.25+.75*lift)*(1+.35*np.tanh(c3[:,2])); x=p[:2]+dr[:2]*up[:,None]+np.stack([x_,y_],-1)*wd[:,None]+wind*dw[:,None]-go*(a-(1-np.exp(-3*a))/3)[:,None]; hz=p[2]+dr[2]*up-.35*a*a
+        rr=.010+.020*(1-np.exp(-1.5*a))+.012*a; life=np.exp(-(a/1.15)**1.7)*(1-sm((a-1.8)/.8)); A=7.4e-6*life*(a>0)*np.exp(r.normal(0,1.0,ng)[gi]+r.normal(0,.6,nk)[kg[gi]]-.6)/rr**2
+        q=2 if W>=1500 else 1; h2,w2=H//q,W//q; px=fw/w2; pg=np.maximum(rr/px,.7); A=A*(rr/px/pg)**2; tau=np.zeros((h2,w2),np.float32); puffs(tau,(x[:,0]/px+w2/2).astype(np.float32),(h2/2-x[:,1]/px).astype(np.float32),pg.astype(np.float32),A.astype(np.float32)); tau=tau*.7+lens.blur(tau,.05/px)*.3; Wt=A*rr**2; Wt=Wt/max(Wt.sum(),1e-20); mc=(x*Wt[:,None]).sum(0); sd=float(np.sqrt(((x-mc)**2*Wt[:,None]).sum()))+1e-3
+        X,Y=lens.grid(w2,h2,fw); X=(X-mc[0])/sd; Y=(Y-mc[1])/sd; U=X*.64+Y*.77; V_=Y*.64-X*.77; U,V_=U+.05*T(X,Y,.6,2),V_+.05*T(X,Y,.6,4); k_=float(sm(d/.9)); tau*=np.exp(k_*(.42*T(U*.55,V_,.7,1)+.36*T(U*.5,V_,1.5,3)+.20*T(U*.6,V_,3.2,6)+.10*T(U,V_,6.5,2)-.32))   # 雾里的浓淡跟着雾团一起长大、顺风拉长
+        hm=float((hz*A).sum()/max(A.sum(),1e-9)); sh=lens.blur(tau,.10/px); M=np.float32([[1,0,-LD[0]/LD[2]*hm*.8/px],[0,1,LD[1]/LD[2]*hm*.8/px]]); sh=cv2.warpAffine(sh,M,(w2,h2)); M=np.float32([[1,0,-LD[0]*.20/px],[0,1,LD[1]*.20/px]]); se=np.exp(-.55*cv2.warpAffine(lens.blur(tau,.06/px),M,(w2,h2)))   # sh：投在鲸背和海面上的淡影；se：雾自己挡住的月光
+        o=cv2.resize(np.stack([tau,sh,se],-1),(W,H),interpolation=cv2.INTER_LINEAR); out=out*(1-.45*(1-np.exp(-o[...,1:2]))); f=.94*(1-np.exp(-o[...,:1])); out=out*(1-f)+(C(.80,.92,1.06)*(.24+.88*o[...,2:3]))*f
+        # 细水滴：比雾飞得直，落得也快
+        nd=2600; bd=r.random(nd)**1.5*.5; a=d-bd; k=(a>0)&(a<1.25); sp=np.abs(r.normal(0,.20,nd))+.02; an=r.uniform(0,6.283,nd); vh=np.stack([np.cos(an),np.sin(an)],-1)*sp[:,None]; vv=6+6*r.random(nd); o=np.zeros((H,W,3),np.float32); px=fw/W
+        for e in (0.,.007,.014): a_=np.maximum(a-e,0); g=(1-np.exp(-1.5*a_))/1.5*vv; X=p[:2]+dr[:2]*g[:,None]+vh*g[:,None]+wind*.35*(a_**2)[:,None]-go*(a_-(1-np.exp(-2*a_))/2)[:,None]; c=(.10*np.exp(-a_*2.6)*r_par(nd))[:,None]*C(.92,1.,1.05)*(.012/px)**1.3; lens.stars(o,X[k,0]/px+W/2,H/2-X[k,1]/px,np.minimum(c[k],6).astype(np.float32),max(.55,.004/px))
+        return out+o
+r_par=lambda n:np.random.default_rng(77).pareto(2.2,n)
 @njit(parallel=True,fastmath=True,cache=True)
 def puffs(o,x,y,r,a):
     H,W=o.shape; nb=16; hb=H//nb+1

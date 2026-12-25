@@ -14,7 +14,7 @@ cl=np.array([-90,-70,-60,-54,-48,-43,-38,-33.5,-30,-27,-23,-20.5,-18,-14,-11,-7.
 b0=np.stack([np.interp(lat,cl,br),np.interp(lat,cl,rd)],-1).astype(np.float32)
 V=[(-22.3,0,8.6,5.0,1.,2.6)]; V+=[(-33.2+rng.normal(0,.3),30+i*24+rng.normal(0,4),2.1,1.6,1.,.9) for i in range(9)]; V+=[(-40.7+rng.normal(0,.3),rng.uniform(-180,180),1.5,1.2,1.,.6) for i in range(12)]; V+=[(15.5,rng.uniform(-180,180),3.2,1.2,-1.,.6) for i in range(7)]; V+=[(rng.choice([-52,-57,-62,46,52,58,64])+rng.normal(0,1.5),rng.uniform(-180,180),rng.uniform(1.,2.4),rng.uniform(.9,1.7),rng.choice([1.,1.,-1.]),.6) for i in range(70)]
 V=np.array(V,np.float32); V[:,4]*=np.where(V[:,0]<0,-1,1)  # 反气旋：南半球逆时针
-u=ti.field(ti.f32,H); u.from_numpy(u0); base=ti.Vector.field(2,ti.f32,H); base.from_numpy(b0); a=ti.Vector.field(2,ti.f32,(H,W)); b=ti.Vector.field(2,ti.f32,(H,W)); vt=ti.field(ti.f32,V.shape); vt.from_numpy(V); shr=ti.field(ti.f32,H); shr.from_numpy(np.clip(np.abs(np.gradient(u0))*(H/1536)*1.0/1.6,0.15,1.3).astype(np.float32)); psi=ti.field(ti.f32,(H,W))
+u=ti.field(ti.f32,H); u.from_numpy(u0); base=ti.Vector.field(2,ti.f32,H); base.from_numpy(b0); a=ti.Vector.field(2,ti.f32,(H,W)); b=ti.Vector.field(2,ti.f32,(H,W)); vt=ti.field(ti.f32,V.shape); vt.from_numpy(V); shr=ti.field(ti.f32,H); shr.from_numpy(np.clip(np.abs(np.gradient(u0))*(H/1536)*1.0/1.6,0.30,1.3).astype(np.float32)); psi=ti.field(ti.f32,(H,W)); edge=ti.field(ti.f32,H); edge.from_numpy((np.exp(-((np.abs(lat)-7.5)/3.)**2)*.9+.55*np.exp(-((np.abs(lat)-18)/4.)**2)+.45*(np.abs(lat)>24)*(np.abs(lat)<70)).astype(np.float32))
 @ti.kernel
 def stream(T:ti.f32):
     for j,i in psi:
@@ -30,10 +30,11 @@ def cub(f,x,y):
     for q,p in ti.static(ti.ndrange(4,4)): r+=wx[p]*wy[q]*f[ti.max(ti.min(J+q-1,H-1),0),((I+p-1)%W+W)%W]
     return r
 @ti.kernel
-def step(dt:ti.f32,rel:ti.f32):
+def step(dt:ti.f32,rel:ti.f32,T:ti.f32):
     for j,i in b:
         jm,jp=ti.max(j-1,0),ti.min(j+1,H-1); c=ti.max(ti.cos((90-(j+.5)*180/H)*.0174533),.12); k=W/3072.; un=(psi[jm,i]-psi[jp,i])*.5*k*W/360.*.85; vn=(psi[j,(i+1)%W]-psi[j,(i-1+W)%W])*.5*k*W/360.*.85/c; un=(u[j]*.012*k+un*-1.*1.)/c   # 像素/步
-        x=i-(un)*dt; y=j+vn*dt; b[j,i]=cub(a,x,y)*(1-rel)+base[j]*rel
+        la=90-(j+.5)*180/H; lo=(i+.5)*6.2831853/W; q=v3(ti.cos(la*.0174533)*ti.cos(lo),ti.cos(la*.0174533)*ti.sin(lo),ti.sin(la*.0174533)*1.6); m=edge[j]; g=j+(m*(1.5*noise3(q*7.+v3(0,0,T),21)+1.0*noise3(q*17.+v3(0,0,T),22)+.6*noise3(q*41.+v3(0,0,T),23))+m*m*.5*(ti.cos(lo*11+2.*noise3(q*2.,24))-.3))*H/180.; g=ti.max(ti.min(g,H-1.001),0.); jj=ti.cast(g,ti.i32); bs=base[jj]*(1-g+jj)+base[ti.min(jj+1,H-1)]*(g-jj)   # 带与区的边界本来就犬牙交错：把目标剖面沿纬向推来推去，再交给急流去拉丝
+        x=i-(un)*dt; y=j+vn*dt; b[j,i]=cub(a,x,y)*(1-rel)+bs*rel
     for I in ti.grouped(a): a[I]=b[I]
 @ti.kernel
 def start():
@@ -47,14 +48,20 @@ start()
 N=int(os.environ.get('N','420'))
 for q in range(N):
     if q%6==0: stream(q*.012)
-    step(1.,.0028)
+    step(1.,.0028,q*.004)
     if q%4==0: paint(q*.03)
-z=a.to_numpy(); la=lat[:,None]; lo=(np.arange(W)+.5)/W*360-180; sm=lambda x:np.clip(x,0,1)**2*(3-2*np.clip(x,0,1))
+z=a.to_numpy(); z[...,0]=np.maximum(z[...,0],cv2.GaussianBlur(z[...,0],(0,0),W/260)-.24); z[...,0]=np.minimum(z[...,0],cv2.GaussianBlur(z[...,0],(0,0),W/260)+.26); la=lat[:,None];   # 卷曲处偶尔拉出的极暗、极亮细痕压回去
+lo=(np.arange(W)+.5)/W*360-180; sm=lambda x:np.clip(x,0,1)**2*(3-2*np.clip(x,0,1))
 e=np.sqrt((lo/7.6)**2+((la+22.3)/4.6)**2); g=sm((1.05-e)/.22)
 from shortkit.noise import Tex,fbm   # 大红斑内部：沿旋涡拉长的丝缕，外圈深、中心浅
 j0,j1=np.where(np.abs(lat+22.3)<8)[0][[0,-1]]; i0,i1=int((-14+180)/360*W),int((14+180)/360*W); sl=(slice(j0,j1),slice(i0,i1)); xx,yy=np.broadcast_to(lo/7.6,(H,W))[sl],np.broadcast_to((la+22.3)/4.6,(H,W))[sl]; ee=e[sl]; th=np.arctan2(yy,xx)+2.6*ee**1.5; Tt=Tex(512,8,4); f=fbm(Tt,ee*2.2+3+.35*np.cos(th),.35*np.sin(th)+ee*.2,2.2,5,.62)*.5+fbm(Tt,xx*.9+.3*np.cos(th*2),yy*.9+.3*np.sin(th*2),2.6,4,.55,i0=2)*.35
 b_=.70+.10*f-.13*np.exp(-((ee-.78)/.16)**2)+.06*np.exp(-(ee/.35)**2); r_=.98+.10*f+.16*np.exp(-((ee-.70)/.22)**2); G_=g[sl]*.93; z[sl+(0,)]=z[sl+(0,)]*(1-G_)+b_*G_; z[sl+(1,)]=z[sl+(1,)]*(1-G_)+r_*G_; ring=np.exp(-((e-1.22)/.15)**2); z[...,0]+=.14*ring; z[...,1]-=.10*ring
 for v in V[1:]:
     d=(lo-v[1]+180)%360-180; e2=np.sqrt((d/v[2])**2+((la-v[0])/v[3])**2); g=sm((1.-e2)/.5)*(.55 if v[4]*np.sign(v[0])>0 else -.35)*min(v[5]/.9,1); z[...,0]+=g*.32; z[...,1]-=np.abs(g)*.22
+# 赤道区北缘的蓝灰热斑，和从那里斜着甩进赤道区的一缕缕暗羽；赤道上再有一条断续的淡灰带
+Tw=Tex(1024,8,31); J=np.where(np.abs(la[:,0])<13)[0]; J=slice(J[0],J[-1]+1); Lx,Ly=np.broadcast_to(lo,(H,W))[J],np.broadcast_to(la,(H,W))[J]; wx=fbm(Tw,Lx/360*32,Ly*.30,1.,4,.42); wy=fbm(Tw,Lx/360*32+.37,Ly*.30+.61,1.,4,.42); X_=Lx+wx*1.5; Y_=Ly+wy*.45; dk=np.zeros(Lx.shape,np.float32); hot=np.zeros(Lx.shape,np.float32)
+for i in range(12):
+    c=-180+30*i+rng.normal(0,5.); g=rng.uniform(.45,1.); sw=rng.uniform(2.2,3.4); dy=np.clip(8.2-Y_,0,None); xc=c-sw*dy**1.12+rng.uniform(-1,1); d=(X_-xc+180)%360-180; w=.9+.42*dy; dk+=g*np.exp(-(d/w)**2)*sm((8.6-Y_)/1.6)*np.exp(-(dy/rng.uniform(4.,7.5))**2); e_=((X_-c+180)%360-180)/rng.uniform(4.5,7.); hot+=g*np.exp(-e_**2-((Y_-7.6)/.95)**2)
+eb=np.exp(-((Y_+.6)/1.1)**2)*np.clip(.35+1.6*wx,0,1)*.45; w0=np.clip((z[J,:,0]-.34)/.4,0,1); z[J,:,0]-=(np.minimum(dk,1.2)*.33+hot*.24+eb*.17)*w0; z[J,:,1]-=hot*.45*w0-eb*.10
 B,Rr=np.clip(z[...,0],.06,1.15)[...,None],np.clip(z[...,1],0,1.35)[...,None]; pol=sm((np.abs(la)-44)/22)[...,None]*np.ones((1,W,1))
 c=np.array([.92,.87,.78])*(1-Rr)+np.array([.78,.46,.25])*Rr; c=c*(1-pol*.55)+np.array([.62,.66,.68])*pol*.55; a_=np.clip(B**1.35*c,0,1); np.save(O,(np.sqrt(a_)*255).astype(np.uint8)); print('木星',a_.shape,a_.mean((0,1)))

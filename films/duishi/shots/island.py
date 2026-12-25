@@ -4,7 +4,7 @@ import numpy as np, cv2, taichi as ti
 from shortkit import lens, tix; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, fbm2, fbm2l, ridge2, worley2, tex2c
 import nightsea, whale_motion as wm
 LOOK={'island':[[0,{'ev':.65,'contrast':1.15,'sat':1.}],[7,{'ev':.95,'contrast':1.14,'sat':1.}]]}
-SIMS={'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz'}}
+SIMS={'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py']}}
 C=lens.C
 # 岸边的灯：二见港和大村的街灯、码头，扇浦、小曲、奥村各几盏（相对鲸的位置，米）
 def lamps():

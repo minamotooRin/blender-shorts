@@ -39,12 +39,17 @@ python films/duishi/render.py --prepare                           # 下载数据
 python films/duishi/render.py --peek jupiter@3.5 --res 960x540    # 看某段第 3.5 秒的一张图
 ```
 
-渲染全片时，每块显卡开一个进程。它们自动分帧，不会重复；中断后重跑同一条命令就接着渲：
+`--gpu` 写要用哪几块显卡，每块一个进程，自动分帧。中断后重跑同一条命令就接着渲：
 
 ```
-for g in 0 1 2 3; do python films/duishi/render.py --frames all --gpu $g & done; wait
-python films/duishi/render.py --assemble                          # 交接、统一成像、编码
+python films/duishi/render.py --checks --gpu 1,2,3                                  # 每段三张检查图，另拼成小样，在 out/peek/
+python films/duishi/render.py --frames all --gpu 1,2,3 --res 960x540 --fps 15       # 低清动态预览
+python films/duishi/render.py --assemble --res 960x540 --fps 15                     # 编码，并列出突变的帧
+python films/duishi/render.py --frames all --gpu 0,1,2,3                            # 全片 1080p 30 帧
+python films/duishi/render.py --assemble                                            # 交接、统一成像、编码
 ```
+
+模拟脚本或参数改过之后，`--prepare` 只重算受影响的那几份缓存。每段在单独的进程里渲染，某一段出错会自动重试，不影响后面。
 
 `--res 3840x2160 --fps 120` 改成 4K 120 帧；`--frames` 后面也可以只写几段，如 `moon,sun`。配乐和音效放成 `films/duishi/out/score.wav` 与 `sfx.wav`，合成时自动混入。
 

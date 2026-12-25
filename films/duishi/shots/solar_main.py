@@ -23,26 +23,33 @@ class SolarMain:
     def xy(s,n,T): d=s.day(T); return (s.helio(n,d) if n!='pluto' else s.pluto(d))[:2]-s.centre(T)[:2]
     def pluto(s,d): a=6.2831853*d/90560.; p=np.array([29.6,6.1,-20.])*AU; k=s.tab['pole_ecl']; return p*np.cos(a)+np.cross(k,p)*np.sin(a)+k*(k@p)*(1-np.cos(a))
     def sky(s): # 最远处的星点：随拉远极慢地收拢
-        r=np.random.default_rng(81); n=11000; s.sx=r.uniform(-1.5,1.5,n); s.sy=r.uniform(-1.0,1.0,n); f=np.minimum(r.pareto(1.25,n)*.36+.15,20.); t=r.random(n)[:,None]; s.sc=(C(1.12,.86,.64)*(1-t)+C(.72,.88,1.22)*t)*f[:,None]
+        r=np.random.default_rng(81); n=11000; s.sx=r.uniform(-1.5,1.5,n); s.sy=r.uniform(-1.0,1.0,n); f=np.minimum(r.pareto(1.12,n)*.30+.045,24.); t=r.random(n)[:,None]; s.sc=(C(1.12,.86,.64)*(1-t)+C(.72,.88,1.22)*t)*f[:,None]
     def belts(s):
         r=np.random.default_rng(5); q=[]
-        def add(n,a,e,i,f,col,M=None,Om=None,om=None):
-            k=r.random(n)[:,None]; q.append((a,np.clip(np.abs(e),0,.8),np.radians(np.abs(i)),r.uniform(0,6.283,n) if Om is None else Om,r.uniform(0,6.283,n) if om is None else om,r.uniform(0,6.283,n) if M is None else M,(np.array(col[0])*(1-k)+np.array(col[1])*k)*f[:,None]))
-        P=lambda n,s_=1.:np.minimum(r.pareto(1.7,n)+.25,18)*s_; n=230000; a=r.choice(np.concatenate([r.normal(2.36,.09,40000),r.normal(2.64,.10,45000),r.uniform(2.55,2.82,30000),r.normal(3.06,.09,45000),r.uniform(2.1,3.3,30000)]),n)
+        def add(n,a,e,i,f,col,M=None,Om=None,om=None,lump=0.):
+            k=r.random(n)[:,None]; Om=r.uniform(0,6.283,n) if Om is None else Om; om=r.uniform(0,6.283,n) if om is None else om; M=r.uniform(0,6.283,n) if M is None else M
+            if lump: # 带并不均匀：碰撞碎片聚成大小不一的团和疏处，被较差自转拖成斜的
+                L=Om+om+M; g=0.
+                for m in range(1,10): g=g+r.normal(0,1)*m**-.55*np.cos(m*L+r.uniform(0,6.283)+r.normal(0,.9)*m*(a/np.median(a)-1)*9)
+                f=f*np.clip(1+lump*g,.10,3.2)
+            q.append((a,np.clip(np.abs(e),0,.8),np.radians(np.abs(i)),Om,om,M,(np.array(col[0])*(1-k)+np.array(col[1])*k)*f[:,None]))
+        def forced(n,e,e0,w0): # 受行星摄动的偏心率：整条带的中心略偏离太阳
+            p=r.uniform(0,6.283,n); x=e*np.cos(p)+e0*np.cos(w0); y=e*np.sin(p)+e0*np.sin(w0); Om=r.uniform(0,6.283,n); return np.hypot(x,y),Om,np.arctan2(y,x)-Om
+        P=lambda n,s_=1.:np.minimum(r.pareto(1.35,n)*.75+.10,26)*s_; n=230000; a=r.choice(np.concatenate([r.normal(2.36,.10,34000),r.normal(2.64,.12,40000),r.uniform(2.5,2.85,30000),r.normal(3.08,.11,42000),r.uniform(2.05,3.45,52000)]),n)
         for g,wd in ((2.50,.022),(2.825,.016),(2.958,.012),(3.279,.03),(2.065,.05)): a=np.where(np.abs(a-g)<wd*1.6,a+np.sign(a-g)*wd*1.6*r.random(n),a)
-        add(n,np.clip(a,2.0,3.45),r.rayleigh(.085,n),r.rayleigh(6.,n),P(n),((1.05,.86,.62),(.95,.92,.88))); s.n1=n
-        n=6000; add(n,r.normal(3.96,.03,n),r.normal(.17,.05,n),r.rayleigh(6.,n),P(n),((.9,.72,.55),(1,.85,.7)))
-        lj=s.lon('jupiter'); m=26000
+        lj=s.lon('jupiter'); e,Om,om=forced(n,r.rayleigh(.125,n),.060,.257); add(n,np.clip(a,1.95,3.6),e,r.rayleigh(7.5,n),P(n),((1.05,.86,.62),(.95,.92,.88)),None,Om,om,lump=.40); s.n1=n
+        n=15000; l=r.uniform(0,6.283,n); w_=3*lj-2*l+.55*np.sin(r.uniform(0,6.283,n)); Om=r.uniform(0,6.283,n); add(n,r.normal(3.97,.03,n),r.normal(.19,.05,n),r.rayleigh(7.,n),P(n),((.9,.72,.55),(1,.85,.7)),l-w_,Om,w_-Om)   # 希尔达群：与木星 3 比 2 共振，挤在三个角上
+        m=26000
         for sgn,k in ((1,m),(-1,int(m*.65))): d=np.radians(sgn*(60+r.gamma(2.2,5.,k)*r.choice([-.45,1.],k))); L=lj+d; Om=r.uniform(0,6.283,k); om=r.uniform(0,6.283,k); add(k,r.normal(5.203,.04,k),r.rayleigh(.05,k),r.rayleigh(8.,k),P(k),((.92,.70,.52),(.95,.82,.7)),L-Om-om,Om,om)
-        s.n2=sum(len(x[0]) for x in q); n=95000; hot=r.random(n)<.62; add(n,np.where(hot,38.+13.*r.beta(1.6,2.0,n),r.normal(44.,1.7,n)),np.where(hot,r.rayleigh(.13,n),r.rayleigh(.055,n)),np.where(hot,r.rayleigh(13,n),r.rayleigh(3.0,n)),P(n),((1.,.84,.72),(.72,.86,1.12)))
+        s.n2=sum(len(x[0]) for x in q); n=95000; hot=r.random(n)<.78; e,Om,om=forced(n,np.where(hot,r.rayleigh(.15,n),r.rayleigh(.055,n)),.03,2.1); add(n,np.where(hot,37.+17.*r.beta(1.5,2.3,n),r.normal(44.,2.0,n)),e,np.where(hot,r.rayleigh(15,n),r.rayleigh(3.5,n)),P(n),((1.,.84,.72),(.72,.86,1.12)),None,Om,om,lump=.34)
         lN=s.lon('neptune')
         for n,a0,p,q_,cen,e0 in ((26000,39.45,3,2,(np.pi,),.22),(16000,47.75,2,1,(1.2,-1.2,np.pi),.24),(9000,43.7,7,4,(np.pi,),.14)): # 与海王星共振：近日点避开海王星，粒子在带里聚成疏密不同的几团
             l=r.uniform(0,6.283,n); w_=(p*l-q_*lN-(r.choice(cen,n)+1.1*np.sin(r.uniform(0,6.283,n))))/(p-q_); Om=r.uniform(0,6.283,n); add(n,r.normal(a0,.12,n),r.normal(e0,.06,n),r.rayleigh(9.,n),P(n),((.95,.86,.8),(.75,.88,1.1)),l-w_,Om,w_-Om)
-        n=32000; a=50+r.pareto(1.4,n)*22; a=np.minimum(a,300); pe=r.normal(37,2.2,n); add(n,a,np.clip(1-pe/a,0,.9),r.rayleigh(12,n),P(n),((.85,.85,.9),(.7,.85,1.1)))
+        n=60000; a=44+r.pareto(1.5,n)*24; a=np.minimum(a,300); pe=r.normal(36.5,2.6,n); add(n,a,np.clip(1-pe/a,0,.9),r.rayleigh(14,n),P(n),((.85,.85,.9),(.7,.85,1.1)),lump=.30)
         s.b=[np.concatenate([x[k] for x in q]).astype(np.float64 if k<6 else np.float32) for k in range(7)]; s.bx=np.zeros(len(s.b[0])); s.by=np.zeros(len(s.b[0]))
     def lon(s,n): h=s.helio(n,0.); return np.arctan2(h@s.B[1],h@s.B[0])
     def backdrop(s,w,dim=1.): # 最远处的星点：几乎不随变焦移动，所以不参与主曝光的变焦模糊
-        W,H,K=s.W,s.H,s.K; o=np.zeros((H,W,3),np.float32); k=(w/1e8)**-.045; lens.stars(o,s.sx*k*W+W/2,s.sy*k*W+H/2,s.sc*(K*K*dim),.66*max(K,.6)); y,x=np.mgrid[0:H,0:W].astype(np.float32); return o+C(.0030,.0036,.0056)*(1.25-.7*np.hypot((x-W/2)/W,(y-H/2)/W))[...,None]
+        W,H,K=s.W,s.H,s.K; o=np.zeros((H,W,3),np.float32); k=(w/1e8)**-.045; lens.stars(o,s.sx*k*W+W/2,s.sy*k*W+H/2,s.sc*(K*K*dim),.58*max(K,.62)); y,x=np.mgrid[0:H,0:W].astype(np.float32); return o+C(.0030,.0036,.0056)*(1.25-.7*np.hypot((x-W/2)/W,(y-H/2)/W))[...,None]
     def draw(s,T,w,show=None,sun=1.):
         W,H,K=s.W,s.H,s.K; o=np.zeros((H,W,3),np.float32); d=s.day(T); c=s.centre(T); px=w/W; y,x=np.mgrid[0:H,0:W].astype(np.float32)
         # 太阳与黄道尘
@@ -54,9 +61,9 @@ class SolarMain:
         # 小天体带
         g1=sm(3.2e11,8e11,w); g2=sm(4e12,1.1e13,w); a,e,i,Om,om,M0,col=s.b; n1,n2=(s.n1,s.n2)
         if g1>0:
-            n=len(a) if g2>0 else n2; kepler(a[:n],e[:n],i[:n],Om[:n],om[:n],M0[:n],d,s.B*AU,-c[0],-c[1],1/px,W,H,s.bx,s.by); q=(1.1e12/w)**1.55*K*K*.095*g1*(1-.5*sm(1e13,4e13,w)); lens.stars(o,s.bx[:n2],s.by[:n2],col[:n2]*q,.62*max(K,.7))
+            n=len(a) if g2>0 else n2; kepler(a[:n],e[:n],i[:n],Om[:n],om[:n],M0[:n],d,s.B*AU,-c[0],-c[1],1/px,W,H,s.bx,s.by); q=(1.1e12/w)**1.62*K*K*.078*g1*(1-.72*sm(4e12,3e13,w)); lens.stars(o,s.bx[:n2],s.by[:n2],col[:n2]*q,.62*max(K,.7))
             if g2>0: # 越缩越暗：面亮度不升高，免得变成像画出来的一圈线
-                q=(3e13/w)**(.9 if w<3e13 else 2.35)*K*K*.080*g2*(1-.30*sm(2.5e13,9e13,w))*(1-.88*sm(4.5e13,1.4e14,w))*(1-sm(3e14,2e15,w)); lens.stars(o,s.bx[n2:n],s.by[n2:n],col[n2:n]*q,.62*max(K,.7))
+                q=(3e13/w)**(.9 if w<3e13 else 2.35)*K*K*.066*g2*(1-.30*sm(2.5e13,9e13,w))*(1-.88*sm(4.5e13,1.4e14,w))*(1-sm(3e14,2e15,w)); lens.stars(o,s.bx[n2:n],s.by[n2:n],col[n2:n]*q,.62*max(K,.7))
         # 地球与已归位的天体
         P={}; er=6.371e6/px
         for n in ('earth','moon','venus','mercury','mars','jupiter','saturn','uranus','neptune','pluto'):

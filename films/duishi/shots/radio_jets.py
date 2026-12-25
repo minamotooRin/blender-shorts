@@ -33,7 +33,7 @@ class RadioJets(Shot):
         if q:
             cw=q.width/KPC; px=cw/W; cx,cy=-(q.cx-W/2)*px,(q.cy-H/2)*px; X,Y=lens.grid(W,H,cw,cx,cy); col=np.zeros((H,W,4),np.float32)
             if cw<900: col=cena(X,Y,1/px,AZ,.02*t)
-            ln=min(.05+13.*max(t-1.,0)**1.35+300*S((t-2.)/2.2),232.) if t>=1. else 0.; Ls=(8.*S((t-1.7)/1.2)+242*S((t-2.7)/2.35)) if t>1.7 else 0.; k=2; Xs,Ys=lens.grid(W//k,H//k,cw,cx,cy); lb=cv2.resize(lobes(Xs,Ys,AZ,ln,Ls,t*8.,cw),(W,H),interpolation=cv2.INTER_CUBIC).clip(0); nuc=.0 if t<1 else 1.; e=np.exp(-.0*X); z=col[...,:3]*(1.35-.35*S((cw-100)/500))+lb*(1-.45*col[...,3:]*(cw<120)); lens.stars(z,[q.cx],[q.cy],[C(.9,.9,1.1)*8*K*K*S((t-.95)/.08)],1.1*max(K,.6)); o,sec=over(o,q,z,np.clip(col[...,3]*1.1,0,1),K)
+            Lo=250*S((t-1.95)/3.)**1.3; ln=max(.05+13.*max(t-1.,0)**1.35,.55*Lo) if t>=1. else 0.; Li=9.*S((t-1.55)/1.5); k=2; Xs,Ys=lens.grid(W//k,H//k,cw,cx,cy); lb=cv2.resize(lobes(Xs,Ys,AZ,ln,Li,Lo,t*8.,cw),(W,H),interpolation=cv2.INTER_CUBIC).clip(0); nuc=.0 if t<1 else 1.; e=np.exp(-.0*X); z=col[...,:3]*(1.35-.35*S((cw-100)/500))+lb*(1-.45*col[...,3:]*(cw<120)); lens.stars(z,[q.cx],[q.cy],[C(.9,.9,1.1)*8*K*K*S((t-.95)/.08)],1.1*max(K,.6)); o,sec=over(o,q,z,np.clip(col[...,3]*1.1,0,1),K)
         if p:
             p.shut=.42; cw=p.width/KPC; px=cw/W; cx,cy=-(p.cx-W/2)*px,(p.cy-H/2)*px; z=s.m.frame(cw,cx,cy,t-6.,AJ,K); z*=1+.55*S((np.log10(cw)-1.)/.75); fade=1-.6*S(p.u*1.2); o,se=over(o,p,z*fade,np.zeros((H,W),np.float32),K); sec=sec+se
         o=o+sec; b=np.minimum(o,6); e=1-S((t-10.)/2.); return np.zeros_like(o),o+(lens.blur(b,9*K)*.06+lens.blur(b,45*K)*.045)*e

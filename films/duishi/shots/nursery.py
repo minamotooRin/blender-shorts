@@ -13,16 +13,26 @@ BORN=[(2.0,-2.6,1.9,1.2,1.0,7800),(3.4,6.4,-2.2,-.8,1.25,11000),(4.6,-9.5,-4.2,.
 class Taurus(NebVol):
     FINE=.62
     def __init__(s,*a,**k):
-        super().__init__(*a,**k); s.st=ti.Vector.field(4,ti.f32,len(BORN)); s.cv=ti.field(ti.f32,len(BORN)); s.core=ti.field(ti.f32,len(BORN)); s.st.from_numpy(np.array([(x,y,z,0) for _,x,y,z,_,_ in BORN],np.float32))
+        super().__init__(*a,**k); s.st=ti.Vector.field(4,ti.f32,len(BORN)); s.cv=ti.field(ti.f32,len(BORN)); s.core=ti.field(ti.f32,len(BORN)); s.wg=ti.Vector.field(3,ti.f32,s.hs); s.bx=ti.Vector.field(3,ti.f32,2); s.st.from_numpy(np.array([(x,y,z,0) for _,x,y,z,_,_ in BORN],np.float32))
+    def fill(s,fw,T,cx,cy): s.warp(fw,T,cx,cy); s._fill(fw,T,cx,cy)
+    @ti.func
+    def pull(s,p): # 引力收缩：坐标向各个核靠拢，越近收得越紧
+        q=p
+        for i in range(s.st.shape[0]): d=p-v3(s.st[i][0],s.st[i][1],s.st[i][2]); r=d.norm()+1e-4; q+=d/r*ti.min(r*.55,1.9*s.core[i]*ti.exp(-r/4.5))
+        return q
+    @ti.kernel
+    def warp(s,fw:ti.f32,T:ti.f32,cx:ti.f32,cy:ti.f32): # 平缓的湍流位移，半分辨率算好再插值
+        n=ti.Vector(s.hs); s.bx[0]=s.box(fw); s.bx[1]=v3(cx,cy,0.)
+        for I in ti.grouped(s.wg): q=s.pull(((I.cast(ti.f32)+.5)/n-.5)*s.box(fw)+v3(cx,cy,0.)); s.wg[I]=v3(fbm3(q*.055+v3(0.,T*.010,0.),11,5),fbm3(q*.055+v3(4.,1.,T*.012),13,5),fbm3(q*.055+v3(1.,7.,2.),15,5))
     @ti.func
     def rho(s,p,T,px):
-        # 引力收缩：坐标向各个核靠拢，越近收得越紧
-        q=p; cav=1.; cr=0.; rim=0.
+        q=s.pull(p); cav=1.; cr=0.; rim=0.
         for i in range(s.st.shape[0]):
-            c=v3(s.st[i][0],s.st[i][1],s.st[i][2]); d=p-c; r=d.norm()+1e-4; k=s.core[i]; q+=d/r*ti.min(r*.55,1.9*k*ti.exp(-r/4.5)); cr+=k*ti.exp(-(r/(1.05-.45*k))**2)*1.1
-            ax=v3(ti.cos(i*2.1+.6),ti.sin(i*2.1+.6),.35*ti.sin(i*4.)).normalized(); ca=ti.abs(d.dot(ax)/r); R=s.cv[i]*(.22+1.05*ca*ca)*(1+.50*fbm3(d/r*1.8+v3(i*3.1,0.,0.),91+i,3)); cav*=ss(R*.72,R*1.08+1e-3,r); rim+=ti.exp(-((r-R*1.12)/(R*.16+.05))**2)*.55*sat(s.cv[i])
+            c=v3(s.st[i][0],s.st[i][1],s.st[i][2]); d=p-c; r=d.norm()+1e-4; k=s.core[i]; cr+=k*ti.exp(-(r/(1.05-.45*k))**2)*1.1
+            if s.cv[i]>1e-4 and r<s.cv[i]*3.2: # 星风吹开的空腔
+                ax=v3(ti.cos(i*2.1+.6),ti.sin(i*2.1+.6),.35*ti.sin(i*4.)).normalized(); ca=ti.abs(d.dot(ax)/r); R=s.cv[i]*(.22+1.05*ca*ca)*(1+.50*fbm3(d/r*1.8+v3(i*3.1,0.,0.),91+i,3)); cav*=ss(R*.72,R*1.08+1e-3,r); rim+=ti.exp(-((r-R*1.12)/(R*.16+.05))**2)*.55*sat(s.cv[i])
         # 细丝：沿磁场方向拉长的窄脊，粗细两级，外面只有一层薄得透出星光的纱
-        w=v3(fbm3(q*.055+v3(0.,T*.010,0.),11,5),fbm3(q*.055+v3(4.,1.,T*.012),13,5),fbm3(q*.055+v3(1.,7.,2.),15,5)); g=q+w*7.; l=g[0]*.80+g[1]*.60; n=g[1]*.80-g[0]*.60
+        w=s.samp(s.wg,(p-s.bx[1])/s.bx[0]+.5); g=q+w*7.; l=g[0]*.80+g[1]*.60; n=g[1]*.80-g[0]*.60
         f=ridge3(v3(l*.034+2.7,n*.074+.4,g[2]*.075),17,4,.50); g2=ridge3(v3(l*.075+n*.02,n*.21,g[2]*.20)+w*.9+v3(3.,0.,1.),23,5,.58); g3=ridge3(v3(n*.10,l*.17,g[2]*.16)+w*.7+v3(6.,2.,1.),27,5,.55); b=ss(.22,.80,.5+.62*fbm3(q*.032+w*.5,29,4))
         e=ti.exp(-((p[0]/46.)**2+(p[1]/27.)**2)**2)*ti.exp(-(p[2]/12.)**2); F=ti.pow(sat(f),3.4); d=(F*1.35+ti.pow(sat(g2),3.6)*(.25+1.1*F)*1.1+ti.pow(sat(g3),4.)*.55)*b+.10*b
         return ((d+cr*(.3+.9*g2))*cav+rim*(d*1.5+.10))*e
@@ -43,7 +53,7 @@ class Nursery(Shot):
         if i.any(): lens.spikes(o,X[i],Y[i],c[i]*(f[i]*.55)[:,None],np.minimum(s.W*.0125*np.sqrt(f[i]),s.W*.03),.8*max(s.K,.6))
         g=lens.grid(s.W,s.H,fw,ox,oy); e=np.sqrt((g[0]/38.)**2+(g[1]/22.)**2); mk=1-lens.sm(.62,1.05,e)*sm(0,.12,q.u); return o,mk*(1-tr.mean(-1)*lens.sm(.02,.35,q.u)),mk[...,None]
     def frame(s,t,w):
-        T=s.shot['t0']+t; m=s.d.draw(w,T,stars=1.); x,y=POS['taurus']; q=s.cu.at(t,w,(x*LY,y*LY),s.W,s.H,s.ctx.fps); m=orion(m,w,s.K,T)
+        T=s.shot['t0']+t; x,y=POS['taurus']; q=s.cu.at(t,w,(x*LY,y*LY),s.W,s.H,s.ctx.fps); hid=q is not None and q.u<=0 and q.alpha>=1; m=np.zeros((s.H,s.W,3),np.float32) if hid else orion(s.d.draw(w,T,stars=1.),w,s.K,T)     # 特写铺满时主曝光完全被挡住，不必画
         if q is None or q.done: return m
         q.disc=1.; col,cov,mk=s.close(q,t); a=float(np.clip(q.alpha,0,1))*(1-sm(.72,1.,q.u)); main=defocus(m,6*s.K*q.focus,1-.45*q.focus); cov=(cov*a)[...,None]; k=sm(.02,.35,q.u); sec=col*cov*(1-k)+(col-C(.003,.0036,.0058))*a*k*mk; return main*(1-cov)+sec
 def orion(o,w,K,T):
