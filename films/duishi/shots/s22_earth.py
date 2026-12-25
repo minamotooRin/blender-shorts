@@ -13,7 +13,7 @@ x=(np.arange(W)+.5)*px-FW+e('CX','0'); y=H/2*px-(np.arange(H)+.5)*px+e('CY','0')
 base=list(importlib.util.find_spec('mpl_toolkits.basemap_data').submodule_search_locations)[0]
 def eq(a,la,lo): h,w=a.shape[:2]; return cv2.remap(a,(((lo/(2*np.pi)+.5)%1)*w-.5).astype(np.float32),((.5-la/np.pi)*h-.5).astype(np.float32),cv2.INTER_CUBIC,borderMode=cv2.BORDER_WRAP)
 bm=cv2.imread(base+'/bmng.jpg')[...,::-1].astype(np.float32)/255; bm=bm**2.2; tp=cv2.imread(base+'/shadedrelief.jpg',0).astype(np.float32)/255
-S=eq(bm,lat,lon); seaE=((bm[...,2]>bm[...,0]*1.35)&(bm.sum(-1)<.16)).astype(np.float32); sea=np.clip(eq(cv2.GaussianBlur(seaE,(0,0),.7),lat,lon),0,1); re=eq(tp,lat,lon)
+S=eq(bm,lat,lon); seaE=(((bm[...,2]>bm[...,0]*1.35)&(bm.sum(-1)<.16))|((bm[...,2]>bm[...,0]*1.6)&(bm[...,2]>bm[...,1]*.92))).astype(np.float32); sea=np.clip(eq(cv2.GaussianBlur(seaE,(0,0),.7),lat,lon),0,1); re=eq(tp,lat,lon)
 # 四月的北冰洋海冰：底图里的冰是一块直边的补丁，这里按纬度加噪声重画边缘和冰缝
 _a,_b=P@east*3+5,P@north*3+7; _q=np.degrees(lat)-(71.5+2.6*fbm(T,P[...,0],P[...,1],2.2,5,.6,i0=2)); icy=(S.min(-1)>.30)&(np.degrees(lat)>64); wat=np.clip(np.maximum(sea,icy),0,1)*(lat>rad(62)); ice=sm(_q/1.6+.5)*(1-.75*np.clip(ridged(T,P[...,0],P[...,1],9.,4,.6,i0=5)-.62,0,1)*2.2*sm((78-_q-71)/4)); wat=B(wat,1.); S=S*(1-wat[...,None])+wat[...,None]*(ice[...,None]*C(.62,.68,.74)+(1-ice[...,None])*C(.004,.012,.030)); sea=np.clip(sea*(1-wat)+wat*(1-ice),0,1)
 # ---------- 云：在球面上把噪声沿急流和气旋倒着平流，拉出丝缕与涡旋 ----------
@@ -28,6 +28,7 @@ def n3(Q,f,o,i,g=.55): a,b,c=Q[...,0],Q[...,1],Q[...,2]; w=np.abs(Q)**3; w/=w.su
 d0=np.degrees(np.arcsin(np.clip(Q0[...,2],-1,1))); cov=.62*np.exp(-((d0-6)/7)**2)+.80*np.exp(-((np.abs(d0)-50)/15)**2)-.55*np.exp(-((np.abs(d0)-23)/9)**2)+.10
 wrp=Q+.10*np.stack([n3(Q,1.6,3,0),n3(Q,1.6,3,3),n3(Q,1.6,3,5)],-1); big=n3(wrp,1.7,5,1,.6); fin=n3(Q+.03*np.stack([n3(Q0,7.,3,1),n3(Q0,7.,3,4),n3(Q0,7.,3,6)],-1),7.,7,2,.68); cu=n3(Q0+.02*np.stack([n3(Q0,8.,2,1)]*3,-1),26.,5,4,.6); den=cov+.75*big+.55*fin
 for (a,o,s,g) in CYC: w=np.clip(Q0@vec(a,o),-1,1); a_=np.arccos(w)/s; den+=.75*np.exp(-(a_/1.1)**2)-1.3*np.exp(-(a_/.10)**2)*(s<.1)
+for a,o,s,g in [(35.6,137.6,.060,1.5),(39.8,141.0,.050,1.1),(33.,131.,.05,.8)]: den-=g*np.exp(-(np.arccos(np.clip(Q0@vec(a,o),-1,1))/s)**2)   # 春季移动性高压停在日本上空，列岛大部分晴朗
 ci=n3(Q+.05*np.stack([fin,big,fin],-1),13.,5,1,.62); clo=np.clip((den-.30)/2.0,0,1)**.85*np.clip(.80+.13*cu+.17*ci,.12,1.25)+.40*sm((cu-.35+.5*cov+.2*big)/1.3)*sm((den+.75)/1.1)+.16*sm((den+.25)/1.2)*np.clip(.5+.6*ci,0,1); clo=cv2.resize(np.clip(clo,0,1).astype(np.float32),(W,H),interpolation=cv2.INTER_CUBIC); clo=np.clip(clo,0,1)*on
 cg=B(clo,1.)
 gy,gx=np.gradient(cg*.9+0*re,-1.,1.); gyr,gxr=np.gradient(B(re,.8),-1.,1.)
@@ -36,7 +37,8 @@ def relief(L): lx,ly=L@east,L@north; q=np.hypot(lx,ly)+1e-6; return np.clip(-(gx
 muS,muM=P@sun,P@moon; cs,ls=relief(sun); cm,lm=relief(moon)
 def tw(mu): return sm((mu+.02)/.30)
 red=np.exp(-C(.045,.115,.27)*(1/(np.clip(mu:=muS,0,1)+.055))[...,None]*.62)  # 掠射的阳光变红
-land=S*C(1.15,1.10,1.0)*1.9+C(.004,.005,.006); oce=C(.012,.050,.105)+S*C(.55,.55,.22); alb=land*(1-sea[...,None])+oce*sea[...,None]; ca=C(.92,.94,.98)
+land=S*C(1.15,1.10,1.0)*1.9+C(.004,.005,.006); oce=C(.012,.050,.105)+S*C(.55,.55,.22)/(1+5*S.sum(-1,keepdims=True))   # 浅海只比深海略亮，不留硬边
+alb=land*(1-sea[...,None])+oce*sea[...,None]; ca=C(.92,.94,.98)
 cshS=B(cv2.warpAffine(cg,np.float32([[1,0,-(sun@east)*3*K],[0,1,(sun@north)*3*K]]),(W,H)),1.2)
 def shade(mu,c_,l_,tint): a=(alb*(1+.9*l_*(1-sea))[...,None])*(np.clip(mu,0,1)*1.)[...,None]*(1-.55*cshS)[...,None]; b=ca*(np.clip(mu,0,1)**.75*(.82+.80*c_))[...,None]; o=np.clip(clo*1.05,0,1)[...,None]; return (a*(1-o)+b*o)*tint
 day=shade(muS,cs,ls,red*C(1.25,1.16,1.05))*e('SUN','1.35'); night=shade(muM,cm,lm,C(.60,.80,1.10))*e('MOON','.155'); amb=(alb*.9*(1-clo[...,None])+ca*clo[...,None]*.5)*C(.10,.17,.30)*e('AMB','.08')*on[...,None]
@@ -50,14 +52,14 @@ def night_lights(km): # km: 每个像素覆盖的公里数，先按它预滤波�
         f=os.path.join(DATA,nm)
         if os.path.exists(f): break
     else: sys.exit('缺少夜景数据：请把 NASA 的 BlackMarble_2016_3km_gray.jpg 放进 '+os.path.abspath(DATA)+'，下载页见 docs/data.md')
-    a=cv2.imread(f,cv2.IMREAD_UNCHANGED); a=a[...,:3].max(-1) if a.ndim==3 else a; print('夜景数据',nm,a.shape); a=a.astype(np.float32)/np.iinfo(a.dtype).max; a=np.clip((a-.035)/.965,0,1)**2.2   # 去掉底噪，还原成线性亮度
+    a=cv2.imread(f,cv2.IMREAD_UNCHANGED); a=a[...,:3].max(-1) if a.ndim==3 else a; print('夜景数据',nm,a.shape); a=a.astype(np.float32)/np.iinfo(a.dtype).max; a=np.clip((a-.016)/.984,0,1)**e('NGAM','1.5')   # 去掉压缩底噪；指数越小，公路和村镇的暗光越明显
     k=km/(40075./a.shape[1]); return cv2.GaussianBlur(a,(0,0),.42*k) if k>.8 else a
 LI=np.clip(eq(night_lights(px*6371),lat,lon),0,1)*on
-sunalt=np.degrees(np.arcsin(np.clip(muS,-1,1))); nt=sm((-6.-sunalt)/6.); LI=LI*nt      # 民用暮光结束（太阳在地平线下 6 度）才开始亮，航海暮光结束（12 度）全亮，其余严格为零
+sunalt=np.degrees(np.arcsin(np.clip(muS,-1,1))); nt=sm((-6.-sunalt)/12.); LI=LI*nt      # 民用暮光结束（太阳在地平线下 6 度）才开始亮，越过航海暮光，到天文暮光结束（18 度）全亮，其余严格为零
 Td=np.exp(-(clo/.20)**1.35); under=LI*(1-Td)                                           # 云越厚，直射光点透得越少，剩下的在云里散开
 haze=(B(under,3.2)*.55+B(under,8.)*.35)*np.clip(clo*1.5,0,1)*.42+B(LI*Td,5.)*.045      # 云底透出的暖光，加上晴空里很淡的大气散射
 warmth=np.clip(LI*3.,0,1)[...,None]; tc=lambda v,k:k*(1-np.exp(-v/k)); cty=tc(LI*Td*e('LGAIN','9'),6.)[...,None]*(C(1.,.62,.30)*(1-warmth)+C(1.,.80,.56)*warmth)+tc(haze*e('LGAIN','9'),1.6)[...,None]*C(1.,.56,.26); cty*=nt[...,None]; rgb+=cty*e('CITY','.30')
-print('太阳高于 -6 度处的灯光最大值',float(cty[(sunalt>-6)&on].max()),'夜间区灯光最大值',float(cty[(sunalt<-12)&on].max()))
+print('太阳高于 -6 度处的灯光最大值',float(cty[(sunalt>-6)&on].max()),'夜间区灯光最大值',float(cty[(sunalt<-18)&on].max()))
 # ---------- 雷暴 ----------
 for (a_,o_) in ((8,136),(5,148),(-4,141),(24,114),(3,118),(-9,128)):
     v=vec(a_+rng.normal(0,1.2),o_+rng.normal(0,1.2)); u=np.hypot(X-v@east,Y-v@north); rgb+=(np.exp(-(u/.011)**2)*1.1+np.exp(-u/.018)*.30)[...,None]*C(.62,.74,1.)*(clo*.9+.1)[...,None]*rng.uniform(.3,.8)
