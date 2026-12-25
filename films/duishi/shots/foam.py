@@ -54,5 +54,5 @@ class Foam(Shot):
         T=s.shot['t0']+t; L=float(np.log2(w/1e-35)); calm=float(lens.sm(0.,12.5,np.log10(w/1e-33)))
         for i,x in enumerate((L,T*.42,.009+.991*(1-calm)**1.7,.42*calm)): s.v.P[i]=x
         im=s.v.render(sig=30.,key=3.6,amb=.09,ms=.16,rim=1.6,zf=.10,coc=.0095,fog=3.4)
-        X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.020+.004*calm)*(1.1-.45*np.hypot(X+.25,Y)); return silver(im[...,0]+base*im[...,3])
+        X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.020+.004*calm)*(1.1-.45*np.hypot(X+.25,Y)); o=silver(im[...,0]+base*im[...,3]); m=float(np.log(.225)*(1-lens.sm(12.7,14.9,T))+np.log(.026)*lens.sm(12.7,14.9,T)); return o*float(np.clip((np.exp(m)/max(o.mean(),1e-4))**.6,.6,1.7))   # 底片密度大致稳住，自然起伏只留四成
 make=Foam

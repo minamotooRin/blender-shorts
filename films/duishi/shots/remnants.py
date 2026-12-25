@@ -34,7 +34,7 @@ class Remnants(Shot):
         if near<1:
             im,tr=s.sh.draw(fw/R,q.cx,q.cy,0,T); o+=im*(1-near)*1.15*(1-.35*sm(0,1,q.u))
         if near>0:
-            j=sm(.95,2.3,t); im=s.wd.draw(fw*3.6,q.cx,q.cy,VAX,t,0,jet=j,N=28); o+=im*.62*near*sm(.60,1.25,t)*(1-sm(4.9,5.25,t)*.0)
+            j=sm(.95,2.3,t); im=s.wd.draw(fw*3.6,q.cx,q.cy,VAX,t,0,jet=j,N=28); o+=im*.62*near*(.55*sm(.25,.95,t)+.45*sm(.70,1.30,t))*(1-sm(4.9,5.25,t)*.0)
         o=motion(o,q)
         st=s.sky(fw*np.exp(-0.) if fw<3 else fw,11,1.35*(1-sm(0,.3,q.u)),cx=(W/2-q.cx)/W*fw,cy=(q.cy-H/2)/W*fw) if fw>.2 else 0
         o=o+(motion(st,q)*sm(.2,.5,fw) if fw>.2 else 0)

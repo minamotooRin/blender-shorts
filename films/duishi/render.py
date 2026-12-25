@@ -17,6 +17,7 @@ ap.add_argument('--list',action='store_true'); ap.add_argument('--prepare',actio
 ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；cpu 表示只用处理器'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16')
 a=ap.parse_args()
 GPUS=a.gpu.split(',') if a.gpu else [None]
+os.environ.setdefault('TI_SKIP_VERSION_CHECK','ON')
 if a.gpu is not None: os.environ['SHORTS_GPU']='cpu' if a.gpu=='cpu' else 'gpu'; os.environ['CUDA_VISIBLE_DEVICES']='' if a.gpu=='cpu' else a.gpu
 from shortkit.stage import Film, Ctx
 import numpy as np
@@ -98,14 +99,21 @@ def frames(sel):
             else: bad.append(key)
         if bad: sys.exit('这些镜头没有渲完：'+'、'.join(bad))
         return
-    key=ks[0]; d=FR/key; d.mkdir(parents=True,exist_ok=True); S=None; t0=time.time(); m=0
+    key=ks[0]; d=FR/key; d.mkdir(parents=True,exist_ok=True); S=None; t0=time.time(); m=0; err=[]
     for f in left(key,i,n):
         p=d/f'{f:06d}.exr'
         if not claim(p): continue
-        S=S or load(key); im=S.shoot((f+.5)/FPS-F.key[key]['t0']); save(p,im); p.with_suffix('.lock').unlink(missing_ok=True); m+=1
+        S=S or load(key)
+        try: im=S.shoot((f+.5)/FPS-F.key[key]['t0'])
+        except Exception: # 一帧出错只丢这一帧，其余照常渲完，最后再报
+            import traceback; traceback.print_exc(); p.with_suffix('.lock').unlink(missing_ok=True); err.append(f); print(f'{key} 第 {f} 帧出错',flush=True)
+            if len(err)>=20: break
+            continue
+        save(p,im); p.with_suffix('.lock').unlink(missing_ok=True); m+=1
         if m==1: t1=time.time()
         if m in (5,) or m%30==0: print(f'{key} 第 {f} 帧，已渲 {m}，稳定后 {(time.time()-t1)/(m-1):.2f} 秒/帧',flush=True)
     if m: print(f'{key} 完成 {m} 帧，用时 {time.time()-t0:.0f} 秒',flush=True)
+    if err: sys.exit(f'{key} 有 {len(err)} 帧出错：'+'、'.join(map(str,err)))
 def look(key,t): # 该段的成像参数：镜头脚本里的 LOOK={key: {...}}，或随时间变化的关键帧 [[秒, {...}], ...]
     g=meta(F.key[key]['module'])['LOOK'].get(key,{}); b={'ev':0.,'contrast':1.12,'sat':1.}
     if isinstance(g,dict): return {**b,**g}
