@@ -40,7 +40,7 @@ class Echo:
                         q=P+v2(i*31.,i*17.); u=v2(fbm2l(q*.05,311+i,px*.05,5,.55),fbm2l(q*.05+v2(3.,8.),321+i,px*.05,5,.55)); dn=.16+1.15*ss(-.55,.80,fbm2l(q*.036+u*.4,341+i,px*.036,4,.48))*(.60+.70*ridge2(q*.075+u*.7,331+i,3,.48)); pf=ti.exp(-k*k)+.16*ti.exp(-ti.abs(k+.6)/1.9)
                         C+=mix(v3(1.02,.84,.66),v3(.70,.87,1.10),sat(.5+k*.35+(i%2-.5)*.5))*(pf*I*dn)
             s.im[y,x]=C
-    def draw(s,fw,cx,cy,T,rg): a=np.zeros((4,3),np.float32); a[:len(rg)]=rg; s.rg.from_numpy(a); s._d(fw,cx,cy,T); return s.im.to_numpy()
+    def draw(s,fw,cx,cy,T,rg): a=np.zeros((4,3),np.float32); a[:len(rg)]=np.asarray(rg,np.float32).reshape(-1,3); s.rg.from_numpy(a); s._d(fw,cx,cy,T); return s.im.to_numpy()
 class GalCentre(Shot):
     def setup(s):
         lumen.init(); s.d=Disc(s.ctx); s.ns=Neutron(s.W,s.H); s.ec=Echo(s.W,s.H); s.lp=Loops(.62); n0=np.array([-.20,.34,0.]); n0[2]=np.sqrt(1-n0@n0); s.qk=Quake(to_star(n0,.35*FLASH+.6,MAX)); s.nw=PchipInterpolator([-.6,2.2,2.33,2.6,2.8],np.log([47.,40.,120.,1e5,1e8]))
