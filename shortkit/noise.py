@@ -26,7 +26,7 @@ def samp2(T,u,v):
 class Tex:
     def __init__(s,n=1024,k=8,seeds=8): s.t=[band2(n,k,100+i) for i in range(seeds)]; s.k=k
     def __call__(s,u,v,freq=1.,i=0): # freq: 单位长度内的特征数
-        f=freq/s.k; return samp2(s.t[i%len(s.t)],np.asarray(u*f+.137*i,np.float64),np.asarray(v*f+.311*i,np.float64))
+        f=freq/s.k; u,v=np.asarray(u*f+.137*i,np.float64),np.asarray(v*f+.311*i,np.float64); o=samp2(s.t[i%len(s.t)],np.atleast_2d(u),np.atleast_2d(v)); return o[0] if u.ndim==1 else o
 def fbm(T,u,v,f,oct=5,g=.5,lac=2.03,i0=0): return sum(g**o*T(u,v,f*lac**o,i0+o) for o in range(oct))
 def ridged(T,u,v,f,oct=5,g=.55,lac=2.07,sharp=2.,i0=0):
     s=0;w=1.;amp=1.;tot=0

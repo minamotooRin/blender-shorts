@@ -14,6 +14,8 @@ base=list(importlib.util.find_spec('mpl_toolkits.basemap_data').submodule_search
 def eq(a,la,lo): h,w=a.shape[:2]; return cv2.remap(a,(((lo/(2*np.pi)+.5)%1)*w-.5).astype(np.float32),((.5-la/np.pi)*h-.5).astype(np.float32),cv2.INTER_CUBIC,borderMode=cv2.BORDER_WRAP)
 bm=cv2.imread(base+'/bmng.jpg')[...,::-1].astype(np.float32)/255; bm=bm**2.2; tp=cv2.imread(base+'/shadedrelief.jpg',0).astype(np.float32)/255
 S=eq(bm,lat,lon); seaE=((bm[...,2]>bm[...,0]*1.35)&(bm.sum(-1)<.16)).astype(np.float32); sea=np.clip(eq(cv2.GaussianBlur(seaE,(0,0),.7),lat,lon),0,1); re=eq(tp,lat,lon)
+# 四月的北冰洋海冰：底图里的冰是一块直边的补丁，这里按纬度加噪声重画边缘和冰缝
+_a,_b=P@east*3+5,P@north*3+7; _q=np.degrees(lat)-(71.5+2.6*fbm(T,P[...,0],P[...,1],2.2,5,.6,i0=2)); icy=(S.min(-1)>.30)&(np.degrees(lat)>64); wat=np.clip(np.maximum(sea,icy),0,1)*(lat>rad(62)); ice=sm(_q/1.6+.5)*(1-.75*np.clip(ridged(T,P[...,0],P[...,1],9.,4,.6,i0=5)-.62,0,1)*2.2*sm((78-_q-71)/4)); wat=B(wat,1.); S=S*(1-wat[...,None])+wat[...,None]*(ice[...,None]*C(.62,.68,.74)+(1-ice[...,None])*C(.004,.012,.030)); sea=np.clip(sea*(1-wat)+wat*(1-ice),0,1)
 # ---------- 云：在球面上把噪声沿急流和气旋倒着平流，拉出丝缕与涡旋 ----------
 def flow(Q):
     la=np.arcsin(np.clip(Q[...,2],-1,1)); d=np.degrees(la); ze=np.stack([-Q[...,1],Q[...,0],0*la],-1); u=.55*np.exp(-((np.abs(d)-42)/13)**2)-.22*np.exp(-(d/14)**2); V=ze*u[...,None]
@@ -34,20 +36,23 @@ def relief(L): lx,ly=L@east,L@north; q=np.hypot(lx,ly)+1e-6; return np.clip(-(gx
 muS,muM=P@sun,P@moon; cs,ls=relief(sun); cm,lm=relief(moon)
 def tw(mu): return sm((mu+.02)/.30)
 red=np.exp(-C(.045,.115,.27)*(1/(np.clip(mu:=muS,0,1)+.055))[...,None]*.62)  # 掠射的阳光变红
-land=S*C(1.15,1.10,1.0)*1.9+C(.004,.005,.006); oce=C(.010,.055,.120)+S*C(.6,.6,.45); alb=land*(1-sea[...,None])+oce*sea[...,None]; ca=C(.92,.94,.98)
+land=S*C(1.15,1.10,1.0)*1.9+C(.004,.005,.006); oce=C(.012,.050,.105)+S*C(.55,.55,.22); alb=land*(1-sea[...,None])+oce*sea[...,None]; ca=C(.92,.94,.98)
 cshS=B(cv2.warpAffine(cg,np.float32([[1,0,-(sun@east)*3*K],[0,1,(sun@north)*3*K]]),(W,H)),1.2)
 def shade(mu,c_,l_,tint): a=(alb*(1+.9*l_*(1-sea))[...,None])*(np.clip(mu,0,1)*1.)[...,None]*(1-.55*cshS)[...,None]; b=ca*(np.clip(mu,0,1)**.75*(.82+.80*c_))[...,None]; o=np.clip(clo*1.05,0,1)[...,None]; return (a*(1-o)+b*o)*tint
-day=shade(muS,cs,ls,red*C(1.25,1.16,1.05))*e('SUN','1.05'); night=shade(muM,cm,lm,C(.60,.80,1.10))*e('MOON','.62'); amb=(alb*.9*(1-clo[...,None])+ca*clo[...,None]*.5)*C(.10,.17,.30)*e('AMB','.24')*on[...,None]
-hv=moon+c0; hv/=np.linalg.norm(hv); sp=np.clip(P@hv,0,1); rough=np.exp((sp-1)/.010)*.40+np.exp((sp-1)/.045)*.13; night+=(rough*sea*(1-clo)**1.5)[...,None]*C(.75,.88,1.)*e('MGL','.55'); hs=sun+c0; hs/=np.linalg.norm(hs); day+=(np.exp((np.clip(P@hs,0,1)-1)/.03)*sea*(1-clo))[...,None]*C(1.,.8,.55)*.5*(muS>0)[...,None]
+day=shade(muS,cs,ls,red*C(1.25,1.16,1.05))*e('SUN','1.35'); night=shade(muM,cm,lm,C(.60,.80,1.10))*e('MOON','.155'); amb=(alb*.9*(1-clo[...,None])+ca*clo[...,None]*.5)*C(.10,.17,.30)*e('AMB','.08')*on[...,None]
+hv=moon+c0; hv/=np.linalg.norm(hv); sp=np.clip(P@hv,0,1); rough=np.exp((sp-1)/.010)*.40+np.exp((sp-1)/.045)*.13; night+=(rough*sea*(1-clo)**1.5)[...,None]*C(.75,.88,1.)*e('MGL','.9'); hs=sun+c0; hs/=np.linalg.norm(hs); day+=(np.exp((np.clip(P@hs,0,1)-1)/.03)*sea*(1-clo))[...,None]*C(1.,.8,.55)*.5*(muS>0)[...,None]
 rgb=(day+night+amb)*on[...,None]
 # ---------- 城市灯光 ----------
+PL={'父岛':(27.05,142.15),'东京':(35.68,139.69),'北京':(39.9,116.4),'德里':(28.6,77.2),'悉尼':(-33.9,151.2),'雅库茨克':(62.0,129.7),'北极点':(89.9,0.)}; print('太阳高度角',{k:round(float(np.degrees(np.arcsin(vec(*v)@sun))),1) for k,v in PL.items()})
 import geonamescache; ct=geonamescache.GeonamesCache(min_city_population=15000).get_cities().values(); LI=np.zeros((H,W),np.float32)
 la=np.array([c['latitude'] for c in ct]); lo=np.array([c['longitude'] for c in ct]); po=np.array([max(c['population'],8000) for c in ct],float); cc=[c['countrycode'] for c in ct]; rich=np.array([{'JP':1.7,'KR':1.7,'TW':1.6,'CN':.75,'IN':.40,'PH':.55,'VN':.6,'ID':.5,'RU':1.2,'KP':.05,'TH':.9,'MY':1.1,'AU':1.6,'MM':.2,'BD':.4}.get(q,.7) for q in cc])
 for la_,lo_,p_,k_ in zip(la,lo,po,rich):
     v=vec(la_,lo_); d=v@c0
     if d<.06: continue
     n_=int(np.clip(3+p_/22000,3,260)); sg=.0011+.0035*(p_/1e7)**.42; a=rng.normal(0,sg,n_)*rng.choice([.5,1,2.0],n_); b=rng.normal(0,sg,n_)*rng.choice([.5,1,2.0],n_); ix=((v@east+a+FW-e('CX','0'))/px).astype(int); iy=((H/2*px-(v@north+b*d+(1-d)*0)+e('CY','0'))/px).astype(int); ok=(ix>=0)&(ix<W)&(iy>=0)&(iy<H); np.add.at(LI,(iy[ok],ix[ok]),(k_*(p_/n_/22000)**.55*rng.uniform(.3,1.5,n_))[ok].astype(np.float32))
-LI*=(1-sea*.93)*K*K; nt=sm((-.02-muS)/.14); LI*=nt; dif=1-.80*clo; cty=(B(LI,.55)*2.6*dif+B(LI,2.4)*.9*(.45+.55*dif))[...,None]*C(1.,.60,.26)+(B(LI,10)*1.0)[...,None]*C(.75,.42,.20); rgb+=cty*e('CITY','.15')
+LI*=(1-sea*.93)*K*K; sunalt=np.degrees(np.arcsin(np.clip(muS,-1,1))); nt=sm((-2.-sunalt)/6.); LI*=nt  # 灯光遮罩：太阳落到地平线下 2 度才开始亮，8 度以下全亮，白昼区严格为零
+dif=1-.80*clo; tc=lambda v,k:k*(1-np.exp(-v/k)); cty=tc(B(LI,.55)*2.6*dif,13.)[...,None]*C(1.,.66,.34)+tc(B(LI,2.4)*.55*(.45+.55*dif),2.6)[...,None]*C(1.,.56,.24)+tc(B(LI,10)*.45,1.)[...,None]*C(.75,.42,.20); cty*=nt[...,None]; rgb+=cty*e('CITY','.068')
+print('白昼区灯光最大值',float(cty[(sunalt>-2)&on].max()),'夜间区灯光最大值',float(cty[(sunalt<-8)&on].max()))
 # ---------- 雷暴 ----------
 for (a_,o_) in ((8,136),(5,148),(-4,141),(24,114),(3,118),(-9,128)):
     v=vec(a_+rng.normal(0,1.2),o_+rng.normal(0,1.2)); u=np.hypot(X-v@east,Y-v@north); rgb+=(np.exp(-(u/.011)**2)*1.1+np.exp(-u/.018)*.30)[...,None]*C(.62,.74,1.)*(clo*.9+.1)[...,None]*rng.uniform(.3,.8)
@@ -56,11 +61,11 @@ rr=np.sqrt(r2); h_=(rr-1)*6371
 slant=np.where(on,1/(zc+.045),0)/22.; airD=sm((muS+.10)/.35); hz=np.exp(-np.clip(h_,0,900)/11.)*(~on)+on*(np.clip(slant,0,1)**1.05)
 Pn=P/np.maximum(np.linalg.norm(P,axis=-1,keepdims=True),1e-6); mS=Pn@sun; mM=Pn@moon; dayl=sm((mS+.13)/.36); mo_=sm((mM+.1)/.5)
 blue=C(.20,.46,1.05)*dayl[...,None]*1.15; dusk=np.exp(-((mS+.035)/.055)**2)[...,None]*C(1.15,.46,.18)*.55+np.exp(-((mS+.13)/.07)**2)[...,None]*C(.20,.22,.62)*.35
-rgb+=hz[...,None]*(blue+dusk)*e('AIR','1.0')+(on*(.040+.16*np.clip(slant,0,1)))[...,None]*(blue*.9+dusk*.35)+hz[...,None]*C(.055,.13,.28)*(.25+mo_)[...,None]*.8
+rgb+=hz[...,None]*(blue+dusk*np.where(on,.10+.90*sm((rr-.93)/.07),1)[...,None])*e('AIR','1.0')+(on*(.040+.16*np.clip(slant,0,1)))[...,None]*(blue*.9+dusk*.18)+hz[...,None]*C(.055,.13,.28)*(.25+mo_)[...,None]*.8
 nig=1-sm((mS+.18)/.25); wav=.80+.35*T(np.arctan2(Y,X)*3.2,rr*0+1.,1.4,3); shell=lambda h0,w: (lambda b:np.where(rr<1+h0,1/np.sqrt(np.maximum((1+h0)**2-r2,(w*1.)**2)),0)*w)(0)
 ag=np.exp(-np.abs(h_-92)/9.)*.85+np.where(h_<92,.16*np.exp(-np.clip(92-h_,0,2000)/260.)*(rr>.93),0); ar=np.exp(-((h_-255)/70)**2)*.16
-rgb+=(ag*nig*wav)[...,None]*C(.34,.86,.42)*e('GLOWG','.30')+(ar*nig)[...,None]*C(.80,.20,.16)*.16
-mp=vec(80.7,-72.7); ml=np.degrees(np.arcsin(np.clip(Pn@mp,-1,1))); oval=np.exp(-((ml-(67.5+1.2*T(lon*2.2,lat*0,1.2,2)))/1.25)**2)*(.45+.75*np.clip(ridged(T,lon*7,lat*2.5,1.4,4,.6,i0=2),0,1)**1.6); rgb+=(oval*nig*on)[...,None]*(C(.12,.95,.42)+C(.35,.05,.30)*np.clip((ml-68.4)/2,0,1)[...,None])*e('AUR','.34')
+rgb+=(ag*nig*wav)[...,None]*C(.34,.86,.42)*e('GLOWG','.15')+(ar*nig)[...,None]*C(.80,.20,.16)*.16
+mp=vec(80.7,-72.7); ml=np.degrees(np.arcsin(np.clip(Pn@mp,-1,1))); lon=(lon-rad(142)+np.pi)%(2*np.pi)-np.pi; oval=np.exp(-((ml-(67.5+.8*T(lon*2.2,lat*0,1.2,2)))/1.25)**2)*(.45+.75*np.clip(ridged(T,lon*7,lat*2.5,1.4,4,.6,i0=2),0,1)**1.6); rgb+=(oval*nig*on)[...,None]*(C(.12,.95,.42)+C(.35,.05,.30)*np.clip((ml-68.4)/2,0,1)[...,None])*e('AUR','.34')
 # ---------- 背景：南银极方向的恒星与星系 ----------
 N=int(5200*(FW/1.9)**0); sx,sy=rng.integers(0,W,N),rng.integers(0,H,N); sb=np.zeros((H,W,3),np.float32); t=rng.random(N)[:,None]; np.add.at(sb,(sy,sx),((C(1.15,.85,.60)*(1-t)+C(.70,.88,1.25)*t)*np.minimum(rng.pareto(1.25,N)*.16+.05,14)[:,None]).astype(np.float32)); sb=(cv2.GaussianBlur(sb,(0,0),.55*K)*1.1+cv2.GaussianBlur(sb,(0,0),1.5*K)*.7)*K*K; rgb+=sb*np.where(h_>30,1,0)[...,None]*e('STAR','.9')+C(.0016,.0021,.0040)
 out=cv2.resize(rgb.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA); b=np.minimum(out,4); out=out+cv2.GaussianBlur(b,(0,0),W0*.008)*.07+cv2.GaussianBlur(b,(0,0),W0*.04)*.05; lumen.write_exr(OUT,out); print('ok',np.percentile(out,[50,90,99]))

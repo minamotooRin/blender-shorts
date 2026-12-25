@@ -1,100 +1,103 @@
-"""第 16 段 母与子：月夜的小笠原海面，从天顶正下看，画面宽约 34 米。座头鲸母子贴着水面滑行，翼尖和尾鳍搅动的浮游生物发出蓝绿光。
+"""第 16 段 母与子：月夜的小笠原海面，从天顶正下看，画面宽 28.5 米。座头鲸母子贴着水面滑行，翼尖和尾鳍搅动的浮游生物发出蓝绿光。
 俯视 + 平行投影 = 每个像素只有一条竖直视线，所以水的折射、吸收、焦散和倒影都能直接算出来，不需要随机采样。
 用法 python s16_whales.py 输出.exr 宽 高 [画面宽米]"""
 import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
 import numpy as np, cv2, scipy.fft as sf; from shortkit import lumen; from shortkit.noise import *; from shortkit.raster import *
-OUT,W0,H0=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); FW=float(sys.argv[4]) if len(sys.argv)>4 else 28.; e=lambda k,v:float(os.environ.get(k,v)); SS=int(e('SS','2')); W,H=W0*SS,H0*SS; px=FW/W; T=Tex(1024,8,8); rng=np.random.default_rng(4); C=lambda *a:np.array(a,np.float32)
+OUT,W0,H0=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); FW=float(sys.argv[4]) if len(sys.argv)>4 else 28.5; e=lambda k,v:float(os.environ.get(k,v)); SS=int(e('SS','2')); W,H=W0*SS,H0*SS; px=FW/W; T=Tex(1024,8,8); rng=np.random.default_rng(4); C=lambda *a:np.array(a,np.float32)
 B=lambda a,m:cv2.GaussianBlur(np.asarray(a,np.float32),(0,0),max(m/px,.3)) if m/px<40 else cv2.resize(cv2.GaussianBlur(cv2.resize(np.asarray(a,np.float32),(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),m/px/8),(W,H),interpolation=cv2.INTER_LINEAR)
 x=(np.arange(W)+.5)*px-FW/2; y=H/2*px-(np.arange(H)+.5)*px; X,Y=np.meshgrid(x.astype(np.float32),y.astype(np.float32)); sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1)); I=lambda s,k,v:np.interp(s,k,v)
-from scipy.interpolate import PchipInterpolator as PC
-# ---------- 座头鲸 ----------
-SK=[0,.012,.04,.09,.15,.22,.30,.38,.48,.58,.68,.78,.87,.94,1.]
-WK=PC(SK,[.001,.022,.040,.058,.074,.089,.100,.103,.095,.078,.056,.035,.020,.012,.009]); HK=PC(SK,[.001,.012,.022,.034,.047,.062,.074,.078,.073,.061,.046,.032,.021,.014,.008])
-def whale(L,pos,head,bend,pec=(62,62),z0=-.6,pitch=0.,fl=0.,seed=0):
-    """返回若干 (顶点, 面, 属性)。属性: s, 横向坐标, 部位(0 身体 1 胸鳍 2 尾鳍), 法线预留"""
-    cs=lambda s:(lambda a:np.cumsum(np.concatenate([[0],a[1:]*0+1]))*0)(s); S_=np.linspace(0,1.04,600); an=np.radians(head)+np.pi+np.radians(bend)*(S_-.25)*1.0+np.radians(bend*.8)*np.clip(S_-.55,0,1)**1.5*2; cx=np.cumsum(np.cos(an))*L*(S_[1]); cy=np.cumsum(np.sin(an))*L*S_[1]; i0=np.argmin(abs(S_-.35)); cx-=cx[i0]; cy-=cy[i0]
-    def fr(s,lat,z): a=I(s,S_,an); return np.stack([pos[0]+I(s,S_,cx)-np.sin(a)*lat*-1*-1,pos[1]+I(s,S_,cy)+np.cos(a)*lat,z],-1)
-    zc=lambda s:z0+pitch*(s-.3)*L+fl*np.clip(s-.55,0,1)**2*L
-    out=[]; s=np.linspace(0,1,420); t=np.linspace(0,np.pi,150); S,TT=np.meshgrid(s,t,indexing='ij'); w=WK(S)*L; h=HK(S)*L; q=1.12-.30*sm((S-.55)/.3); lat=w*np.sign(np.cos(TT))*np.abs(np.cos(TT))**.92; up=np.abs(np.sin(TT))**q
-    top=np.exp(-(lat/(w*.16+1e-6))**2); z=h*up+zc(S)
-    z+=top*L*(.0060*np.exp(-((S-.185)/.030)**2)+.0045*np.exp(-((S-.10)/.06)**2)-.0035*np.exp(-((S-.203)/.010)**2)) # 吻部中脊、气孔前的护水脊
-    z+=np.exp(-(lat/(.006*L))**2)*L*.020*np.where(S<.665,np.exp(-((S-.665)/.045)**2),np.exp(-((S-.665)/.016)**2)) # 背鳍
-    z+=np.exp(-(lat/(.007*L))**2)*L*.0040*np.clip(np.sin((S-.70)*2*np.pi/.030),0,1)*sm((S-.70)/.04)*sm((.93-S)/.05)     # 尾柄上的节突
-    r2=np.random.default_rng(3); 
-    for sg in (-1,1):
-        for sk in np.linspace(.025,.15,8):
-            for f in (.45,.80): lk=sg*float(WK(sk))*L*(f+r2.normal(0,.04)); z+=L*.0024*np.exp(-(((S-sk-r2.normal(0,.003))*L)**2+(lat-lk)**2)/(.0052*L)**2)   # 头部的结节
-    out.append((fr(S,lat,z).reshape(-1,3),quads(420,150),np.stack([S,lat/L,S*0],-1).reshape(-1,3)))
-    for sg,ph in zip((1,-1),pec): # 胸鳍：约三分之一体长，前缘有结节
-        t=np.linspace(0,1,220); v=np.linspace(-1,1,40); a=np.radians(ph-30*t**1.3-0*t); dx=np.cumsum(np.cos(a))/220*.315*L; dy=np.cumsum(np.sin(a))/220*.315*L; c=L*.0385*PC([0,.08,.3,.6,.85,1],[.62,.82,1,.86,.52,.05])(t); kn=1+.10*np.clip(np.sin(t*2*np.pi*6.5+.8),-.3,1)*sm(t/.15); V_,TT=np.meshgrid(v,t); cc=c[:,None]*np.where(V_<0,kn[:,None],1.)
-        sx=.245*L+dx[:,None]+V_*cc*np.sin(a)[:,None]; ly=float(WK(.25))*L*.80+dy[:,None]-V_*cc*np.cos(a)[:,None]; zz=zc(.25)+.10*HK(.25)*L-.05*L*TT**1.3+.0075*L*np.sqrt(np.clip(1-V_**2,0,1))*(1-.6*TT)
-        out.append((fr(sx/L,sg*ly,zz).reshape(-1,3),quads(220,40),np.stack([TT,V_,np.full_like(TT,1.+.2*(sg<0))],-1).reshape(-1,3)))
-    for sg in (1,-1): # 尾鳍
-        t=np.linspace(0,1,200); v=np.linspace(0,1,40); V_,TT=np.meshgrid(v,t); le=.945+.105*TT**1.25-.022*np.sin(np.pi*TT); te=1.004+.045*np.sin(np.pi*TT**.75)**.8*(1-.55*TT)+.031*TT**2+.0022*T(TT*9+sg,TT*0+seed,1.6,3); te=np.maximum(te,le+.001); sx=le*(1-V_)+te*V_; ly=(.006+.165*TT)*L; zz=zc(1.)+.010*L*(1-TT)*np.sqrt(np.clip(1-(2*V_-1)**2,0,1))+.004*L+.02*L*TT**2*np.sign(fl or 1)
-        out.append((fr(sx,sg*ly,zz).reshape(-1,3),quads(200,40),np.stack([TT,V_,np.full_like(TT,2.+.2*(sg<0))],-1).reshape(-1,3)))
-    return out,fr,zc
-M,mf,mz=whale(13.6,(-.9,-1.4),24,-20,(66,58),z0=-.86,pitch=.018,fl=-.35,seed=1); K_,kf,kz=whale(5.1,(5.75,3.95),38,24,(70,62),z0=-.62,pitch=-.02,fl=.35,seed=5)
+import humpback as hb; from numba import njit,prange
+M,K_,ms,ks=hb.pair(T)
+def wake(masks,FW,H_W,secs=7.5,Np=700000):
+    """荧光尾迹：两头鲸沿各自的弧线游来，推开并搅动海水（二维不可压缩流），水的剪切率高的地方点亮浮游生物，光点随水流走并熄灭。"""
+    gw,gh=960,int(960*H_W); dx=FW/gw; dt=.035; n=int(secs/dt); kx,ky=np.meshgrid(np.fft.rfftfreq(gw)*2*np.pi,np.fft.fftfreq(gh)*2*np.pi); k2=kx**2+ky**2; k2[0,0]=1; r=np.random.default_rng(2)
+    u=np.zeros((gh,gw),np.float32); v=u.copy(); jx,iy=np.meshgrid(np.arange(gw,dtype=np.float32),np.arange(gh,dtype=np.float32)); wx=(jx+.5)*dx-FW/2; wy=(gh/2-iy-.5)*dx
+    P=np.zeros((Np,2),np.float32); L=np.zeros(Np,np.float32); ptr=0; ne=Np//n; tb=[Tex(512,8,4)]
+    for q in range(n):
+        tau=(n-1-q)*dt; full=np.zeros_like(u); bu,bv=np.zeros_like(u),np.zeros_like(u); src=np.zeros_like(u)
+        for m,fl,pos,head,spd,Rt in masks:
+            be=-spd*tau/Rt; h=np.radians(head); c=(pos[0]-np.sin(h)*Rt,pos[1]+np.cos(h)*Rt); cb,sb=np.cos(be),np.sin(be) # 绕转弯圆心倒转
+            cx,cy=(c[0]+FW/2)/dx-.5,gh/2-c[1]/dx-.5; A=np.float32([[cb,sb,cx-cb*cx-sb*cy],[-sb,cb,cy+sb*cx-cb*cy]]); mm=cv2.warpAffine(m,A,(gw,gh)); ff=cv2.warpAffine(fl,A,(gw,gh)); w=spd/Rt; bu+=mm*(-w*(wy-c[1])); bv+=mm*(w*(wx-c[0])); full=np.maximum(full,mm); src+=ff*(.5+.5*np.sin(tau*2*np.pi/3.2)**2)
+        a=np.clip(full,0,1); u=u*(1-a)+bu; v=v*(1-a)+bv
+        s_=np.minimum(src,1)*.55; h_=q*.05; g=.02; N1=tb[0](wx+h_,wy,.55,q//40%4)-0; gy_,gx_=np.gradient(N1,-dx,dx); u+=s_*gy_*dt*.42; v-=s_*gx_*dt*.42; N2=tb[0](wx-h_,wy+h_,1.4,1+q//25%3); gy_,gx_=np.gradient(N2,-dx,dx); u+=.012*dt*gy_; v-=.012*dt*gx_
+        fu,fv=sf.rfft2(u,workers=4),sf.rfft2(-v,workers=4); d=(kx*fu+ky*fv)/k2; d[0,0]=0; vs_=np.exp(-k2*.026); u=sf.irfft2((fu-kx*d)*vs_,s=u.shape,workers=4); v=-sf.irfft2((fv-ky*d)*vs_,s=u.shape,workers=4)
+        mx_=jx-u*dt/dx; my_=iy+v*dt/dx; u=cv2.remap(u,mx_.astype(np.float32),my_.astype(np.float32),cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)*.996; v=cv2.remap(v,mx_.astype(np.float32),my_.astype(np.float32),cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)*.996
+        uy,ux=np.gradient(u,-dx,dx); vy,vx=np.gradient(v,-dx,dx); sh=np.sqrt(2*ux**2+2*vy**2+(uy+vx)**2); e_=np.clip(sh-1.4,0,9)**1.15*(1-.85*a)*sm(cv2.resize(cv2.GaussianBlur(cv2.resize(full,(240,gh//4)),(0,0),1.1/dx/4),(gw,gh))/.10); 
+        pr=np.cumsum(e_.ravel().astype(np.float64)); 
+        if pr[-1]>1e-6:
+            ix=np.searchsorted(pr,r.random(ne)*pr[-1]); i_,j_=np.unravel_index(np.minimum(ix,e_.size-1),e_.shape); s0=slice(ptr,ptr+ne); P[s0,0]=wx[0,j_]+r.uniform(-.5,.5,ne)*dx; P[s0,1]=wy[i_,0]+r.uniform(-.5,.5,ne)*dx; L[s0]=min(pr[-1]/900.,3.)*np.minimum(r.pareto(1.9,ne)+.25,12)*np.exp(-tau/2.1); ptr+=ne
+        adv(P,ptr,u,v,FW,dx,gw,gh,dt)
+        if q%4==0: P[:ptr]+=r.normal(0,.010,(ptr,2)).astype(np.float32)
+    return P[:ptr],L[:ptr],u,v
+@njit(parallel=True,fastmath=True)
+def adv(P,n,u,v,FW,dx,gw,gh,dt):
+    for i in prange(n):
+        x=(P[i,0]+FW/2)/dx-.5; y=gh/2-P[i,1]/dx-.5; a=int(np.floor(x)); b=int(np.floor(y))
+        if a<0 or b<0 or a>=gw-1 or b>=gh-1: continue
+        f=x-a; g=y-b; P[i,0]+=dt*((u[b,a]*(1-f)+u[b,a+1]*f)*(1-g)+(u[b+1,a]*(1-f)+u[b+1,a+1]*f)*g); P[i,1]+=dt*((v[b,a]*(1-f)+v[b,a+1]*f)*(1-g)+(v[b+1,a]*(1-f)+v[b+1,a+1]*f)*g)
 if __name__=='__main__':
-    R=Raster(W,H,FW,4)
+    R=Raster(W,H,FW,8)
     for who,A_ in ((0.,M),(1.,K_)):
-        for P,F,V in A_: R.draw(P,F,np.concatenate([V,np.full((len(V),1),who)],-1))
-    # ---------- 鱼群：一群沙丁鱼绕着鲸散开 ----------
-    nf=int(e('FISH','2600')); th=rng.uniform(-2.9,-.35,nf); rad=7.6+rng.normal(0,.85,nf)+1.6*np.sin(th*2.2+1); fx,fy=1.6+rad*1.25*np.cos(th)+rng.normal(0,.25,nf),1.6+rad*np.sin(th)*1.0+rng.normal(0,.25,nf); fa=th+np.pi/2+rng.normal(0,.16,nf); fz=-2.2-rng.gamma(2.,.8,nf); fl=rng.uniform(.17,.27,nf)
-    t=np.linspace(0,1,9); wd=np.array([.001,.06,.095,.10,.085,.06,.03,.018,.075]); 
+        for P,F,V,N in A_: R.draw(P,F,np.concatenate([V,N,np.full((len(V),1),who)],-1))
+    # ---------- 鱼群：一群沙丁鱼从母鲸背侧绕开 ----------
+    nf=int(e('FISH','3000')); th=rng.uniform(-1.75,.55,nf); rad=7.0+rng.normal(0,.95,nf)+1.1*np.sin(th*2.4+1); fx,fy=-1.0+rad*1.30*np.cos(th)+rng.normal(0,.3,nf),1.2+rad*np.sin(th)+rng.normal(0,.3,nf); fa=th+np.pi/2+rng.normal(0,.13,nf); fz=-3.2-rng.gamma(2.,1.1,nf); fl=rng.uniform(.16,.24,nf)
+    t=np.linspace(0,1,9); wd=np.array([.001,.045,.070,.075,.064,.045,.024,.014,.060])
     for q in range(nf):
-        bend=.10*np.sin(rng.uniform(0,6.28)); px_=(.5-t)*fl[q]; off=bend*fl[q]*(t**2)*1.2; v=np.stack([np.stack([px_,off+wd*fl[q]*sg,wd*0],-1) for sg in (-1,0,1)],1); v[:,1,2]=.045*fl[q]; ca,sa=np.cos(fa[q]),np.sin(fa[q]); P=np.stack([fx[q]+v[...,0]*ca-v[...,1]*sa,fy[q]+v[...,0]*sa+v[...,1]*ca,fz[q]+v[...,2]],-1).reshape(-1,3); R.draw(P,quads(9,3),np.stack([np.repeat(t,3),np.tile([-1.,0,1.],9),np.full(27,5.),np.full(27,rng.random())],-1))
-    hit=R.Z>-1e8; Z=np.where(hit,R.Z,-60.).astype(np.float32); s_,l_,part,who=[R.A[...,k] for k in range(4)]; fish=hit&(part>4.5); body=hit&(part<.5); fin=hit&(part>.5)&(part<1.5); fluke=hit&(part>1.5)&(part<4.5)
-    # ---------- 海面：风浪谱合成的高度与坡度 ----------
+        bend=.09*np.sin(rng.uniform(0,6.28)); px_=(.5-t)*fl[q]; off=bend*fl[q]*(t**2)*1.2; v=np.stack([np.stack([px_,off+wd*fl[q]*sg,wd*0],-1) for sg in (-1,0,1)],1); v[:,1,2]=.045*fl[q]; ca,sa=np.cos(fa[q]),np.sin(fa[q]); P=np.stack([fx[q]+v[...,0]*ca-v[...,1]*sa,fy[q]+v[...,0]*sa+v[...,1]*ca,fz[q]+v[...,2]],-1).reshape(-1,3); a_=np.tile([-1.,0,1.],9); R.draw(P,quads(9,3),np.stack([np.repeat(t,3),a_,np.zeros(27),np.full(27,9.),-sa*a_*.6,ca*a_*.6,np.ones(27),np.full(27,rng.random())],-1))
+    hit=R.Z>-1e8; Z=np.where(hit,R.Z,-60.).astype(np.float32); s_,l_,q_=[R.A[...,k] for k in range(3)]; part=np.where(hit,R.A[...,3],-1); who=R.A[...,7]; Ng=R.A[...,4:7]/(np.linalg.norm(R.A[...,4:7],axis=-1,keepdims=True)+1e-9); fish=part>8; ani=hit&~fish; body=hit&(part<.5); dor=hit&(np.abs(part-1)<.5); fin=hit&(part>1.5)&(part<3.5); fluke=hit&(np.abs(part-4)<.5)
+# ---------- 海面：风浪谱合成的高度与坡度 ----------
     kx,ky=np.meshgrid(np.fft.rfftfreq(W,px)*2*np.pi,np.fft.fftfreq(H,px)*2*np.pi); k=np.hypot(kx,ky); wa=np.arctan2(ky,kx); r3=np.random.default_rng(12)
     def sea(k0,k1,rms,spread,d0): a=np.where(k>0,np.maximum(k,1e-6)**-1.9,0)*np.exp(-(k0/np.maximum(k,1e-6))**4)*np.exp(-(k/k1)**2)*(np.cos((wa-d0)/1.)**2*spread+1-spread); f=sf.irfft2(sf.rfft2(r3.standard_normal((H,W)),workers=4)*a,s=(H,W),workers=4); return (f/f.std()*rms).astype(np.float32)
-    wv=sea(.9,9.,.050,.75,.9)+sea(6.,45.,.0030,.5,.6); 
-    ds=np.minimum(np.where(hit,1.,1.),1); wash=np.exp(-np.clip(-(Z-wv),0,9)/.25)*(hit&~fish); Zh=B(np.where(hit&~fish,np.maximum(Z,-1.2),-1.2),.18); wv=wv+.05*np.clip(Zh+.35,0,1); gy,gx=np.gradient(wv,-px,px); dep=np.maximum(wv-Z,0); wet=hit&(Z>wv)                     # wet: 露出水面的背
+    wv=sea(.9,9.,.050,.75,.9)+sea(6.,45.,.0028,.5,.6)
+    # 身体贴近水面处推起的涟漪：从轮廓一圈圈荡开，强弱随水流变化
+    near=(ani&(Z>-.55)).astype(np.uint8); dist=cv2.distanceTransform(1-near,cv2.DIST_L2,5).astype(np.float32)*px; Zh=B(np.where(ani,np.maximum(Z,-1.2),-1.2),.18); wob=T(X,Y,.35,2)*.9+T(X,Y,.9,4)*.35
+    wv=wv+.05*np.clip(Zh+.35,0,1)+.0085*np.cos(2*np.pi*dist/.46+wob*1.6)*np.exp(-dist/1.1)*np.clip(.55+.6*T(X,Y,.22,5),0,1.4)*(dist>0)*sm(dist/.10); gy,gx=np.gradient(wv,-px,px); dep=np.maximum(wv-Z,0); wet=ani&(Z>wv)      # wet: 露出水面的部分
     # 折射：竖直视线过水面后按坡度偏转
     def look(a,d): u=X-.25*gx*d; v=Y-.25*gy*d; return cv2.remap(a,((u+FW/2)/px-.5).astype(np.float32),((H/2*px-v)/px-.5).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
-    d1=np.minimum(dep,3.0)*(~wet)
+    d1=np.minimum(dep,2.2)*(~wet)
     # 焦散：逐束追踪折射月光，按深度取三层
     def caus(depth): hh=sf.irfft2(sf.rfft2(wv)*np.exp(-(k*.05)**2),s=(H,W)); b_,a_=np.gradient(hh,-px,px); u=X-.25*a_*depth*1.7; v=Y-.25*b_*depth*1.7; o=np.bincount((np.clip(((H/2*px-v)/px).astype(int),0,H-1)*W+np.clip(((u+FW/2)/px).astype(int),0,W-1)).ravel(),minlength=W*H).reshape(H,W); return B(o,.022)
-    c1,c2,c3=caus(1.2),caus(3.5),caus(9.); cz=np.where(dep<2.2,c1+(c2-c1)*np.clip(dep/2.2,0,1),c2+(c3-c2)*np.clip((dep-2.2)/5,0,1))
-    # ---------- 皮肤 ----------
-    LL=np.where(who>.5,5.1,13.6); a=s_*LL; b=l_*LL; sd=np.where(who>.5,3.7,0.); n1=fbm(T,a+sd,b+sd,.35,5,.55,i0=1); n2=ridged(T,a*.35+sd,b,2.2,4,.55,i0=3); n3=fbm(T,a+sd,b,3.,4,.6,i0=5)
-    skin=C(.030,.046,.066)[None,None]*(1+.16*n1[...,None]+.07*n3[...,None]); skin=skin+C(.09,.10,.105)*(np.clip(n2-.70,0,1)*.8)[...,None]; skin=np.where((who>.5)[...,None],skin*1.45+C(.008,.010,.011),skin)
-    fm=np.clip(.55+.55*fbm(T,s_*4.2+who*3,l_*.45+part*3,.9,4,.55,i0=2)+1.1*(s_-.35)-.25*(l_>.35),0,1); finc=C(.055,.070,.085)*(1-fm[...,None])+C(.62,.66,.66)*fm[...,None]; skin=np.where(fin[...,None],finc,skin); skin=np.where(fluke[...,None],C(.045,.060,.078)*(1+.35*fbm(T,s_*3,l_*1.5+part*3,1.2,4,i0=4))[...,None],skin); skin=np.where(fish[...,None],(C(.10,.17,.20)*(1-np.abs(l_))[...,None]+C(.16,.22,.24)*(.4+who)[...,None]*np.abs(l_)[...,None]),skin); skin=np.clip(skin,.006,1).astype(np.float32)
-    # 法线与光照（月光入水后折到 48° 仰角，影子由高度图扫出）
-    Zs=np.where(hit,Z,np.nan); Zf=np.where(hit,Z,-6.); Zb=B(Zf,.012)+.0016*np.where(body,n3+1.2*np.clip(.5-n2,0,1),0); ny_,nx_=np.gradient(Zb,-px,px); lim=np.hypot(nx_,ny_); kk=np.minimum(1,2.2/np.maximum(lim,1e-6)); nx_*=kk; ny_*=kk; N_=np.stack([-nx_,-ny_,np.ones_like(nx_)],-1); N_/=np.linalg.norm(N_,axis=-1,keepdims=True); az=np.radians(166); el=np.radians(50); Ld=C(np.cos(el)*np.cos(az),np.cos(el)*np.sin(az),np.sin(el)); nl=np.clip(N_@Ld,0,1)
-    sh=np.zeros((H,W),np.float32); 
-    for q in range(1,26):
-        t_=q*.10; M_=np.float32([[1,0,-Ld[0]/Ld[2]*t_/px],[0,1,Ld[1]/Ld[2]*t_/px]]); zz=cv2.warpAffine(Zf,M_,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP if False else cv2.INTER_LINEAR,borderValue=-6.); sh=np.maximum(sh,np.clip((zz-(Zf+t_))/.12,0,1))
-    sh=B(sh,.05); ext_=C(.36,.075,.045); dn=np.exp(-ext_*(dep*1.3)[...,None]); upw=np.exp(-ext_*dep[...,None]); sky=C(.34,.62,.95)*(.55+.45*N_[...,2:3]); sun=C(1.55,1.40,1.18)
-    lit=skin*((nl*(1-.85*sh)*np.clip(cz,.25,3.6)**.9)[...,None]*sun*e('SUN','1.25')+sky*e('SKYL','.42'))*dn*upw
+    c1,c2,c3=caus(1.2),caus(3.5),caus(9.); cz=np.where(dep<2.2,c1+(c2-c1)*np.clip(dep/2.2,0,1),c2+(c3-c2)*np.clip((dep-2.2)/5,0,1)); cz=1+(cz-1)*sm(dep/.35)
+    # ---------- 皮肤：背部石板蓝黑，腹面与喉褶灰白，交界处是不规则的斑驳 ----------
+    cf=who>.5; LL=np.where(cf,4.9,13.6); av=np.abs(l_); sd=np.where(cf,3.7,0.); a=s_*LL+sd; b=l_*LL*.42; n1=fbm(T,a,b,.40,5,.55,i0=1); n2=ridged(T,a*.35,b,2.0,4,.55,i0=3); n3=fbm(T,a,b,3.2,4,.6,i0=5); n4=fbm(T,a,b,1.3,5,.6,i0=6)
+    edge_=np.interp(s_,[0,.08,.20,.32,.45,.58,.70,.85,1],[.70,.67,.64,.60,.62,.70,.84,1.02,1.2]); wt=sm((av-edge_+.055*n4+.05*n1)/.085)*body
+    darkc=C(.026,.040,.058)*(1+.20*n1+.10*n3)[...,None]+C(.030,.036,.040)*(np.clip(n4-.55,0,1.5)*.55+np.clip(n2-.74,0,1)*1.0)[...,None]; darkc=np.where(cf[...,None],darkc*1.5+C(.010,.013,.016),darkc)
+    palec=C(.50,.545,.555)*(.80+.13*n1+.07*n3)[...,None]*(1-.42*np.clip(q_,0,1)*body)[...,None]; skin=darkc*(1-wt[...,None])+palec*wt[...,None]
+    # 胸鳍：白底带墨色斑块，斑块沿翼展拉长，前缘和翼尖更白；尾鳍：深色，后缘有磨损的浅边
+    fs=np.where(cf,2.3,0.)+part*3.1; fm=fbm(T,s_*3.4+fs,l_*.42+fs,1.15,6,.68,i0=2); fw_=sm((.40+.60*fm+.55*np.exp(-(l_/.16)**2)+.50*sm((s_-.62)/.3)-1.25*sm((.30-s_)/.24)-.06)/.80); finc=darkc*(1-fw_[...,None])+C(.40,.455,.48)*(.86+.12*fbm(T,s_*9+fs,l_*2,2.,3,i0=4))[...,None]*fw_[...,None]; skin=np.where(fin[...,None],finc,skin)
+    skin=np.where(fluke[...,None],darkc*1.05+C(.10,.115,.12)*(np.clip(fbm(T,s_*4+fs,l_*1.6,1.5,5,.6,i0=4)-.35,0,1.2)*.40+.30*np.exp(-((1-l_)/.05)**2)*(.6+.4*n3)+.10*np.exp(-(l_/.10)**2))[...,None],skin); skin=np.where(dor[...,None],darkc*1.1,skin)
+    rs=np.random.default_rng(9); sc=np.zeros((H,W),np.float32)                                                   # 藤壶留下的圆疤与同类划出的细痕
+    for A0,cnt,Lw in ((0,130,13.6),(1,20,4.9)):
+        for _ in range(cnt):
+            s0,l0,r0=rs.beta(1.3,1.9)*.92,rs.uniform(-.85,.85),rs.uniform(.022,.055)*(.6 if A0 else 1); m_=(cf==bool(A0))&body&(np.abs(s_-s0)<.012)&(np.abs(l_-l0)<.03)
+            if m_.any(): dd=np.hypot((s_[m_]-s0)*Lw,(l_[m_]-l0)*Lw*.42); sc[m_]=np.maximum(sc[m_],np.exp(-((dd-r0)/(.30*r0))**2)*rs.uniform(.3,1))
+    skin=skin+(sc*.13*(1-.7*wt))[...,None]*C(1.,1.02,1.0)
+    skin=np.where(fish[...,None],(C(.10,.17,.20)*(1-av)[...,None]+C(.20,.27,.29)*(.35+who)[...,None]*av[...,None]),skin); skin=np.clip(skin,.006,1).astype(np.float32)
+    # 法线与光照（月光入水后折到约 50° 仰角，影子由高度图扫出）
+    bh_=np.where(ani,.0016*n3+.0028*np.clip(.55-n2,0,1)+.0008*fbm(T,a,b,9.,3,.6,i0=2),0).astype(np.float32); bh_=bh_*(1-.60*B(np.where(wet,1.,0.),.10)); by,bx=np.gradient(bh_,-px,px); lm=np.hypot(bx,by); kk=np.minimum(1,.35/np.maximum(lm,1e-6)); N_=np.where(hit[...,None],Ng,C(0,0,1)); N_=N_-np.stack([bx*kk,by*kk,0*bx],-1)*ani[...,None]; N_/=np.linalg.norm(N_,axis=-1,keepdims=True); az=np.radians(166); el=np.radians(50); Ld=C(np.cos(el)*np.cos(az),np.cos(el)*np.sin(az),np.sin(el)); nl=np.clip((N_@Ld+.10)/1.10,0,1)
+    Zf=np.where(hit,Z,-9.); sh=np.zeros((H,W),np.float32)
+    for q in range(1,30):
+        t_=q*.10; M_=np.float32([[1,0,-Ld[0]/Ld[2]*t_/px],[0,1,Ld[1]/Ld[2]*t_/px]]); zz=cv2.warpAffine(Zf,M_,(W,H),flags=cv2.INTER_LINEAR,borderValue=-9.); sh=np.maximum(sh,np.clip((zz-(Zf+t_)-.05)/.16,0,1)*(1-.018*q))
+    sh=B(sh,.045); ao=np.clip(1-(B(np.maximum(Zf,Z-1.2),.32)-Z)*.55,.45,1.08); ext_=C(.34,.070,.042); dn=np.exp(-ext_*(dep*1.3)[...,None]); upw=np.exp(-ext_*dep[...,None]); sky=C(.32,.60,.95)*(.50+.50*N_[...,2:3])*ao[...,None]; sun=C(1.55,1.42,1.22)
+    lit=skin*((nl*(1-.88*sh)*np.clip(cz,.30,3.2)**.8)[...,None]*sun*e('SUN','1.45')+sky*e('SKYL','.50'))*dn*upw
     # 水体自身的颜色：散射光 + 被浪聚散的光柱
-    sha=np.stack([B(cv2.warpAffine(c3,np.float32([[1,0,-Ld[0]/Ld[2]*z_/px],[0,1,Ld[1]/Ld[2]*z_/px]]),(W,H),borderMode=cv2.BORDER_REFLECT),.15+.05*z_) for z_ in (1,4,9)],0).mean(0); big=np.exp(.22*fbm(T,X,Y,.05,3,.5,i0=6)); blk=B(np.where(hit&~fish,1.,0.),.5)
-    deep=C(.0045,.040,.085)*(big*(.35+.75*np.clip(sha,.2,3.)))[...,None]+C(.003,.022,.022)*(np.clip(fbm(T,X+3,Y,.035,3,i0=2),0,2))[...,None]; ins=deep*(1-np.exp(-C(.55,.17,.13)*dep[...,None]))*(1-.30*blk[...,None])
+    sha=np.stack([B(cv2.warpAffine(c3,np.float32([[1,0,-Ld[0]/Ld[2]*z_/px],[0,1,Ld[1]/Ld[2]*z_/px]]),(W,H),borderMode=cv2.BORDER_REFLECT),.15+.05*z_) for z_ in (1,4,9)],0).mean(0); big=np.exp(.22*fbm(T,X,Y,.05,3,.5,i0=6)); blk=B(np.where(ani,np.exp(np.clip(Z,-9,0)/3.),0.),.7); sdw=B(cv2.warpAffine(np.where(ani,1.,0.).astype(np.float32),np.float32([[1,0,-Ld[0]/Ld[2]*4./px],[0,1,Ld[1]/Ld[2]*4./px]]),(W,H)),.9)
+    deep=C(.0045,.038,.082)*(big*(.35+.75*np.clip(sha,.2,3.)))[...,None]+C(.003,.022,.022)*(np.clip(fbm(T,X+3,Y,.035,3,i0=2),0,2))[...,None]; ins=deep*(1-np.exp(-C(.55,.17,.13)*dep[...,None]))*(1-.25*blk-.30*sdw)[...,None]
     col=np.where(hit[...,None],lit,0)+ins
-    np.savez('/tmp/w16.npz',col=col.astype(np.float32),gx=gx,gy=gy) if e('DBG','0') else None
-    # ---------- 发光浮游生物：翼尖、尾鳍、体侧被搅动的水 ----------
-    acc=np.zeros(W*H,np.float64); acc2=np.zeros(W*H,np.float64)
-    def put(xx,yy,w_,layer): 
-        ix=((xx+FW/2)/px).astype(int); iy=((H/2*px-yy)/px).astype(int); ok=(ix>=0)&(ix<W)&(iy>=0)&(iy<H); layer+=np.bincount(iy[ok]*W+ix[ok],weights=w_[ok],minlength=W*H)
-    def curl(xx,yy,f,i): h_=.02; g=lambda u,v:T(u[None],v[None],f,i)[0]; return (g(xx,yy+h_)-g(xx,yy-h_))/(2*h_*f*6),-(g(xx+h_,yy)-g(xx-h_,yy))/(2*h_*f*6)
-    def trail(fr,L,s0,lat0,length,N,wid,amp,b0,z): # 从身体某点向后拖出的尾迹：随时间变宽、打旋、熄灭
-        u=rng.random(N)**1.35; ss=s0+u*length/L; j=rng.normal(0,1,N)*(wid*(.18+1.25*u)); p=fr(np.minimum(ss,1.035),lat0+j,np.zeros(N)); ex=np.clip(ss-1.035,0,9)*L; dr=fr(np.array([1.03,1.0]),np.zeros(2),np.zeros(2)); dv=(dr[0]-dr[1])/np.linalg.norm(dr[0]-dr[1]); xx=p[:,0]+dv[0]*ex; yy=p[:,1]+dv[1]*ex
-        for f,g_,i in ((.32,1.,1),(.8,.55,2),(2.,.28,3)): a_,b_=curl(xx,yy,f,i); xx=xx+a_*amp*g_*(.15+u*1.5); yy=yy+b_*amp*g_*(.15+u*1.5)
-        w_=b0*np.exp(-u*2.3)*np.minimum(rng.pareto(1.7,N)+.2,30); return xx,yy,w_
-    scale=W/1920
-    for fr,L,zf in ((mf,13.6,1.),(kf,5.1,.8)):
-        for sg in (1,-1):
-            for q in range(26): f_=q/25; put(*trail(fr,L,.245+f_*.20+.02,sg*(WK(.25)*L*.8+f_*.235*L),L*.55,int(26000*zf*(.35+f_)),.05*L*.35,.55*L/13.6+.12,.55*(.25+f_**2),0),acc)   # 胸鳍后缘
-            put(*trail(fr,L,.30,sg*WK(.33)*L*1.02,L*.62,int(150000*zf),.030*L,.35*L/13.6+.08,.40,0),acc)           # 体侧剪切层
-            for q in range(14): f_=q/13; put(*trail(fr,L,1.0+.03*f_,sg*(.01+.16*f_)*L,L*.75,int(30000*zf),.030*L,.95*L/13.6+.15,.75*(.35+f_),0),acc)  # 尾鳍尾流
-    for q in range(nf): n_=60; u=rng.random(n_); put(fx[q]-np.cos(fa[q])*(fl[q]*.4+u*.9)+rng.normal(0,.02+.05*u),fy[q]-np.sin(fa[q])*(fl[q]*.4+u*.9)+rng.normal(0,.02+.05*u),np.exp(-u*2.5)*.55*np.exp(fz[q]*.12)*rng.pareto(2.,n_),acc)
-    N0=int(90000); put(rng.uniform(-FW/2,FW/2,N0),rng.uniform(-H*px/2,H*px/2,N0),np.minimum(rng.pareto(1.5,N0)*.35,14),acc)           # 散布在海里的零星闪光
-    acc=(acc.reshape(H,W)*(1/(px/.00859)**2)*.5).astype(np.float32); edge=(B(hit&~fish,.05)*(1-(hit&~fish)))*np.exp(-np.clip(-Zh,0,9)/1.0); crest=np.clip((wv-.105)/.07,0,1)*np.clip(ridged(T,X,Y,1.3,4,.6,i0=4)-.35,0,1)
-    acc=acc+edge*np.clip(.6+T(X,Y,.8,3),0,2)*2.2+crest*e('CREST','.35'); acc*=1-.80*(hit&~fish); g1,g2,g3,g4=B(acc,.010),B(acc,.05),B(acc,.20),B(acc,.75); GL=e('GLOW','.085')
-    glow=(g1*.60+g2*.55)[...,None]*C(.16,.82,1.05)+(g2*.40+g3*.90)[...,None]*C(.020,.66,.74)+(g4*1.35)[...,None]*C(.004,.26,.55); glow=glow*GL; col=col+glow+np.where(hit[...,None],skin*(g3*1.6+g4*2.2)[...,None]*C(.05,.8,1.05)*GL*2.2,0)
-    # ---------- 过水面：折射、天空倒影、月光碎点、白沫、呼出的水雾 ----------
-    out=np.stack([look(col[...,c],d1) for c in range(3)],-1); sl=np.hypot(gx,gy); F_=.055+.55*np.clip(1-1/np.sqrt(1+sl**2),0,1)**1.0; skyc=C(.13,.23,.42)*(1+2.6*np.clip(-gx*Ld[0]*-1.6-gy*Ld[1]*-1.6,-.35,.9))[...,None]; out=out*(1-F_[...,None])+skyc*(F_*1.7)[...,None]
-    sx,sy=np.cos(az)*.40,np.sin(az)*.40; g5=sea(20.,260.,.0024,.3,.4); q2,q1=np.gradient(g5,-px,px); gl=np.exp(-((-(gx*1.35+q1)-sx)**2+(-(gy*1.35+q2)-sy)**2)/(2*.034**2)); out=out+(gl*1.1+B(gl,.05)*.8)[...,None]*C(1.,.93,.82)*e('GLINT','1.5')
-    dry=np.where(wet,1.,0.); dry=B(dry,.020); Zd=B(Zf,.09)+.012*T(X,Y,.9,2); dy_,dx_=np.gradient(Zd,-px,px); Nd=np.stack([-dx_,-dy_,np.ones_like(dx_)],-1); Nd/=np.linalg.norm(Nd,axis=-1,keepdims=True); H_=Nd@((Ld+C(0,0,1))/np.linalg.norm(Ld+C(0,0,1))); sp=np.clip(H_,0,1)**60*.34+np.clip(H_,0,1)**10*.050; dc=skin*(np.clip(Nd@Ld,0,1)[...,None]*sun*1.15+sky*.75)+sp[...,None]*sun*.8+C(.010,.018,.030); out=out*(1-dry[...,None])+dc*dry[...,None]
-    line=np.exp(-((Z-wv)/.035)**2)*(hit&~fish); foam=np.clip(B(line,.03)*1.6+B(line,.16)*1.5-.10,0,1.2)*np.clip(ridged(T,X,Y,2.4,5,.62,i0=1)*1.7-.42,0,1)+np.clip(B(line,.45)*2.-.05,0,1)*np.clip(ridged(T,X,Y,1.1,6,.62,i0=2)*2.0-1.0,0,1)*.6; foam=np.clip(foam,0,1); out=out*(1-foam[...,None]*.85)+C(.62,.74,.84)*foam[...,None]*.85
-    bh=mf(np.array([.205]),np.array([0.]),np.zeros(1))[0]; u_,v_=X-bh[0]+.9,Y-bh[1]-.35; rr=np.hypot(u_/1.75,v_/1.15); wp=.55*T(X,Y,.35,1)+.30*T(X,Y,.8,2); mist=np.exp(-(np.clip(rr+wp*.30,0,9)/.85)**1.7)*np.clip(.70+.30*fbm(T,X+.35*wp,Y+.2*wp,.42,6,.55,i0=3),0,1.6); mist=np.clip(mist*e('MIST','.34'),0,.92); mlit=.55+.75*np.clip(mist-B(cv2.warpAffine(mist,np.float32([[1,0,.35/px],[0,1,-.08/px]]),(W,H)),.12)+.3,0,1); out=out*(1-mist[...,None])+(C(.52,.64,.78)*mlit[...,None])*mist[...,None]
+    # ---------- 发光浮游生物：由尾迹的流体模拟给出 ----------
+    def low(m_): return cv2.resize(m_.astype(np.float32),(960,int(960*H/W)),interpolation=cv2.INTER_AREA)
+    vis=np.exp(np.clip(Z,-9,0)/2.6); mm_,mc_=low(ani*(~cf)*vis),low(ani*cf*vis); fm_,fc_=low(fluke*(~cf)*1.),low(fluke*cf*1.); pm,pc=ms(np.array([[.30,0,0]]))[0],ks(np.array([[.30,0,0]]))[0]
+    Pt,Lt,u_,v_=wake([(mm_,fm_,pm,14.,1.55,-21.),(mc_,fc_,pc,8.,1.65,-12.)],FW,H/W,secs=e('SECS','7.5'))
+    if e('DUMP','0'): np.savez('/tmp/wk.npz',Pt=Pt,Lt=Lt,u=u_,v=v_,m=mm_,c=mc_,fm=fm_,fc=fc_,pm=pm,pc=pc); print('wake',len(Lt),np.percentile(Lt,[50,90,99]),np.abs(u_).max()); sys.exit()
+    def put(xx,yy,w_): ix=((xx+FW/2)/px).astype(int); iy=((H/2*px-yy)/px).astype(int); ok=(ix>=0)&(ix<W)&(iy>=0)&(iy<H); return np.bincount(iy[ok]*W+ix[ok],weights=w_[ok],minlength=W*H).reshape(H,W).astype(np.float32)
+    nrm=(.00859/px)**2; acc=put(Pt[:,0],Pt[:,1],Lt)*nrm; n_=50; u=rng.random((nf,n_)); acc+=put((fx[:,None]-np.cos(fa)[:,None]*(fl[:,None]*.4+u*.7)+rng.normal(0,.015,(nf,n_))).ravel(),(fy[:,None]-np.sin(fa)[:,None]*(fl[:,None]*.4+u*.7)+rng.normal(0,.015,(nf,n_))).ravel(),(np.exp(-u*3.)*np.exp(fz*.22)[:,None]*rng.pareto(2.,(nf,n_))*.22).ravel())*nrm
+    N0=70000; acc+=put(rng.uniform(-FW/2,FW/2,N0),rng.uniform(-H*px/2,H*px/2,N0),np.minimum(rng.pareto(1.6,N0)*.22,9))*nrm
+    crest=.45+1.15*sm((np.hypot(gx,gy)-.02)/.13); acc*=crest*np.where(ani,np.exp(-np.clip(dep,0,9)*.2)*.16,1.)        # 波纹的坡面上扰动更强，也更亮
+    g0,g1,g2,g3,g4=acc,B(acc,.018),B(acc,.07),B(acc,.24),B(acc,.80); GL=e('GLOW','.115')
+    glow=(g0*.10+g1*.50)[...,None]*C(.14,.74,.95)+(g2*.85)[...,None]*C(.030,.56,.80)+(g3*1.35)[...,None]*C(.008,.38,.62)+(g4*1.9)[...,None]*C(.002,.17,.42); glow=glow*GL; glow=glow/(1+glow.max(-1,keepdims=True)*.55); col=col+glow+np.where(ani[...,None],skin*(g3*1.6+g4*2.6)[...,None]*C(.04,.62,1.)*GL*2.6,0)
+    # ---------- 过水面：折射、天空倒影、月光碎点、水线 ----------
+    out=np.stack([look(col[...,c],d1) for c in range(3)],-1); sl=np.hypot(gx,gy); F_=.050+.55*np.clip(1-1/np.sqrt(1+sl**2),0,1); skyc=C(.13,.23,.42)*(1+2.6*np.clip(gx*Ld[0]*1.6+gy*Ld[1]*1.6,-.35,.9))[...,None]; out=out*(1-F_[...,None])+skyc*(F_*1.7)[...,None]
+    sx,sy=np.cos(az)*.40,np.sin(az)*.40; g5=sea(20.,260.,.0024,.3,.4); q2,q1=np.gradient(g5,-px,px); gl=np.exp(-((-(gx*1.35+q1)-sx)**2+(-(gy*1.35+q2)-sy)**2)/(2*.034**2))*(1-wet); out=out+(gl*.9+B(gl,.05)*.55)[...,None]*C(1.,.94,.85)*e('GLINT','1.2')
+    dry=B(np.where(wet,1.,0.),.018); hv=(Ld+C(0,0,1))/np.linalg.norm(Ld+C(0,0,1)); H_=np.clip(N_@hv,0,1); film=np.clip(.6+.5*T(X,Y,2.2,3),0,1); sp=H_**120*.55*film+H_**22*.075; dc=skin*(nl[...,None]*(1-.88*sh)[...,None]*sun*.95*C(.86,.97,1.10)+sky*.72)+sp[...,None]*C(1.35,1.42,1.45)+C(.35,.55,.85)*(.030*(1-N_[...,2:3])**2+.012); out=out*(1-dry[...,None])+dc*dry[...,None]
+    line=np.exp(-((Z-wv)/.022)**2)*ani; foam=np.clip(B(line,.020)*.9,0,1)*np.clip(fbm(T,X,Y,1.6,4,.55,i0=1)*.6+.25,0,1); out=out*(1-foam[...,None]*.38)+C(.45,.66,.80)*foam[...,None]*.38
     out=cv2.resize(out.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA); b=np.minimum(out,5); out=out+cv2.GaussianBlur(b,(0,0),W0*.006)*.06+cv2.GaussianBlur(b,(0,0),W0*.03)*.05; lumen.write_exr(OUT,out); print('ok',np.percentile(out,[50,90,99,99.9]))

@@ -19,7 +19,9 @@ warm=.125*st**.82*np.clip(ac,.3,2.2)**(1.3*mix)+2.2*np.exp(-(r/.33)**.75)+.55*np
 off=1-.013*np.clip(6/r,.4,1.2); S2=lambda a:map_coordinates(a,[(V*off/L+.5)*n-.5,(U*off/L+.5)*n-.5],order=1,mode='constant',cval=2e-3); gs=np.exp(S2(ld)); cs=gs/np.maximum(np.exp(S2(gaussian_filter(ld,1.3*n/L))),3e-3)   # 气体先在旋臂内侧被压缩成尘埃带，恒星稍后在外侧点亮
 sf=np.clip(cs-1.05,0,3.5)**1.25*np.minimum(gs*2.6,1.6)*out_*(1/(1+np.exp(-(r-1.5)/.4)))   # 恒星诞生处：被压缩的气体
 clump=np.exp(.85*T(X,Y,.75,3)+.70*T(X,Y,2.3,4)+.45*T(X,Y,6.5,5)-.95); blue=e('BLUE','.185')*sf*clump*(.15+1.25*fine)
-lag=B(blue,.10*px)*.60+B(blue,.35*px)*.75+B(blue,1.0*px)*.80; blue=blue*.8+lag+.030*np.clip(far,0,9)**.55*ac**1.5*(.4+.9*np.clip(con-.4,0,1.8))*np.exp(-r/11.)*out_
+pt=np.exp(1.05*T(X,Y,.30,6)+.80*T(X,Y,.85,1)+.55*T(X,Y,2.4,3)-1.0); bs=blue*pt                                  # 恒星形成断断续续：有的臂段明亮，有的已经熄灭
+fray=lambda a,q:map_coordinates(a,[(np.arange(h)[:,None]+px*q*(T(X,Y,.8,2)+.6*T(X,Y,2.2,5))),(np.arange(w)[None]+px*q*(T(X,Y,.8,4)+.6*T(X,Y,2.2,7)))],order=1,mode='nearest')   # 光晕的边缘随湍流参差
+lag=B(bs,.10*px)*.60+fray(B(bs,.35*px),.45)*.75*(.40+.95*fine)+fray(B(bs,1.0*px),.9)*.62*(.45+.45*fine+.45*fine2); lagd=lag; lag=lag*.62; blue=blue*.8+lag+.030*np.clip(far,0,9)**.55*ac**1.5*(.4+.9*np.clip(con-.4,0,1.8))*np.exp(-r/11.)*out_
 tau=(2.3*np.clip(con-.60,0,3.2)**1.0*np.minimum(g*3.2,1.8)*(.16+1.15*fine**1.3+.45*fine2**1.6)*1.25+.28*g0)*np.clip(out_+.05,0,1); tau+=.35*np.exp(-r/1.0)*fine; cav=np.clip(S(age,L,n,c=0.),0,1); tau*=1-.8*cav; tau=(B(tau,1.0*K)*.6+B(tau,3.2*K)*.4)*e('TAU','.88')
 def sample(m,p): q=p.ravel().astype(np.float64); q/=q.sum(); i=rng.choice(q.size,m,p=q); iy,ix=np.unravel_index(i,p.shape); return ix+rng.random(m),iy+rng.random(m),i
 def splat(img,xs,ys,amp,sig):
@@ -31,7 +33,8 @@ def dots(N,p,al,lo,hi,seed=0): # 单像素星点：总量守恒，按幂律分�
     X_,Y_,_=sample(N,p); a=np.bincount((np.minimum(Y_.astype(int),h-1)*w+np.minimum(X_.astype(int),w-1)),weights=np.minimum(rng.pareto(al,N)+lo,hi),minlength=w*h).reshape(h,w).astype(np.float32); return a
 A2=K*K
 ha=np.zeros((h,w),np.float32); nh=2600; hx,hy,_=sample(nh,sf**1.7*(.35+cav+.6*clump)*np.exp(-r/14)); lum=np.minimum(rng.pareto(1.15,nh)+.22,26); splat(ha,hx,hy,.16*lum**.42,np.maximum(.021*lum**.40*px,.55*K)); ha=ha*np.clip(np.exp(1.0*T(X,Y,5.,6)+.6*T(X,Y,11.,3)-.35),0,3.5)+.035*sf*clump*fine*np.exp(-r/12)
-young=dots(int(26000*A2),sf**1.25*clump+1e-7,1.25,.15,60); ob=B(young,.55*K)*.26+B(young,1.5*K)*.22+B(young,5*K)*.35
+young=dots(int(26000*A2),sf**1.25*clump+1e-7,1.25,.15,60); yd=dots(int(9.0e5*A2),lagd*out_+1e-7,1.9,.35,14); yd=B(yd,.50*K); yd*=(lagd*out_).sum()/max(yd.sum(),1e-6); blue+=yd*.68      # 离开旋臂的年轻恒星：散成一颗颗星点，而不是一圈光边
+ob=B(young,.55*K)*.26+B(young,1.5*K)*.22+B(young,5*K)*.35
 old=dots(int(2.4e6*A2),warm+2e-5,2.6,.5,7); old=B(old,.55*K); old/=max(old[h//2-40:h//2+40].mean()/ (warm[h//2-40:h//2+40].mean()),1e-6); warm=warm*.72+old*.30
 F=.13; Q=lambda q:F+(1-F)*np.exp(-q*tau)      # 盘中面的尘埃：约五分之一的星光在尘埃前面
 tg=np.exp(-r/5.5)[...,None]; wc=C(1.16,.80,.44)*tg+C(.92,.86,.86)*(1-tg)
