@@ -52,7 +52,8 @@ def at(a,x,y): # 粒子处的值，x,y 为像素坐标
 def sig(x): return 1/(1+np.exp(-x))
 class Disc:
     def __init__(s,path):
-        z=np.load(path); s.t=z['t'].astype(float); s.L=float(z['L']); s.LS=float(z['LS']); s.D=np.log(np.maximum(z['d'].astype(np.float32),2e-3)); s.A=z['age']; s.S=z['star']; s.w=z['w']; s.r1=18.; s.T=Fast(1024,8,8); s.c={}
+        z=np.load(path); k=np.abs(z['t']-605)>1; s.t=z['t'][k].astype(float); s.L=float(z['L']); s.LS=float(z['LS']); s.D=np.log(np.maximum(z['d'][k].astype(np.float32),2e-3)); s.A=z['age'][k]; s.S=z['star'][k];   # 605 那张快照的核心正好有一次爆发，留下一个生硬的圆环，跳过它，由前后两张插值
+        s.w=z['w']; s.r1=18.; s.T=Fast(1024,8,8); s.c={}
         rr=(np.arange(180)+.5)/10; s.rr=rr; vc=np.interp(rr,[0,.5,1,2,4,8,14,18],[60,188,188,196,233,252,236,228]); s.om=-vc/rr/977.8   # 物质转动（顺时针）
         r=np.random.default_rng(5); u=lambda n,h:r.gamma(2.,h,n).astype(np.float32); th=lambda n:r.uniform(0,2*np.pi,n).astype(np.float32)
         s.old=[u(2600000,3.4),th(2600000),np.minimum(r.pareto(2.6,2600000)+.5,7).astype(np.float32)]; k=s.old[0]<17.5; s.old=[a[k] for a in s.old]; q=np.sqrt(r.random(900000))*2.2; s.blg=[(r.gamma(1.4,.42,900000)).astype(np.float32),th(900000),np.minimum(r.pareto(2.6,900000)+.5,7).astype(np.float32)]
@@ -65,8 +66,8 @@ class Disc:
             if len(s.c)>5: s.c.pop(next(iter(s.c)))
             l=s.D[i]; n=l.shape[0]; ns=s.S.shape[1]; g=1/(s.LS/ns)**2/1e3; st=s.S[i].astype(np.float32)*g; s.c[i]=dict(l=l,l0=gaussian_filter(l,1.3*n/s.L),age=s.A[i].astype(np.float32),st=gaussian_filter(st,.10*ns/s.LS),far=gaussian_filter(st,.42*ns/s.LS)); f=s.c[i]['far']; x=((np.arange(ns)+.5)/ns-.5)*s.LS; R=np.hypot(*np.meshgrid(x,x)); b=(R*4).astype(int).ravel(); pr=np.bincount(b,f.ravel())/np.maximum(np.bincount(b),1); s.c[i]['prof']=pr[:80].astype(np.float32)
         return s.c[i]
-    def render(s,tm,X,Y,px,K):
-        """tm：百万年；X,Y：盘面坐标（kpc，银心为原点）；px：每 kpc 多少像素。返回 线性光、尘埃光深、暖光（用来遮背景）"""
+    def base(s,tm,X,Y,px,K):
+        """tm：百万年；X,Y：盘面坐标（kpc，银心为原点）；px：每 kpc 多少像素。连续的场：尘埃光深、老年星光、蓝光、诞生率……"""
         h,w=X.shape; T=s.T; r=np.hypot(X,Y)+1e-3; i=int(np.clip(np.searchsorted(s.t,tm)-1,0,len(s.t)-2)); dt=s.t[i+1]-s.t[i]; f=float((tm-s.t[i])/dt); fa=float(np.clip(f,0,1)); a,b=s.snap(i),s.snap(i+1); ph=(tm-T610)*-W0; c_,s_=np.cos(ph),np.sin(ph)
         Xn=(c_*X+s_*Y).astype(np.float32); Yn=(-s_*X+c_*Y).astype(np.float32)   # 花纹参考系：湍流的细节固定在这里
         tx,ty=-Y/r,X/r; wa=.10*T(Xn,Yn,1.1,1)+.050*T(Xn,Yn,3.0,2)+.020*T(Xn,Yn,8.,3); wb=.055*T(Xn,Yn,1.1,4)+.030*T(Xn,Yn,3.0,5)+.014*T(Xn,Yn,8.,6); am=.45+.045*r; U,V=(X+(tx*wa+X/r*wb)*am).astype(np.float32),(Y+(ty*wa+Y/r*wb)*am).astype(np.float32)
@@ -80,16 +81,26 @@ class Disc:
         pt=np.exp(1.05*T(Xn,Yn,.30,6)+.80*T(Xn,Yn,.85,1)+.55*T(Xn,Yn,2.4,3)-1.0); bs=(blue*pt).astype(np.float32); B=lambda q,m:blur(q.astype(np.float32),max(m,.3)); jx,iy=np.meshgrid(np.arange(w,dtype=np.float32),np.arange(h,dtype=np.float32)); n1,n2=T(Xn,Yn,.8,2)+.6*T(Xn,Yn,2.2,5),T(Xn,Yn,.8,4)+.6*T(Xn,Yn,2.2,7); fray=lambda q,m:cv2.remap(q,(jx+px*m*n2).astype(np.float32),(iy+px*m*n1).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
         lag=B(bs,.10*px)*.60+fray(B(bs,.35*px),.45)*.75*(.40+.95*fine)+fray(B(bs,1.0*px),.9)*.62*(.45+.45*fine+.45*fine2); lagd=(lag*out_).astype(np.float32); lag=lag*.62; blue=blue*.8+lag+.030*np.clip(far,0,9)**.55*ac**1.5*(.4+.9*np.clip(con-.4,0,1.8))*np.exp(-r/11.)*out_
         cav=np.clip(S('age',s.L,0.),0,1); tau=(2.3*np.clip(con-.60,0,3.2)*np.minimum(g*3.2,1.8)*(.16+1.15*fine**1.3+.45*fine2**1.6)*1.25+.28*g0)*np.clip(out_+.05,0,1); tau+=.35*np.exp(-r/1.0)*fine; tau*=1-.8*cav; tau=(B(tau,1.0*K)*.6+B(tau,3.2*K)*.4)*.88
-        # 粒子：随物质转动，由所在处的旋臂点亮
-        x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; dT=tm-T610
-        def go(P): an=P[1]+np.interp(P[0],s.rr,s.om).astype(np.float32)*dT; return ((P[0]*np.cos(an)-x0)*px).astype(np.float32),((y0-P[0]*np.sin(an))*px).astype(np.float32)
-        A=1/px**2; sfp=sf**1.25*clump+1e-7
-        x,y=go(s.old); wt=at((warm*np.exp(r/3.4)*3.4**2*2*np.pi/len(s.old[0])).astype(np.float32),x,y); O=np.zeros((h,w),np.float32); splat1(O,x,y,(s.old[2]*wt/1.05/A).astype(np.float32)); x,y=go(s.blg); wt=at((np.exp(-r/.75)*.9*warm*.0+np.where(r<3.2,warm,0)*.55).astype(np.float32),x,y); O2=np.zeros((h,w),np.float32); dn=.42**1.4*.8873; rb=s.blg[0]; pb=rb**.4*np.exp(-rb/.42)/dn/(2*np.pi*np.maximum(rb,1e-3)); splat1(O2,x,y,(s.blg[2]*wt/np.maximum(pb,2e-2)/len(rb)/1.05/A).astype(np.float32)); O=O*np.clip(1.15-.6*np.exp(-r/1.2),0,1)+O2*.5
-        O=B(O,.55*K); warm2=warm*.72+np.minimum(O,warm*9+.02)*.30
-        ar=np.pi*16.6**2; x,y=go(s.yd); wt=at(lagd,x,y); yd=np.zeros((h,w),np.float32); splat1(yd,x,y,(s.yd[2]*wt*ar/len(wt)/1.42/A).astype(np.float32)); yd=B(yd,.50*K); blue=blue+np.minimum(yd,12)*.68
-        # 年轻星团：所在处的诞生率超过自己的门槛就点亮
-        x,y=go(s.yo); p=at(sfp.astype(np.float32),x,y); on=np.clip((p*s.nyo/np.maximum(s.yo[3],1e-4)-1)*1.5,0,1); m=on>0; yo=np.zeros((h,w),np.float32); q=(px/42.67/K)**1.2; splat1(yo,x[m],y[m],(s.yo[2]*on*np.maximum(p*s.nyo,1))[m].astype(np.float32)*K*K*q); ob=B(yo,.55*K)*.26+B(yo,1.5*K)*.22+B(yo,5*K)*.35
-        x,y=go(s.h2); p=at((sf**1.7*(.35+cav+.6*clump)*np.exp(-r/14)).astype(np.float32),x,y); on=np.clip((p*s.nh2/np.maximum(s.h2[3],1e-4)-1)*1.5,0,1); m=on>0; ha=np.zeros((h,w),np.float32); lens3=np.zeros((h,w,3),np.float32); lu=s.h2[2][m]; sg=np.maximum(.021*lu**.40*px,.55*K); lens._stars(lens3,x[m],y[m],np.repeat((.16*lu**.42*on[m]*2*np.pi*sg**2)[:,None],3,1).astype(np.float32),sg.astype(np.float32)); ha=lens3[...,0]*np.clip(np.exp(1.0*T(Xn,Yn,5.,6)+.6*T(Xn,Yn,11.,3)-.35),0,3.5)+.035*sf*clump*fine*np.exp(-r/12)
+        return dict(r=r,Xn=Xn,Yn=Yn,tau=tau,warm=warm,blue=blue,lagd=lagd,sf=sf,clump=clump,fine=fine,cav=cav)
+    def go(s,P,tm): # 粒子在 tm 时刻的盘面坐标（kpc）
+        an=P[1]+np.interp(P[0],s.rr,s.om).astype(np.float32)*(tm-T610); return (P[0]*np.cos(an)).astype(np.float32),(P[0]*np.sin(an)).astype(np.float32)
+    def lit(s,tm,X,Y,px,q):
+        """画面里被点亮的星团与电离氢区：所在处的诞生率超过自己的门槛就点亮。返回两组 (x,y,光度,亮起程度)，坐标为 kpc"""
+        x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; o=[]
+        for P,f,n in ((s.yo,q['sf']**1.25*q['clump']+1e-7,s.nyo),(s.h2,q['sf']**1.7*(.35+q['cav']+.6*q['clump'])*np.exp(-q['r']/14),s.nh2)):
+            x,y=s.go(P,tm); p=at(f.astype(np.float32),(x-x0)*px,(y0-y)*px); on=np.clip((p*n/np.maximum(P[3],1e-4)-1)*1.5,0,1); m=on>0; o.append((x[m],y[m],P[2][m]*(np.maximum(p*n,1)[m] if P is s.yo else 1.),on[m],P[3][m]))
+        return o
+    def grains(s,tm,X,Y,px,K,q):
+        """老年与年轻恒星的颗粒：随物质转动，亮度取自所在处的光"""
+        h,w=X.shape; r,warm=q['r'],q['warm']; x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; A=1/px**2; go=lambda P:(lambda a:((a[0]-x0)*px,(y0-a[1])*px))(s.go(P,tm)); B=lambda q,m:blur(q.astype(np.float32),max(m,.3))
+        x,y=go(s.old); wt=at((warm*np.exp(r/3.4)*3.4**2*2*np.pi/len(s.old[0])).astype(np.float32),x,y); O=np.zeros((h,w),np.float32); splat1(O,x,y,(s.old[2]*wt/1.05/A).astype(np.float32)); x,y=go(s.blg); wt=at((np.where(r<3.2,warm,0)*.55).astype(np.float32),x,y); O2=np.zeros((h,w),np.float32); dn=.42**1.4*.8873; rb=s.blg[0]; pb=rb**.4*np.exp(-rb/.42)/dn/(2*np.pi*np.maximum(rb,1e-3)); splat1(O2,x,y,(s.blg[2]*wt/np.maximum(pb,2e-2)/len(rb)/1.05/A).astype(np.float32)); O=O*np.clip(1.15-.6*np.exp(-r/1.2),0,1)+O2*.5
+        ar=np.pi*16.6**2; x,y=go(s.yd); wt=at(q['lagd'],x,y); yd=np.zeros((h,w),np.float32); splat1(yd,x,y,(s.yd[2]*wt*ar/len(wt)/1.42/A).astype(np.float32)); return B(O,.55*K),B(yd,.50*K)
+    def render(s,tm,X,Y,px,K):
+        """返回 线性光、尘埃光深、暖光（用来遮背景）"""
+        h,w=X.shape; T=s.T; q=s.base(tm,X,Y,px,K); r,Xn,Yn,tau,warm,blue,sf,clump,fine=(q[k] for k in ('r','Xn','Yn','tau','warm','blue','sf','clump','fine')); B=lambda q,m:blur(q.astype(np.float32),max(m,.3)); x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px
+        O,yd=s.grains(tm,X,Y,px,K,q); warm2=warm*.72+np.minimum(O,warm*9+.02)*.30; blue=blue+np.minimum(yd,12)*.68; L1,L2=s.lit(tm,X,Y,px,q)
+        yo=np.zeros((h,w),np.float32); splat1(yo,(L1[0]-x0)*px,(y0-L1[1])*px,(L1[2]*L1[3]).astype(np.float32)*K*K*(px/42.67/K)**1.2); ob=B(yo,.55*K)*.26+B(yo,1.5*K)*.22+B(yo,5*K)*.35
+        lens3=np.zeros((h,w,3),np.float32); lu=L2[2]; sg=np.maximum(.021*lu**.40*px,.55*K); lens._stars(lens3,(L2[0]-x0)*px,(y0-L2[1])*px,np.repeat((.16*lu**.42*L2[3]*2*np.pi*sg**2)[:,None],3,1).astype(np.float32),sg.astype(np.float32)); ha=lens3[...,0]*np.clip(np.exp(1.0*T(Xn,Yn,5.,6)+.6*T(Xn,Yn,11.,3)-.35),0,3.5)+.035*sf*clump*fine*np.exp(-r/12)
         F=.13; Q=lambda k:F+(1-F)*np.exp(-k*tau); tg=np.exp(-r/5.5)[...,None]; wc=C(1.16,.80,.44)*tg+C(.92,.86,.86)*(1-tg); E=lambda *k:np.stack([Q(v) for v in k],-1)
         rgb=warm2[...,None]*wc*E(.70,1.12,1.75)+blue[...,None]*C(.42,.70,1.32)*E(.62,1.05,1.6)+ob[...,None]*C(.72,.90,1.25)*E(.5,.7,.9)+ha[...,None]*C(1.25,.24,.46)*E(.35,.5,.6)
         return (rgb*1.35).astype(np.float32),tau.astype(np.float32),warm.astype(np.float32)

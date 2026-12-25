@@ -125,21 +125,27 @@ class Pocket(Silver):
         s.surf(1.55,.13,3.8,1.2,*map(float,s.L),0.,glow); K=s.W/1920; 
         q=np.exp(-(np.hypot(X[:,0],X[:,1]*1.6)/(.55*w))**2)+1e-3; A=np.c_[X[:,0]/w,X[:,1]/w,np.ones(len(X))]; c=np.linalg.lstsq(np.r_[A*q[:,None],np.diag([.12,.12,.0])],np.r_[X[:,2]/w*q,0,0,0],rcond=None)[0]; c=c*(1-far)+np.array([0,0,(s.P[4]*.55)/w])*far
         s.dof(float(s.W*(.075*(1-far)+.030*far))*float(np.clip(w/11.,.45,1.)),.055+.05*far,float((22.-12.*far)*K),*map(float,c)); return s.o2.to_numpy()
+def protein(r,path=None): # 蛋白的原子（埃）：七根螺旋和挤满其间的侧链。下一段的膜盘上用的是同一个蛋白，所以两段能严丝合缝
+    A=[]; H=HX-HX.mean(0)+np.array([1.,2.]); H=H*1.08;
+    for h in range(7): # 每根螺旋：主链在半径 2.3 埃处，侧链向外伸 2 到 5 个原子
+        for k in range(-11,12):
+            z=k*1.5; a=np.radians(100)*k+h; u=np.array([np.cos(a),np.sin(a),0]); c=np.array([*H[h],z])+np.array([.10,.06,0])*z*np.sin(h*2.); A+=[(*(c+2.3*u),1.),(*(c+1.6*np.array([np.cos(a+.9),np.sin(a+.9),0])+[0,0,.7]),.9),(*(c+2.0*np.array([np.cos(a-.8),np.sin(a-.8),0])+[0,0,-.7]),.9)]; v=u.copy(); q=c+2.3*u
+            for m in range(r.integers(1,5)): v=v+r.normal(0,.55,3); v/=np.linalg.norm(v); q=q+1.52*v; A.append((*q,.95))
+    for m in range(900): # 螺旋之间挤满的侧链和环区，越深越密，透过缝隙看得见下一层
+        q=np.array([*(r.uniform(-1,1,2)*[18.,14.]),-13+23*r.random()**1.7]); v=r.normal(0,1,3); v/=np.linalg.norm(v)
+        if np.hypot(q[0]/18.5,q[1]/14.5)>1 or np.min(np.hypot(*(H-q[:2]).T))<4.4: continue
+        for _ in range(r.integers(2,6)): A.append((*q,.90)); v=v+r.normal(0,.6,3); v/=np.linalg.norm(v); q=q+1.5*v
+    A=np.array(A)
+    if path is not None: d=np.min(np.linalg.norm(A[:,None,:3]-path[None],axis=-1),axis=1); A=A[d>3.0]
+    return A[(A[:,0]/25.)**2+(A[:,1]/14.9)**2<1],H   # 收在椭圆里，不碰体素格的直边
 class Retinal(Shot):
+    def base(s): # 分子骨架与它扭转时扫过的空间
+        X0,Z,B,ph,nn=mol.scene(0.); X1=mol.scene(1.)[0]; s.X0,s.B,s.ph,s.nn0=X0,B,ph,nn; i={n:k for k,n in enumerate(mol.NAMES)}; w=np.full(len(X0),.05); w[[i[n] for n in ('C1','C2','C3','C4','C5','C6','C16','C17','C18')]]=1.; w[[i[n] for n in ('N','CE','CD','CG')]]=2.2; s.wt=w
+        return np.concatenate([s.pose(x)[0] for x in np.linspace(0,1,6)])
     def setup(s):
-        lumen.init(); X0,Z,B,ph,nn=mol.scene(0.); X1=mol.scene(1.)[0]; s.X0,s.B,s.ph,s.nn0=X0,B,ph,nn; i={n:k for k,n in enumerate(mol.NAMES)}; w=np.full(len(X0),.05); w[[i[n] for n in ('C1','C2','C3','C4','C5','C6','C16','C17','C18')]]=1.; w[[i[n] for n in ('N','CE','CD','CG')]]=2.2; s.wt=w
-        path=np.concatenate([s.pose(x)[0] for x in np.linspace(0,1,6)]); r=np.random.default_rng(5); A=[]; H=HX-HX.mean(0)+np.array([1.,2.]); H=H*1.08;
-        for h in range(7): # 每根螺旋：主链在半径 2.3 埃处，侧链向外伸 2 到 5 个原子
-            for k in range(-11,12):
-                z=k*1.5; a=np.radians(100)*k+h; u=np.array([np.cos(a),np.sin(a),0]); c=np.array([*H[h],z])+np.array([.10,.06,0])*z*np.sin(h*2.); A+=[(*(c+2.3*u),1.),(*(c+1.6*np.array([np.cos(a+.9),np.sin(a+.9),0])+[0,0,.7]),.9),(*(c+2.0*np.array([np.cos(a-.8),np.sin(a-.8),0])+[0,0,-.7]),.9)]; v=u.copy(); q=c+2.3*u
-                for m in range(r.integers(1,5)): v=v+r.normal(0,.55,3); v/=np.linalg.norm(v); q=q+1.52*v; A.append((*q,.95))
-        for m in range(900): # 螺旋之间挤满的侧链和环区，越深越密，透过缝隙看得见下一层
-            q=np.array([*(r.uniform(-1,1,2)*[18.,14.]),-13+23*r.random()**1.7]); v=r.normal(0,1,3); v/=np.linalg.norm(v)
-            if np.hypot(q[0]/18.5,q[1]/14.5)>1 or np.min(np.hypot(*(H-q[:2]).T))<4.4: continue
-            for _ in range(r.integers(2,6)): A.append((*q,.90)); v=v+r.normal(0,.6,3); v/=np.linalg.norm(v); q=q+1.5*v
-        A=np.array(A); d=np.min(np.linalg.norm(A[:,None,:3]-path[None],axis=-1),axis=1); A=A[d>3.0]
+        lumen.init(); path=s.base(); X0,B=s.X0,s.B; r=np.random.default_rng(5); A,H=protein(r,path)
         g=[(x*4.9+(y%2)*2.45,y*4.25) for y in range(-7,8) for x in range(-8,9)]; g=np.array(g)+r.normal(0,.45,(len(g),2)); dm=np.min(np.linalg.norm(g[:,None]-H[None],axis=-1),axis=1); inside=np.hypot(g[:,0]/17.,g[:,1]/13.)<1; g=g[(dm>7.4)&~inside]          # 周围的脂质尾链，端面朝着镜头
-        L=np.array([(x+.6*np.sin(k*.7+x),y+.6*np.cos(k*.9+y),k*1.27,.62) for x,y in g for k in range(-10,11)]); s.A0=np.concatenate([A,L]).astype(np.float64); n=len(s.A0); s.jf=r.uniform(.6,1.4,(n,3)); s.jp=r.uniform(0,6.28,(n,3)); s.d0=np.linalg.norm(s.A0[:,None,:3]-X0[None],axis=-1)
+        L=np.array([(x+.6*np.sin(k*.7+x),y+.6*np.cos(k*.9+y),k*1.27,.62) for x,y in g for k in range(-10,11)]); L=L[(L[:,0]/25.)**2+(L[:,1]/14.9)**2<1]; s.np_=len(A); s.A0=np.concatenate([A,L]).astype(np.float64); n=len(s.A0); s.jf=r.uniform(.6,1.4,(n,3)); s.jp=r.uniform(0,6.28,(n,3)); s.d0=np.linalg.norm(s.A0[:,None,:3]-X0[None],axis=-1)
         s.v=Pocket(n,len(X0),B,s.W,s.ctx.H,zh=.42,steps=int(np.clip(90+90*s.W/1920,90,210)))
     def pose(s,iso): # 扭到 iso 时的坐标：环和赖氨酸两端尽量不动
         X=align(mol.scene(iso)[0],s.X0,s.wt) if iso>1e-6 else s.X0; i={n:k for k,n in enumerate(mol.NAMES)}; nn=np.zeros_like(X); last=None
@@ -154,7 +160,7 @@ class Retinal(Shot):
     def frame(s,t,w):
         f=w/1e-10; T=s.shot['t0']+t; k=s.iso(t); X,nn=s.pose(k); u=max(t-TWIST-.12,0.); jit=lambda n,a:a*np.sin(T*np.pi*2*.9*s.jf[:n]+s.jp[:n]); X=X+jit(len(X),.05); s.v.X.from_numpy(np.concatenate([X,s.ph[:,None]],1).astype(np.float32)); s.v.N3.from_numpy(nn.astype(np.float32)); s.v.c0[None]=ti.Vector((X.max(0)+X.min(0))/2.)
         A=s.A0.copy(); r=np.linalg.norm(A[:,:3]-X[12],axis=1); e=(A[:,:3]-X[12])/r[:,None]; dX=X-s.X0; near=np.exp(-(s.d0/3.4)**2); push=(near[...,None]*dX[None]).sum(1)/(near.sum(1)[:,None]+.6); wave=np.exp(-((r-17.*u)/4.)**2)*np.exp(-u*1.5)*(u>0)*1.3; ring=.42*np.exp(-u*1.6)*np.sin(np.maximum(u-r/17.,0)*13.)*np.exp(-r/14.)*(u>0)
-        A[:,:3]+=jit(len(A),.13)+push*.62*(1-.25*np.exp(-u*2.))+e*(wave+ring)[:,None]; s.v.A.from_numpy(A.astype(np.float32))
+        A[:,:3]+=jit(len(A),.13)+push*.62*(1-.25*np.exp(-u*2.))+e*(wave+ring)[:,None]; A[s.np_:,3]*=1-E(27.,36.,f); s.v.A.from_numpy(A.astype(np.float32))
         pi=1-E(6.,10.,f)*.75; cut=2.4+11.*E(13.,27.,f)
         soft=1-E(.6,2.2,t); PW=.95*soft+(1-soft)*(.74+.34*E(12.,28.,f))
         for i,x in enumerate((f,1.15*pi,.06+.62*E(5.2,8.5,f),T*.8,cut,1.,E(4.6,8.,f),PW,.52,.62,.40+.22*soft,1.+.0*soft,.24+.10*soft,1.)): s.v.P[i]=float(x)

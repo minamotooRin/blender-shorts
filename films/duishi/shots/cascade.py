@@ -50,8 +50,10 @@ class Cascade(Shot):
         N=len(M); s.M=M; s.ph=g.uniform(0,6.28,(N,6)); s.var=np.r_[0,g.integers(1,9,N-1)]; tl=g.normal(0,.24,(N,2)); yw=g.normal(0,.95,N); tl[0]=0; yw[0]=0; s.Rm=np.stack([rot3(tl[k,0],tl[k,1],yw[k]) for k in range(N)]); s.sz=np.r_[1.,np.clip(g.normal(.96,.075,N-1),.80,1.14)]; s.dz=np.r_[0.,np.clip(g.normal(0,.36,N-1),-.8,.9)]
         s.wd=g.normal(0,1,(N,3,3)); s.wd*=np.array([.75,1.35,2.3])[None,:,None]/np.linalg.norm(s.wd,axis=-1,keepdims=True); s.wp=g.uniform(0,6.28,(N,3)); s.wa=g.normal(0,1,(N,3,3)); s.wa*=np.array([.34,.24,.17])[None,:,None]/np.linalg.norm(s.wa,axis=-1,keepdims=True); s.wa[0]=0; s.an=1+g.normal(0,.075,(N,3)); s.an[0]=1; s.rk=g.uniform(.72,1.26,1<<17); s.tone=np.r_[.62,np.clip(g.normal(.5,.27,N-1),0.,1.)]   # 每个分子自己的形变、粗细和深浅：找不出两个一样的
         s.V=np.stack([opsin(0.,v)[:1000] for v in range(9)])
+        # 近处的蛋白用真实的原子排布。正中那个就是上一段的视紫红质：同一批原子、同一个朝向，两段在画面上完全重合
+        import retinal as rt; o=rt.Retinal.__new__(rt.Retinal); A=[rt.protein(np.random.default_rng(5+v),o.base() if v==0 else None)[0] for v in range(6)]; A=[a[(a[:,2]>-7)&(a[:,2]<15.2)] for a in A]; s.At=[np.c_[a[:,:2]/10,a[:,2]/10-.42,a[:,3]*.185] for a in A]
         # 16 个转导蛋白：由近到远先后启动
-        k=np.arange(16); s.Gt=5.375*k/15.; wd=np.array([s.ctx.film.width(s.shot['t0']+x)*1e9 for x in s.Gt]); a=k*2.399963+.8; r=np.maximum(4.6+.5*k,.36*wd)*(1+.10*g.uniform(-1,1,16)); s.Gp=np.stack([r*np.cos(a),r*np.sin(a)*.50],-1); s.Ga=g.uniform(0,6.28,16)
+        k=np.arange(16); s.Gt=3.3+4.3*k/15.; wd=np.array([s.ctx.film.width(s.shot['t0']+x)*1e9 for x in s.Gt]); a=k*2.399963+.8; r=np.maximum(4.6+.5*k,.36*wd)*(1+.10*g.uniform(-1,1,16)); s.Gp=np.stack([r*np.cos(a),r*np.sin(a)*.50],-1); s.Ga=g.uniform(0,6.28,16)
         s.al=[body([(0,0,0,1.75,1.55,1.45),(1.7,1.2,.15,1.25,1.05,1.05)],3+v,150,5) for v in range(3)]                    # α：类 Ras 域加螺旋域
         tor=[(1.05*np.cos(a),1.05*np.sin(a),0,.95,.95,.85) for a in np.arange(7)*2*np.pi/7]; s.be=[body(tor+[(1.9,-1.1,-.1,.85,.6,.55)],13+v,150,1) for v in range(3)]   # βγ：七叶的环，旁边搭着 γ
         s.pd=[body([(-2.6,.3,0,2.3,2.0,2.0),(2.6,-.3,0,2.3,2.0,2.0),(-1.4,2.6,.7,1.9,1.7,1.7),(1.5,2.4,.7,1.9,1.7,1.7),(0,4.4,1.1,1.8,1.5,1.5)],23+v,330,5) for v in range(2)]   # 磷酸二酯酶：两条臂，15 纳米长
@@ -61,22 +63,27 @@ class Cascade(Shot):
     def jit(s,n,T,a,f=9.): i=np.arange(n)%4096; k=(np.arange(n)//4096)*1.7; return a*(np.sin(T*f*s.jf[i]+s.jp[i]+k[:,None])+np.sin(T*f*1.83*s.jf[i][:,::-1]+2*s.jp[i][:,::-1]+k[:,None]))*.7
     def beads(s,t,w):
         T=t+3; lim=w*.5+6; act=float(lens.sm(-.02,.9,t)); M=s.M; vis=(np.abs(M[:,0])<lim)&(np.abs(M[:,1])<lim*.5625+3); vis[0]=True; idx=np.flatnonzero(vis); P=[]; Q=[]
-        n=s.V.shape[1]; m=M[idx]; ph=s.ph[idx]; an=m[:,2]+.09*np.sin(T*1.7+ph[:,0])+.05*np.sin(T*3.9+ph[:,1]); wx=.22*np.sin(T*1.3+ph[:,2])+.14*np.sin(T*2.9+ph[:,3]); wy=.22*np.sin(T*1.1+ph[:,4])+.14*np.sin(T*3.3+ph[:,5]); wz=.16*np.sin(T*2.1+ph[:,0])
+        n=s.V.shape[1]; m=M[idx]; ph=s.ph[idx]; an=m[:,2]+.09*np.sin(T*1.7+ph[:,0])+.05*np.sin(T*3.9+ph[:,1]); wx=.22*np.sin(T*1.3+ph[:,2])+.14*np.sin(T*2.9+ph[:,3]); wy=.22*np.sin(T*1.1+ph[:,4])+.14*np.sin(T*3.3+ph[:,5]); wz=.16*np.sin(T*2.1+ph[:,0]); own=float(lens.sm(np.log(8.),np.log(20.),np.log(w))); an,wx,wy,wz=[np.where(idx==0,q*(own if k else 0.),q) for k,q in enumerate((an,wx,wy,wz))]
         Bf=s.V[s.var[idx]].copy(); Bf[0]=opsin(act); Bf[0,:,:2]*=1+.05*act; Bf[0,:,2]+=.25*act; Bf*=s.sz[idx][:,None,None]
         x0=Bf[...,:3]*s.an[idx][:,None]; pw=np.einsum('kmc,knc->knm',s.wd[idx],x0)+s.wp[idx][:,None]; Bf[...,:3]=x0+np.einsum('knm,kmc->knc',np.sin(pw),s.wa[idx]); rk=s.rk[(idx[:,None]*7919+np.arange(n)[None])%len(s.rk)]; rk[idx==0]=1.; Bf[...,3]*=rk; Bf[...,2]+=(rk-1.)*.45*(Bf[...,2]>0)
         B=np.einsum('kij,knj->kni',s.Rm[idx],Bf[...,:3]); ca,sa=np.cos(an)[:,None],np.sin(an)[:,None]; X=m[:,0:1]+wx[:,None]+B[...,0]*ca-B[...,1]*sa; Y=m[:,1:2]+wy[:,None]+B[...,0]*sa+B[...,1]*ca; Z=B[...,2]+(wz+s.dz[idx])[:,None]
-        C=np.stack([X,Y,Z],-1).reshape(-1,3)+s.jit(len(idx)*n,T,.045); fine=float(1-lens.sm(np.log(16.),np.log(42.),np.log(w))); near=np.zeros(len(idx),bool); near[np.argsort(np.hypot(m[:,0],m[:,1]))[:14]]=True; nr=np.repeat(near,n); rad=Bf[...,3].reshape(-1); at=np.zeros((len(C),4)); at[:,0]=1.; at[:,1]=np.where(np.arange(len(C))<n,act*(.35+.65*np.exp(-max(t-.6,0)/1.4)),0.); at[:,3]=np.repeat(s.tone[idx],n)
-        rad=np.where(nr,rad*(1-.08*fine),rad)
-        if fine>.02: # 近处换成原子：每个残基 7 个重原子
-            c=C[nr]; k=min(len(c),14*n); c=c[:k]; off=s.atoms[np.arange(k)%len(s.atoms)]; off=off/np.linalg.norm(off,axis=-1,keepdims=True)*(.21+.14*np.arange(7)[None,:,None]/6); c=(c[:,None]+off).reshape(-1,3)+s.jit(k*7,T,.022,16.); P.append(np.concatenate([c,np.full((len(c),1),.255*fine**.5)],-1)); q=np.repeat(at[nr][:k],7,0); q[:,2]=np.tile(np.arange(7)/6,k); Q.append(q)
+        C=np.stack([X,Y,Z],-1).reshape(-1,3)+s.jit(len(idx)*n,T,.045); fine=float(1-lens.sm(np.log(24.),np.log(56.),np.log(w))); near=np.hypot(m[:,0],m[:,1])<19.; nr=np.repeat(near,n); rad=Bf[...,3].reshape(-1); at=np.zeros((len(C),4)); at[:,0]=1.; at[:,1]=np.where(np.arange(len(C))<n,act*(.35+.65*np.exp(-max(t-.6,0)/1.4)),0.); at[:,3]=np.repeat(s.tone[idx],n)
+        rad=np.where(nr,rad*(1-fine)**.7,rad)
+        if fine>.01: # 近处换成原子
+            for k in np.flatnonzero(near):
+                a=s.At[0 if idx[k]==0 else 1+int(s.var[idx[k]])%5]; c=a[:,:3]*(1. if idx[k]==0 else s.sz[idx[k]]); c=c if idx[k]==0 else c@s.Rm[idx[k]].T; ck,sk=np.cos(an[k]),np.sin(an[k])
+                c=np.stack([m[k,0]+wx[k]+c[:,0]*ck-c[:,1]*sk,m[k,1]+wy[k]+c[:,0]*sk+c[:,1]*ck,c[:,2]+wz[k]+s.dz[idx[k]]*.6],-1); on=((np.abs(c[:,0])<w*.5+.5)&(np.abs(c[:,1])<w*.29+.5)); c=(c+s.jit(len(c),T+k,.012,14.))[on]
+                P.append(np.c_[c,a[on,3]*fine**.5]); q=np.zeros((len(c),4)); q[:,0]=1.; q[:,1]=at[k*n,1]; q[:,3]=s.tone[idx[k]]; Q.append(q)
         P.append(np.concatenate([C,rad[:,None]],-1)); Q.append(at)
         for i in range(16): # 转导蛋白：到场、贴住、裂开、散去
             a=t-s.Gt[i]; come=float(lens.sm(-1.6,-.25,a))
-            if a<-1.6 or s.Gt[i]<1.: continue       # 头三个启动时画面还只有几纳米宽，装不下整个转导蛋白，只看得见它们激起的起伏
+            if a<-1.6: continue
             sp=max(a,0.); go=6.5*(np.sqrt(sp+.09)-.3)+3.2*sp; h=s.Ga[i]+.8*np.sin(T*.7+i); d=np.array([np.cos(s.Ga[i]+.7*np.sin(i)),np.sin(s.Ga[i]+.7*np.sin(i))]); hot=float(np.exp(-max(a,0)/.55)*(a>0)*(1-np.exp(-max(a,0)/.13))); lift=1.1*np.sin(np.pi*come)*(1-come)+1.25*hot; far=s.Gp[i]/(np.hypot(*s.Gp[i])+1e-6)*(1-come)*(.9*w+7.)   # 贴着膜面从画外滑进来，不是凭空长大
             for kk,(bd,sg) in enumerate(((s.al[i%3],1.),(s.be[(i+i//3)%3],-1.))):
                 bd=turnz(bd,s.Ra[i][kk]); c_,s_=np.cos(h),np.sin(h); x=bd[:,0]*c_-bd[:,1]*s_; y=bd[:,0]*s_+bd[:,1]*c_; off=d*sg*(2.15+go*(1.15 if sg>0 else .8)); wob=np.array([np.sin(T*1.9+i*2+sg),np.cos(T*1.6+i*3+sg)])*.35
-                p=np.stack([s.Gp[i,0]+far[0]+off[0]+wob[0]+x,s.Gp[i,1]+far[1]+off[1]+wob[1]+y,bd[:,2]+1.75+lift],-1)+s.jit(len(bd),T+i,.05); P.append(np.c_[p,bd[:,3]]); q=np.zeros((len(p),4)); q[:,0]=2.; q[:,1]=(.45+.80*float(lens.sm(np.log(12.),np.log(34.),np.log(w))))*np.exp(-max(a,0)/.8)*(a>0)*(1-np.exp(-max(a,0)/.12)); q[:,3]=.35+.5*((i*.618)%1); Q.append(q)
+                p=np.stack([s.Gp[i,0]+far[0]+off[0]+wob[0]+x,s.Gp[i,1]+far[1]+off[1]+wob[1]+y,bd[:,2]+1.75+lift],-1)+s.jit(len(bd),T+i,.05); p=np.c_[p,bd[:,3]]
+                if fine>.01: k9=9; o9=s.atoms[(np.arange(len(p))*7+i*31+kk)%len(s.atoms)]; o9=np.concatenate([o9,o9[:,:k9-7]*-.9],1); o9=o9/np.linalg.norm(o9,axis=-1,keepdims=True); c9=(p[:,None,:3]+o9*p[:,3][:,None,None]*(.62+.42*((np.arange(k9)*.618)%1))[None,:,None]).reshape(-1,3); p=np.concatenate([np.c_[p[:,:3],p[:,3]*(1-.30*fine)],np.c_[c9,np.full(len(c9),.20*fine**.5)]])
+                P.append(p); q=np.zeros((len(p),4)); q[:,0]=2.; q[:,1]=(.45+.80*float(lens.sm(np.log(12.),np.log(34.),np.log(w))))*np.exp(-max(a,0)/.8)*(a>0)*(1-np.exp(-max(a,0)/.12)); q[:,3]=.35+.5*((i*.618)%1); Q.append(q)
         for i,c in enumerate(s.Pp): # 磷酸二酯酶：稀疏地伏在膜上
             if abs(c[0])>lim+6 or abs(c[1])>lim*.5625+9: continue
             bd=turnz(s.pd[i%2],s.Rp[i]); b=.10*np.sin(T*.8+i); c_,s_=np.cos(b),np.sin(b); p=np.stack([c[0]+.5*np.sin(T*.9+i)+bd[:,0]*c_-bd[:,1]*s_,c[1]+.5*np.cos(T*.7+2*i)+bd[:,0]*s_+bd[:,1]*c_,bd[:,2]+1.9],-1)+s.jit(len(bd),T+i*1.3,.05); P.append(np.c_[p,bd[:,3]]); q=np.zeros((len(p),4)); q[:,0]=1.55; q[:,3]=(i*.37)%1; Q.append(q)
@@ -116,7 +123,7 @@ class Cascade(Shot):
             sp=ti.pow(ti.max(n.dot(Hv),0.),38.)*.42*R.sh[i,j]+ti.pow(1-n[2],3.)*.26*R.ao[i,j]; e=al*irr*fog*(.55+.45*R.ao[i,j])+sp*mix(.25,1.,prot); e+=.05*sat(A[1])*prot; u=R.xy(i,j); l3=sat(1.6-R.px()/.03*2.6); e*=1+l3*.20*(noise3(v3(u/.030,R.Z[i,j]/.030),85)+.7*noise3(v3(u/.085,R.Z[i,j]/.085),86)); e*=1+(1-prot)*ss(50.,160.,w)*(.34*fbm3(v3(u/38.,1.),87,4,.6)+.26*noise3(v3(u/1.6,2.),88))
             p=R.xy(i,j)/w; v=e*(1.06-.55*p.dot(p)); R.C[i,j]=v3(v*.985,v,v*1.02)
     def frame(s,t,w):
-        nm=w*1e9; R=s.R; k=.170+.08*float(lens.sm(np.log(4.),np.log(60.),np.log(nm)))+.08*float(1-lens.sm(np.log(4.5),np.log(14.),np.log(nm))); zr=4.2; R.begin(nm); P,Q=s.beads(t,nm); R.soft_spheres(P,Q,k,zr)
+        nm=w*1e9; R=s.R; k=.170+.08*float(lens.sm(np.log(4.),np.log(60.),np.log(nm)))-.07*float(1-lens.sm(np.log(6.),np.log(30.),np.log(nm))); zr=4.2; R.begin(nm); P,Q=s.beads(t,nm); R.soft_spheres(P,Q,k,zr)
         G=np.zeros((16,3),np.float32); G[:,:2]=s.Gp; G[:,2]=t-s.Gt; s.lipids(t+3,k,zr,G); R.resolve(k,zr); s.rough(); R.normals(1.); L=(-.78,.50,.62); q=np.hypot(L[0],L[1]); u=nm/1920
         R.shadow(L[0]/q,L[1]/q,L[2]/q*.72,min(7.,nm*.35),1.15,26); R.blur(R.sh,min(.30/nm*R.W,14.)); R.occlude(max(.12,2.5*u),min(5.5,nm*.3),6,1.75); s.light(*L,G,nm); R.th.copy_from(R.t1); R.blur(R.th,.55/nm*R.W if nm<200 else .55/nm*R.W); s.shade(*L,nm,-.8)
         x=R.out(zf=1.0,rng=2.6,cmax=7.*s.K*float(lens.sm(np.log(60.),np.log(5.),np.log(nm)))+.0,free=.7); return x.astype(np.float32)

@@ -14,12 +14,12 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str(ROOT),str(HERE),str(HERE/'shots'),str(HERE/'sims')]
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
 ap.add_argument('--list',action='store_true'); ap.add_argument('--prepare',action='store_true'); ap.add_argument('--adopt',metavar='数据名',help='认领已有的缓存，不再重算；名字用逗号隔开'); ap.add_argument('--frames',metavar='镜头'); ap.add_argument('--peek',nargs='*',metavar='镜头@秒'); ap.add_argument('--assemble',action='store_true'); ap.add_argument('--checks',nargs='?',const='all',metavar='镜头'); ap.add_argument('--still',nargs='*')
-ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；cpu 表示只用处理器'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16')
+ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；cpu 表示只用处理器'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16')
 a=ap.parse_args()
 GPUS=a.gpu.split(',') if a.gpu else [None]
 os.environ.setdefault('TI_SKIP_VERSION_CHECK','ON')
 if a.gpu is not None: os.environ['SHORTS_GPU']='cpu' if a.gpu=='cpu' else 'gpu'; os.environ['CUDA_VISIBLE_DEVICES']='' if a.gpu=='cpu' else a.gpu
-from shortkit.stage import Film, Ctx
+from shortkit.stage import Film, Ctx, Inner
 import numpy as np
 F=Film(HERE); J=F.j; W,H=map(int,(a.res or f"{J['width']}x{J['height']}").split('x')); FPS=a.fps or J['fps']; OUT=Path(a.out); FR=OUT/f'{W}x{H}_{FPS:g}fps'
 def run(script,args,env):
@@ -44,6 +44,8 @@ def sim(k,force=False):
         if not (st.exists() and st.read_text()==want and (CACHE/s['makes']).exists()) or force:
             t0=time.time(); run(s['script'],[x.format(cache=CACHE) for x in s['args']],s.get('env',{})); st.write_text(want); print(f'{k} 用时 {time.time()-t0:.0f} 秒',flush=True)
     finally: lk.unlink(missing_ok=True)
+RG=tuple(float(x) for x in a.range.split('-')) if a.range else None
+def inside(f): return RG is None or RG[0]<=(f+.5)/FPS<RG[1]
 def ready(q): return (HERE/'shots'/(q['module']+'.py')).exists()
 @functools.lru_cache(None)
 def meta(module): # 读镜头脚本顶部的 LOOK（成像参数）和 SIMS（需要的模拟数据），不必导入整个脚本
@@ -56,7 +58,11 @@ for _q in F.shots: J['sims'].update(meta(_q['module'])['SIMS'])
 def load(key):
     q=F.key[key]
     for k in meta(q['module'])['SIMS']: sim(k)
-    return importlib.import_module(q['module']).make(Ctx(F,W,H,FPS),q)
+    return Runner(key)
+class Runner: # 把全片时间换成镜头脚本自己的时钟再去拍
+    def __init__(s,key):
+        q=F.key[key]; f=Inner(F,key); s.rate=(q['src'][1]-q['src'][0])/q['seconds']; s.S=importlib.import_module(q['module']).make(Ctx(f,W,H,FPS),f.key[key]); s.S.rate=s.rate
+    def shoot(s,t): return s.S.shoot(t*s.rate)
 def keys(s): return [q['key'] for q in F.shots if ready(q)] if s=='all' else s.split(',')
 def save(p,im): from shortkit import lumen; t=p.with_suffix('.tmp.exr'); lumen.write_exr(str(t),np.nan_to_num(im,nan=0.,posinf=6e4)); os.replace(t,p)
 def alive(l): # 占位文件的主人还在不在：同一台机器查进程号，别的机器看时间
@@ -74,10 +80,10 @@ def claim(p):
     if l.exists() and not alive(l): l.unlink(missing_ok=True)
     try: fd=os.open(l,os.O_CREAT|os.O_EXCL|os.O_WRONLY); os.write(fd,f'{socket.gethostname()} {os.getpid()}'.encode()); os.close(fd); return True
     except FileExistsError: return False
-def left(key,i=0,n=1): d=FR/key; return [f for f in F.frames(key,FPS) if f%n==i and (a.force or not (d/f'{f:06d}.exr').exists())]
+def left(key,i=0,n=1): d=FR/key; return [f for f in F.frames(key,FPS) if f%n==i and inside(f) and (a.force or not (d/f'{f:06d}.exr').exists())]
 def child(args,gpu=None): # 每个镜头单独开一个进程：显存用完即还，某一段崩溃也不连累后面
     gpu=a.gpu if gpu is None else gpu
-    r=subprocess.run([sys.executable,str(HERE/'render.py'),*args]+sum([[k,str(v)] for k,v in (('--res',f'{W}x{H}'),('--fps',f'{FPS:g}'),('--gpu',gpu),('--part',a.part),('--out',a.out),('--stale',a.stale)) if v is not None],[])+(['--force'] if a.force else [])); return r.returncode
+    r=subprocess.run([sys.executable,str(HERE/'render.py'),*args]+sum([[k,str(v)] for k,v in (('--res',f'{W}x{H}'),('--fps',f'{FPS:g}'),('--gpu',gpu),('--part',a.part),('--out',a.out),('--stale',a.stale),('--range',a.range)) if v is not None],[])+(['--force'] if a.force else [])); return r.returncode
 def missing(sel,part=(0,1)): return {k:len(left(k,*part)) for k in keys(sel) if left(k,*part)}
 def frames(sel):
     if len(GPUS)>1: # 每块显卡一个进程，靠占位文件自动分帧；有进程中途退出就再补一轮
@@ -114,10 +120,10 @@ def frames(sel):
         if m in (5,) or m%30==0: print(f'{key} 第 {f} 帧，已渲 {m}，稳定后 {(time.time()-t1)/(m-1):.2f} 秒/帧',flush=True)
     if m: print(f'{key} 完成 {m} 帧，用时 {time.time()-t0:.0f} 秒',flush=True)
     if err: sys.exit(f'{key} 有 {len(err)} 帧出错：'+'、'.join(map(str,err)))
-def look(key,t): # 该段的成像参数：镜头脚本里的 LOOK={key: {...}}，或随时间变化的关键帧 [[秒, {...}], ...]
+def look(key,t): # t 为段内秒数；该段的成像参数：镜头脚本里的 LOOK={key: {...}}，或随时间变化的关键帧 [[秒, {...}], ...]
     g=meta(F.key[key]['module'])['LOOK'].get(key,{}); b={'ev':0.,'contrast':1.12,'sat':1.}
     if isinstance(g,dict): return {**b,**g}
-    ts=[x[0] for x in g]; ks=set(k for x in g for k in x[1]); return {**b,**{k:float(np.interp(t,ts,[x[1].get(k,b.get(k,0.)) for x in g])) for k in ks}}
+    t=F.clock(key,t); ts=[x[0] for x in g]; ks=set(k for x in g for k in x[1]); return {**b,**{k:float(np.interp(t,ts,[x[1].get(k,b.get(k,0.)) for x in g])) for k in ks}}
 def peek(items):
     if len({x.partition('@')[0] for x in items})>1:
         import queue; from concurrent.futures import ThreadPoolExecutor
@@ -143,17 +149,15 @@ def checks(sel): # 每段取三张（前、中、后），另拼成一页九张�
         I=[cv2.imread(str(OUT/'peek'/f'{k}_{float(f"{x:.2f}"):05.2f}.png')) for x in v]; r=np.hstack([cv2.resize(x,(640,360),interpolation=cv2.INTER_AREA) if x is not None else np.zeros((360,640,3),np.uint8) for x in I]); cv2.putText(r,f"{F.key[k]['no']} {k}",(12,28),0,.8,(255,255,255),2,cv2.LINE_AA); rows.append(r)
     for i in range(0,len(rows),3): f=OUT/'peek'/f'sheet_{i//3+1:02d}.jpg'; cv2.imwrite(str(f),np.vstack(rows[i:i+3]),[1,92]); print(f,flush=True)
     if err: raise err
-def soft(a,b): # 同一幅星空的前后两段（主曝光连续）用平滑叠化；尺度相接的两段用由外向内的嵌套交接
-    S={'planets','nearstars'}; return (F.key[a]['module'] in S and F.key[b]['module'] in S) or F.key[a]['module']==F.key[b]['module'] or F.key[b].get('join')=='fade'
-def fade(a,b,u): u=u*u*(3-2*u); return a*(1-u)+b*u
 def compose(f):
     """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位"""
     from shortkit import grade, lens
-    T=(f+.5)/FPS; L=F.layers(T); im=None; g=None
-    for key,u in L:
-        p=FR/key/f'{f:06d}.exr'; x=grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32); lk=look(key,T-F.key[key]['t0'])
-        if im is None: im,g=x*2**lk['ev'],lk
-        else: im=fade(im,x*2**lk['ev'],u) if soft(L[0][0],key) else lens.nest(im,x*2**lk['ev'],u); g={k:g[k]*(1-u)+lk[k]*u for k in g}
+    T=(f+.5)/FPS; L=F.layers(T); X=[]
+    for key,_ in L: p=FR/key/f'{f:06d}.exr'; lk=look(key,T-F.key[key]['t0']); X.append(((grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32))*2**lk['ev'],lk))
+    im,g=X[0]
+    if len(L)>1:
+        a0,a1=L[1][1]; u=(T-a0)/(a1-a0); R=1.30/.45*F.width(a0)/F.width(T); v=float(np.clip((u-.6)/.4,0,1)); k=float(np.clip(u*1.4,0,1)); k=k*k*(3-2*k)
+        im=lens.nest(im,X[1][0],R,seed=F.key[L[1][0]]['no'],gone=1-v*v*(3-2*v)); g={n:g[n]*(1-k)+X[1][1][n]*k for n in g}
     g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); return v*float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1))   # 片头淡入，片尾收黑
 def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一份
     import shutil
@@ -161,7 +165,7 @@ def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一�
     try: import imageio_ffmpeg; return imageio_ffmpeg.get_ffmpeg_exe()
     except ImportError: sys.exit('找不到 ffmpeg：请安装它，或运行 python -m pip install imageio-ffmpeg')
 def assemble():
-    from concurrent.futures import ProcessPoolExecutor; N=int(round(F.seconds*FPS)); mp=OUT/f'{a.name}_{W}x{H}_{FPS:g}fps.mp4'; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists()]
+    from concurrent.futures import ProcessPoolExecutor; fs=[f for f in range(int(round(F.seconds*FPS))) if inside(f)]; N=len(fs); mp=OUT/f"{a.name}_{W}x{H}_{FPS:g}fps{'_'+a.range+'s' if a.range else ''}.mp4"; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists() and RG is None]
     cmd=[ffmpeg(),'-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb48le','-s',f'{W}x{H}','-r',f'{FPS:g}','-i','-']
     for x in aud: cmd+=['-i',str(x)]
     if aud: cmd+=['-filter_complex',''.join(f'[{i+1}:a]' for i in range(len(aud)))+f'amix=inputs={len(aud)}:normalize=0[a]','-map','0:v','-map','[a]','-c:a','aac','-b:a','320k']
@@ -170,16 +174,16 @@ def assemble():
     if m: print('注意：缺这些帧，用黑场占位：'+'，'.join(f'{k} {n}' for k,n in m.items()),flush=True)
     p=subprocess.Popen(cmd,stdin=subprocess.PIPE); t0=time.time(); small=[]
     with ProcessPoolExecutor(max(1,min(os.cpu_count()-1,16))) as ex:
-        for i,b in enumerate(ex.map(_enc,range(N),chunksize=4)):
+        for i,b in enumerate(ex.map(_enc,fs,chunksize=4)):
             p.stdin.write(b); v=np.frombuffer(b,'<u2').reshape(H,W,3)[...,1]; h,w=H//8*8,W//8*8; small.append((v[:h,:w].reshape(h//8,8,w//8,8).mean((1,3))/65535).astype(np.float32))
             if i%300==0: print(f'合成 {i}/{N}  {time.time()-t0:.0f} 秒',flush=True)
     p.stdin.close(); p.wait(); print('完成',mp,'音轨',[x.name for x in aud] or '无')
-    scan(small,mp.with_suffix('.csv'))
-def scan(S,out): # 逐帧量亮度和相邻帧差，挑出突然的一跳：可能是闪烁、断帧或没接好的交接
+    scan(small,mp.with_suffix('.csv'),fs)
+def scan(S,out,fs): # 逐帧量亮度和相邻帧差，挑出突然的一跳：可能是闪烁、断帧或没接好的交接
     m=np.array([x.mean() for x in S]); d=np.r_[0,[np.abs(b-a).mean() for a,b in zip(S,S[1:])]]; q=np.array([np.median(np.r_[d[max(i-4,1):i],d[i+1:i+5]]) if i else 0 for i in range(len(d))]); r=d/(q+.0015)
-    L=[''.join(k if not j else '|'+k for j,(k,_) in enumerate(F.layers((i+.5)/FPS))) for i in range(len(S))]
-    out.write_text('帧,秒,镜头,平均亮度,与上一帧之差,相对前后的倍数\n'+'\n'.join(f'{i},{(i+.5)/FPS:.2f},{L[i]},{m[i]:.4f},{d[i]:.4f},{r[i]:.1f}' for i in range(len(S))),encoding='utf-8-sig'); I=[i for i in np.argsort(-r) if r[i]>2.5 and d[i]>.008][:40]
-    print('突变最大的帧（对照画面看是不是有意的切换）：' if I else '没有发现突变的帧'); [print(f'  第 {i} 帧 {(i+.5)/FPS:.2f} 秒 {L[i]} 亮度 {m[i]:.3f} 帧差 {d[i]:.3f}，是前后的 {r[i]:.1f} 倍') for i in sorted(I)]
+    L=[''.join(k if not j else '|'+k for j,(k,_) in enumerate(F.layers((i+.5)/FPS))) for i in fs]
+    out.write_text('帧,秒,镜头,平均亮度,与上一帧之差,相对前后的倍数\n'+'\n'.join(f'{fs[i]},{(fs[i]+.5)/FPS:.2f},{L[i]},{m[i]:.4f},{d[i]:.4f},{r[i]:.1f}' for i in range(len(S))),encoding='utf-8-sig'); I=[i for i in np.argsort(-r) if r[i]>2.5 and d[i]>.008][:40]
+    print('突变最大的帧（对照画面看是不是有意的切换）：' if I else '没有发现突变的帧'); [print(f'  第 {fs[i]} 帧 {(fs[i]+.5)/FPS:.2f} 秒 {L[i]} 亮度 {m[i]:.3f} 帧差 {d[i]:.3f}，是前后的 {r[i]:.1f} 倍') for i in sorted(I)]
 def _enc(f): return (compose(f)*65535+.5).astype('<u2').tobytes()
 def still(i):
     s=J['stills'][i]; exr=OUT/f'{i}_{W}x{H}.exr'; png=exr.with_suffix('.png'); OUT.mkdir(exist_ok=True)

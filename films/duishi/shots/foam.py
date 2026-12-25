@@ -59,7 +59,7 @@ class Foam(Shot):
     def shoot(s,t): T=s.shot['t0']+t; d=.25/s.ctx.fps; f=s.ctx.film; return lens.zoomblur(np.asarray(s.frame(t,f.width(T)),np.float32),2.**(s.L(T+d)-s.L(T-d)))
     def frame(s,t,w):
         T=s.shot['t0']+t; calm=float(lens.sm(0.,12.5,np.log10(w/1e-33))); sink=float(lens.sm(10.6,14.6,T))
-        for i,x in enumerate((s.L(T),T*.42,.009+.991*(1-calm)**1.7,.42*calm,1+1.9*sink,.28-.33*sink)): s.v.P[i]=x
+        for i,x in enumerate((s.L(T),T*.42,.030+.970*(1-calm)**1.7,.42*calm,1+1.9*sink,.28-.33*sink)): s.v.P[i]=x
         im=s.v.render(sig=30.,key=3.6,amb=.09,ms=.16,rim=1.6,zf=.10-.20*sink,coc=.0095,fog=3.4)
-        X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.020+.004*calm)*(1.1-.45*np.hypot(X+.25,Y)); o=silver(im[...,0]+base*im[...,3]); m=float(np.log(.225)*(1-lens.sm(12.2,15.2,T))+np.log(.026)*lens.sm(12.2,15.2,T)); return o*float(np.clip((np.exp(m)/max(o.mean(),1e-4))**.6,.6,1.7))   # 底片密度大致稳住，自然起伏只留四成
+        X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.020+.004*calm)*(1.1-.45*np.hypot(X+.25,Y)); o=silver(im[...,0]+base*im[...,3]); m=float(np.log(.225)*(1-lens.sm(11.8,15.8,T))+np.log(.062)*lens.sm(11.8,15.8,T)); return o*float(np.clip((np.exp(m)/max(o.mean(),1e-4))**.6,.6,1.7))   # 底片密度大致稳住，自然起伏只留四成
 make=Foam

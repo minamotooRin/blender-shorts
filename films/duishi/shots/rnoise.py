@@ -65,3 +65,14 @@ def worley2(p,s,jit=1.):
         if e<a: b=a; a=e; h=X.rnd2(I[0]+x,I[1]+y,s+2); d=w
         elif e<b: b=e
     return tm.vec4(a,b,h,0.),d
+@ti.real_func
+def _r2l(p:V2,s:ti.i32,px:ti.f32,n:ti.i32,g:ti.f32,lac:ti.f32)->ti.f32:
+    r=0.; a=1.; f=1.; w=1.; t=0.
+    for o in range(n):
+        k=X.sat(1.6-px*f*3.2); v=.42
+        if k>0.: v=1-ti.abs(_n2(X.rot2(p*f,o*2.4)+ti.cast(o,ti.f32)*V2(3.13,9.71),s+o))*1.6; v=ti.max(v,0.); v=.42+(v*v-.42)*k
+        r+=a*w*v; w=X.sat(v*1.7); t+=a; a*=g; f*=lac
+    return r/t
+@ti.func
+def ridge2l(p,s,px,n,g=.5,lac=2.07): # 带细节限制：比像素还细的倍频收敛到平均值，推拉时不闪烁
+    return _r2l(p,s,px,n,g,lac)

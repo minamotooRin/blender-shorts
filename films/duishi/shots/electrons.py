@@ -4,7 +4,7 @@
 import numpy as np, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import *
 import retinal_mol as mol
-LOOK={'electrons':[[0,{'ev':-.15,'contrast':1.22}],[7,{'ev':-.2,'contrast':1.22}]]}
+LOOK={'electrons':[[0,{'ev':.1,'contrast':1.18}],[2.4,{'ev':-.15,'contrast':1.22}],[7.9,{'ev':-.2,'contrast':1.22}]]}
 E=lambda a,b,t:float(lens.sm(a,b,t))
 @ti.data_oriented
 class Cloud(Silver):
@@ -38,8 +38,9 @@ class Electrons(Shot):
     def frame(s,t,w):
         X,Z,B,ph,nn=s.mol; f=w/1e-10; T=s.shot['t0']+t; u=X+.02*np.sin(np.outer(T*2.1+np.arange(len(X))*1.7,[1,1.3,.8])); s.v.X.from_numpy(np.concatenate([u,ph[:,None]],1).astype(np.float32)); s.v.Nn.from_numpy(nn.astype(np.float32))
         lk=np.log2(5.2/f)+.1; j=np.floor(lk); breath=1+.10*np.sin(T*1.9)                                   # 层的疏密跟着画面走：每拉远一倍，相邻两层并成一层
-        for i,x in enumerate((f,T*.8,.10,1.15*(1-E(2.2,4.6,f)),np.log2(f),(.50*2**j),lk-j,1-.6*E(3.8,5.,f),E(-.5,1.0,t)*breath,.04+.40*E(.9,3.6,f),1-.80*E(5.7,7.0,t))): s.v.P[i]=float(x)
+        for i,x in enumerate((f,T*.8,.10,1.15*(1-E(2.2,4.6,f)),np.log2(f),(.50*2**j),lk-j,1-.6*E(3.8,5.,f),E(.15,2.1,t)*breath,.04+.40*E(.9,3.6,f),1-.80*E(6.6,7.9,t))): s.v.P[i]=float(x)
         # 末尾颗粒细到分不清，融成下一段平滑的密度面
-        im=s.v.render(sig=62.,key=2.5-1.15*E(1.3,3.4,f),amb=.05,ms=.06,rim=.8,zf=float(.0+.10*E(.9,3.6,f)),coc=.018,fog=3.0-1.0*E(.9,3.6,f),lam=.80,lsig=14.); Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.014*(1.1-.45*np.hypot(Xg+.25,Yg))
-        c=im[...,0]+base*im[...,3]; d=2.1*max(s.K,.5)/s.W; c=c+.95*np.exp(-(Xg*Xg+Yg*Yg)/(d*d))*(1-E(.6,2.2,f)); return silver(c)
+        im=s.v.render(sig=62.,key=2.5-1.15*E(1.3,3.4,f),amb=.05,ms=.06,rim=.8,zf=float(.0+.10*E(.9,3.6,f)),coc=.018,fog=3.0-1.0*E(.9,3.6,f),lam=.80,lsig=14.); Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg))
+        r=np.hypot(Xg,Yg)*f*1e5/2/9300.; mist=.085*E(np.log(1500),np.log(2.6e4),np.log(f*1e5))*np.exp(-2*r)*(1-E(.5,2.6,t)); c=im[...,0]+(base+mist)*im[...,3];   # mist：还分不清颗粒时，电子云就是上一段那层匀雾，颗粒从雾里析出来
+        d=2.1*max(s.K,.5)/s.W; c=c+.95*np.exp(-(Xg*Xg+Yg*Yg)/(d*d))*(1-E(.6,2.2,f)); return silver(c)
 make=Electrons

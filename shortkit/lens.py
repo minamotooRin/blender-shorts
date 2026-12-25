@@ -69,6 +69,15 @@ def galaxies(img,G,px,cx=0.,cy=0.,smin=.55):
                     else: I=np.exp(-3.67*(np.sqrt(q)-1))*.6
                     I*=G[g,6]*f*min(1.,(6-q)*2)
                     for c in range(3): img[i,j,c]+=I*G[g,7+c]
-def nest(inner,outer,u,soft=.42):
-    """两个尺度的画面交接：小尺度的画面留在中心，边界随 u（0→1）收向中心"""
-    h,w=inner.shape[:2]; X,Y=np.meshgrid((np.arange(w)+.5-w/2)/(w/2),(np.arange(h)+.5-h/2)/(w/2)); r=np.sqrt(X*X+Y*Y)/1.147; e=(1+soft)*(1-u); m=1-sm(e-soft,e+1e-3,r); return inner*m[...,None]+outer*(1-m[...,None])
+def nest(inner,outer,R,seed=0,soft=.55,gone=1.):
+    """空间套合：小尺度的画面留在它的真实位置继续缩小，大尺度的结构从画面边缘包进来。
+    R：套合边界的半径（以半个画面宽为 1），由变焦决定，在世界里固定不动。边界不是正圆，外层亮的、有细节的结构会先探进来；
+    两层的明暗和色彩先在大范围里对齐，再拼细节，所以看不出接缝。gone：内层最后还剩多少"""
+    h,w=inner.shape[:2]; X,Y=np.meshgrid((np.arange(w)+.5-w/2)/(w/2),(np.arange(h)+.5-h/2)/(w/2)); r=np.sqrt(X*X+Y*Y)+1e-6; a=np.arctan2(Y,X); g=np.random.default_rng(seed); wob=sum(np.cos(k*a+g.uniform(0,6.28))*g.uniform(.4,1.)/k**.8 for k in (2,3,5,7,11,16))*.10
+    if R*(1-soft)*(1-.25)>1.16: return inner
+    if R<.012: return outer
+    gone=gone*float(sm(.012,.05,R))   # 缩到几个像素以后不再留痕
+    sg=max(R*.16*w/2,1.5); lb=lambda im,s: blur(im,s); lo=outer.mean(-1); d=lo-lb(lo.astype(np.float32),max(sg*.8,2.)); d=np.clip(d/(np.abs(d).mean()*3+1e-5),-1,1)
+    q=r/R*(1+wob)+.22*d*sm(.25,.6,r/R); M=(1-sm(1-soft,1.,q))*gone; M2=(1-sm(.10,1.35,r/R))*gone
+    m=(r<R*1.05).astype(np.float32); k=np.maximum(lb(m,sg),.02); La=lb(inner*m[...,None],sg)/k[...,None]+1e-4; Lb=lb(outer,sg)+1e-4; Lt=np.exp(np.log(La)*M2[...,None]+np.log(Lb)*(1-M2[...,None]))
+    return (inner*np.clip(Lt/La,.35,2.8)*M[...,None]+outer*np.clip(Lt/Lb,.35,2.8)*(1-M[...,None])).astype(np.float32)

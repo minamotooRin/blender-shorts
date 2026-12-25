@@ -216,7 +216,7 @@ class Earth(Shot,Isles):
                     ml_=ti.asin(ti.max(ti.min(Pn.dot(Mp),1.),-1.))*57.29578; lo2=ti.atan2(P[1],P[0])-2.4783675; lo2-=6.2831853*ti.floor(lo2/6.2831853+.5); la2=ti.asin(ti.max(ti.min(P[2]/ti.max(P.norm(),1e-6),1.),-1.))
                     if on and ml_>62 and ml_<78: rgb+=s.aurora(ml_,lo2,tm,ps)*nig
                     # 气辉层里的重力波：从每处雷暴上空一圈圈荡开（约 90 公里高，绿光）
-                    if agw>0. and on: rgb+=s.airwaves(P,ps,tm)*agw*nig
+                    pass   # 气辉里的同心波纹已删：拉远时会被看成摩尔纹
                     acc+=rgb
             s.img[y,x]=acc/(K1*K1)
     @ti.func

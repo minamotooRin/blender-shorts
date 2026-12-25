@@ -64,7 +64,7 @@ class Gluon(Shot):
         fa=1-.99*E(9.7,11.5,t); L=[(p,q_,(r[0],r[1],r[2]*fa,r[3])) for p,q_,r in L]                                         # 快门变长后，单个的管子也平均掉
         ends=[q[0],q[1],q[2]]+([J+d*a,J+d*b] if snap>0 else [])
         L+=[(c,c+1e-4,(.135*(1. if i<3 else .30+.70*rec),1.,1.-.99*E(9.8,11.6,t),0)) for i,c in enumerate(ends[:s.v.n-len(L)])]; e=.04+.96*E(3.4,6.2,t); g=E(3.0,5.2,t); L=[(p,q_,(r[0],e,r[2]*g,r[3])) for p,q_,r in L]; v.lines(L)   # e：画面里容得下管子以后，周围的真空才安静下来
-        av=E(9.9,11.8,t); amp=E(-.5,2.8,t)*(1-av)*(1-.62*E(4.2,7.,t)*(1-E(9.6,10.6,t))); c0=(q[0]+q[1]+J+d*.22)/4*(1-av)                    # av：快门变长，涨落平均掉
+        av=E(9.9,11.8,t); amp=E(-1.9,1.9,t)*(1-av)*(1-.62*E(4.2,7.,t)*(1-E(9.6,10.6,t))); c0=(q[0]+q[1]+J+d*.22)/4*(1-av)                    # av：快门变长，涨落平均掉
         for i,x in enumerate((np.log2(f),t*.55,f,1.28+.4*(1-E(-.8,1.8,t))+.35*E(4.,6.5,t),amp,av*1.15,max(.75,R/(.19*f)),-2.0,*c0)): v.P[i]=float(x)
-        im=v.render(sig=17.,key=2.35,amb=.08,ms=.16,rim=.7,zf=.11,coc=.010,fog=3.6,lam=1.); X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.013+.004*amp)*(1.1-.45*np.hypot(X+.25,Y)); return silver(im[...,0]+base*im[...,3])
+        im=v.render(sig=17.,key=2.35,amb=.08,ms=.16,rim=.7,zf=.11,coc=.010,fog=3.6,lam=1.); X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.013+.004*amp+.020*(1-E(-1.1,1.6,t)))*(1.1-.45*np.hypot(X+.25,Y)); return silver(im[...,0]+base*im[...,3])
 make=Gluon

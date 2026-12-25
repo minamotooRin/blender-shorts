@@ -3,10 +3,10 @@
 import numpy as np, cv2
 from shortkit import lens
 from gal_field import *; from gal_field import _fb
-XY=(3278.8-6.9,1389.3+4.5)   # 在主画面里的真实投影位置
+XY=XYC   # 相对太阳的真实投影位置
 A4889,A4874=(124.8,-3.),(-82.6,-38.)
 class Coma:
-    def __init__(s,n=1050,seed=19):
+    def __init__(s,n=2400,seed=19):
         r=np.random.default_rng(seed); rc=290.; u=r.random(n); R=np.minimum(rc*np.sqrt((1-u*.985)**(-1.15)-1),3400.); c=r.uniform(-1,1,n); p=r.uniform(0,2*np.pi,n); q=np.sqrt(1-c*c); X=np.stack([q*np.cos(p)*1.15,q*np.sin(p)*.9,c],-1)*R[:,None]; sg=1.0227*.98*(1+R/900.)**-.25; V=r.normal(0,1,(n,3))*sg[:,None]
         sp=(R>520)&(r.random(n)<.62)|(r.random(n)<.05); V[sp]=-.55*X[sp]/R[sp,None]*1.3+V[sp]*.75; s.n=n; dt=10.; s.t0=-300.; P=[X.copy()]; ac=lambda X:-X/( (X**2).sum(-1,keepdims=True)+260.**2)*2.15*1.0227**2
         for k in range(100): V=V+ac(X)*dt/2; X=X+V*dt; V=V+ac(X)*dt/2; P.append(X.copy())
@@ -14,9 +14,13 @@ class Coma:
         B=cat(2,1,1.,far=0.,fe=1.); B[:,2]=(21.,25.); B[:,6]=(3.9,3.1); B[:,3:5]=[[.98,.17],[.94,.34]]; B[:,5]=(.68,.84); B[:,15:18]=C(1.05,.76,.47); B[:,18]=0; B[:,0]=(A4889[0],A4874[0]); B[:,1]=(A4889[1],A4874[1]); s.B=B; s.r=r.normal(0,1,(16,70,2)); s.f=r.pareto(1.5,(16,70))+.2
     def pos(s,ma): k=np.clip((ma-s.t0)/s.dt,0,len(s.P)-1.001); i=int(k); f=k-i; return s.P[i]*(1-f)+s.P[i+1]*f,(s.P[i+1]-s.P[i])/s.dt
     def members(s,o,px,ma,cx=0.,cy=0.,K=1.,gain=1.):
-        p,v=s.pos(ma); G=s.G.copy(); G[:,0]=p[:,0]; G[:,1]=p[:,1]; G[:,20]=gain; W,H=o.shape[1],o.shape[0]; h=blur_icl(o,px,cx,cy,gain); B=s.B.copy(); B[:,20]=gain; draw(o,G,px,cx,cy); draw(o,B,px,cx,cy,ext=9.)
+        p,v=s.pos(ma); G=s.G.copy(); G[:,0]=p[:,0]; G[:,1]=p[:,1]; G[:,20]=gain; W,H=o.shape[1],o.shape[0]; m=max(px*W/5000.,1.)**.6; G[:,2]*=m; h=blur_icl(o,px,cx,cy,gain*m**.5); B=s.B.copy(); B[:,2]*=m**.5; B[:,20]=gain;   # 画面越宽，成员画得相对越大一点，免得缩进一个像素里；看上去仍然一直在缩小
+        draw(o,G,px,cx,cy); draw(o,B,px,cx,cy,ext=9.)
         for q,i in enumerate(s.sp): # 被吹出来的气体尾巴：一串新星团和电离氢的细丝
             d=-v[i,:2]; l=np.linalg.norm(v[i])+1e-6; m=np.hypot(*d)+1e-6; d=d/m; L=95.*m/l; a=(np.arange(70)+.5)/70; wd=(1.2+7.5*a**.8); x=p[i,0]+d[0]*a*L-d[1]*wd*s.r[q,:,0]*.55; y=p[i,1]+d[1]*a*L+d[0]*wd*s.r[q,:,0]*.55; X=(x-cx)/px+W/2; Y=H/2-(y-cy)/px; f=np.minimum(s.f[q],5)*np.exp(-a*2.3)*.16*gain; pk=(s.r[q,:,1]>.35)[:,None]; c=np.where(pk,C(1.15,.42,.62),C(.52,.74,1.2)); lens.stars(o,X,Y,c*(f*.7)[:,None]/px**1.2,max(.6*K,.5)); lens.stars(o,X,Y,c*(f*2.2)[:,None]/px**1.2,np.clip(2.4*wd/px*.35,.6,30))
+    def paint(s,o,fw,ma,K,gain=1.):
+        """在主画面里的样子：以太阳为中心、宽 fw（kpc）的画面上，画在真实位置"""
+        W=o.shape[1]; s.members(o,fw/W,ma,-XY[0],-XY[1],K,gain)
     def lensmap(s,X,Y):
         """透镜方程：像面坐标 → 源面坐标"""
         ax=np.zeros_like(X); ay=np.zeros_like(Y)
