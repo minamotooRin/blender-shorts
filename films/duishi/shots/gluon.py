@@ -38,7 +38,7 @@ class Gluon(Shot):
     def setup(s): lumen.init(); s.v=Vacuum(s.W,s.H,zh=.26,steps=int(np.clip(80+100*s.W/1920,80,240)))
     def frame(s,t,w):
         f=w/1e-15; v=s.v; J=np.array([-.24,-.23,-.0]); wob=lambda i:.022*np.array([np.sin(2.1*t+i*2.),np.cos(1.7*t+i*1.3),np.sin(1.3*t+i)]); J=J+wob(5)
-        pull=E(6.6,9.0,t); snap=E(9.05,9.15,t); rec=E(9.08,10.4,t)                         # 拉远、断开、回缩
+        pull=E(6.5,8.97,t); snap=float(t>8.99); rec=snap*(.10+.90*(1-np.exp(-max(t-9.,0)/.36)))                        # 拉远、断开、回缩
         q=[np.array([-.50,-.38,.02])+wob(0),np.array([-.26,.19,.05])+wob(1),np.array([.13,-.27,.0])+wob(2)+pull*np.array([.72,.36,.03])]; d=q[2]-J; ln=np.linalg.norm(d); d/=ln; br=.50*ln; g=.5*rec
         R=.15; L=[(q[0],J,(R,1.,.10,0)),(q[1],J,(R,1.,.10,0))]
         r2=R*(1-.42*pull*(1-snap)); ten=.14+1.5*pull**2*(1-snap)
@@ -46,7 +46,7 @@ class Gluon(Shot):
         else: a=br-(br-.22)*rec; b=br+(ln-.16-br)*rec; L+=[(J,J+d*a,(R*(1-.35*(1-rec)),1.,.5*(1-rec)+.1,0)),(J+d*b,q[2],(R*(1-.35*(1-rec)),1.,.5*(1-rec)+.1,0))]
         ends=[q[0],q[1],q[2]]+([J+d*a,J+d*b] if snap>0 else [])
         L+=[(c,c+1e-4,(.085,1.,1.5*(1-.93*E(9.8,11.6,t)),0)) for c in ends[:s.v.n-len(L)]]; v.lines(L)
-        av=E(9.9,11.8,t); amp=E(-1.2,1.6,t)*(1-av); c0=(q[0]+q[1]+J+d*.22)/4*(1-av)                    # av：快门变长，涨落平均掉
+        av=E(9.9,11.8,t); amp=E(-.5,2.8,t)*(1-av); c0=(q[0]+q[1]+J+d*.22)/4*(1-av)                    # av：快门变长，涨落平均掉
         for i,x in enumerate((np.log2(f),t*.55,f,.95+.5*(1-E(-.8,1.8,t)),amp,av*1.15,0,-2.0,*c0)): v.P[i]=float(x)
         im=v.render(sig=17.,key=2.9,amb=.10,ms=.20,rim=.7,zf=.0,coc=.024,fog=3.2,lam=1.); X,Y=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=(.013+.004*amp)*(1.1-.45*np.hypot(X+.25,Y)); return silver(im[...,0]+base*im[...,3])
 make=Gluon

@@ -87,7 +87,7 @@ class Saturn(Globe): # 环面：太阳在另一侧，光从背后透来；环影
             if P.dot(L)*P[2]>0: I=.55*a/(a+b)*(1-ti.exp(-t*(1/a+1/b)))
             else: I=1.75*a/ti.max(b-a,.02)*(ti.exp(-t/b)-ti.exp(-t/a))+.020*(1-ti.exp(-t/b))
             k=1/(1-s.flat)**2-1; A=1+k*L.dot(P)**2; B=2*(Q.dot(L)+k*Q.dot(P)*L.dot(P)); C_=Q.dot(Q)-1; D=B*B-4*A*C_
-            if D>0 and (-B+ti.sqrt(D))>0: d=1-ss(0.,.02,ti.sqrt(D)); d=ti.max(d,.012)
+            if D>0 and (-B+ti.sqrt(D))>0: d=1-ss(0.,.16,ti.sqrt(D)); d=ti.max(d,.085)      # 本影里还有土星夜侧和对面环面漫过来的一点光
             al=1-ti.exp(-t/b); I=ti.max(I,0.)*d
         return z,al,I,r
     @ti.func
@@ -132,13 +132,13 @@ class Sun(Globe): # 米粒组织、黑子、临边昏暗；边缘外是色球针
     def shade(s,X,Y,px,T):
         r=ti.sqrt(X*X+Y*Y); o=v3(0.,0.,0.); c=0.; az=ti.atan2(Y,X)
         if r<1+px*2:
-            z=ti.sqrt(ti.max(1-r*r,0.)); N=v3(X,Y,z); f=px/ti.max(z,.12); G=420.; vis=sat(1.5-f*G*1.1); g=0.
+            z=ti.sqrt(ti.max(1-r*r,0.)); N=v3(X,Y,z); f=px/ti.max(z,.12); G=520.; vis=sat(1.55-f*G*2.2); g=0.
             if vis>0.:
-                q=N*G; q+=v3(noise3(q*.3+v3(0,0,T*.5),5),noise3(q*.3+v3(9,0,T*.5),6),noise3(q*.3+v3(0,9,T*.5),7))*.8; w=worley3(q+v3(0,0,T*.35),17,.95); edge=ss(.0,.26,w[1]-w[0]); g=(edge*.62-.42+.30*(w[2]-.5)+.16*noise3(q*3.+v3(0,0,T),8))*vis
-            sg=noise3(N*52.+v3(0,0,T*.08),9)*.10+fbm3(N*13.,10,3,.5)*.10; I=1+g+sg; sp=0.; fac=0.
+                q=N*G; q+=v3(noise3(q*.3+v3(0,0,T*.5),5),noise3(q*.3+v3(9,0,T*.5),6),noise3(q*.3+v3(0,9,T*.5),7))*.8; w=worley3(q+v3(0,0,T*.35),17,.95); edge=ss(.02,.24,w[1]-w[0]); g=(edge*.40-.31+.13*(w[2]-.5)-.10*w[0]+.05*noise3(q*3.+v3(0,0,T),8))*vis
+            sg=noise3(N*52.+v3(0,0,T*.08),9)*.055+fbm3(N*13.,10,3,.5)*.05; I=1+g+sg; sp=0.; fac=0.
             for k in ti.static(range(5)):
                 d=v3(*((-.30,.34,.89),(-.22,.37,.90),(.42,-.28,.86),(.50,-.25,.83),(.12,.30,.947))[k]).normalized(); s_=(.030,.016,.024,.012,.008)[k]; e=ti.acos(sat(N.dot(d)))/s_; a2=ti.atan2((N-d).dot(v3(0,1,0)),(N-d).dot(v3(1,0,0))); e*=1+.34*noise3((N-d)/s_*.75+v3(k*3.,0,0),12)+.16*noise3((N-d)/s_*2.3,13); rk=ti.max(e,.25)*(26. if k<3 else 14.); fil=ridge3(v3(ti.cos(a2)*rk/ti.max(e,.25),ti.sin(a2)*rk/ti.max(e,.25),e*1.6-T*.12),14+k,3,.6); u=1-ss(.36,.50,e+.16*(fil-.5)); pn=(1-ss(.90,1.06,e+.20*(fil-.5)))*(1-u); sp=ti.max(sp,u*(.93-.10*fil)+pn*(.40-.85*(fil-.45)*vis)); fac+=ti.exp(-(e/3.4)**2)*sat(ridge3(N*85.+v3(0,0,T*.1),18,4,.6)*1.7-.55)
-            I=I*(1-sat(sp)); mu=z; ld=v3(1-.42*(1-mu)-.10*(1-mu)**2,1-.60*(1-mu)-.12*(1-mu)**2,1-.78*(1-mu)-.12*(1-mu)**2); I+=fac*.30*(1-mu)*1.4*(1-sat(sp)); col=mix(v3(1.06,.33,.05),v3(1.08,.76,.36),ss(.20,1.35,I)); o=col*ti.pow(ti.max(I,0.),1.7)*ti.max(ld,.10)*.80; c=sat((1-r)/px+.5); o*=c
+            I=I*(1-sat(sp)); mu=z; ld=v3(1-.42*(1-mu)-.10*(1-mu)**2,1-.60*(1-mu)-.12*(1-mu)**2,1-.78*(1-mu)-.12*(1-mu)**2); I+=fac*.30*(1-mu)*1.4*(1-sat(sp)); col=mix(mix(v3(1.02,.30,.06),v3(1.16,.60,.17),ss(.08,.55,I)),v3(1.08,.92,.68),ss(.58,1.04,I)); o=col*ti.pow(ti.max(I,0.),1.45)*ti.max(ld,.08)*.84; c=sat((1-r)/px+.5); o*=c
         if r>1-px*2:
             h=r-1; w=1-c; sp2=ridge2(v2(az*330.,h*70.-T*.35),27,3,.6); ch=ti.exp(-ti.max(h-.004*sp2,0.)/.0032)*(.55+.9*sp2); o+=v3(1.35,.36,.16)*ch*1.5*w; pr=0.
             for k in ti.static(range(4)):
@@ -233,7 +233,7 @@ class Arrokoth: # 两瓣贴在一起的雪人形小天体；半径单位 17 千�
 class Bubble: # 日球层：终端激波约 90、日球层顶约 122 天文单位；迎风面圆，背风面拖长。亮度为转译
     def __init__(s,W,H,tab): s.fW,s.fH=W,H; k=2 if W>=640 else 1; s.W,s.H=W//k,H//k; s.im=ti.Vector.field(3,ti.f32,(s.H,s.W)); s.nose=v3(*[float(v) for v in tab['pole_nose']/np.linalg.norm(tab['pole_nose'])])
     @ti.kernel
-    def _d(s,x0:ti.f32,y0:ti.f32,px:ti.f32,T:ti.f32,nose:v3,K:ti.f32): # 单位 100 天文单位
+    def _d(s,x0:ti.f32,y0:ti.f32,px:ti.f32,T:ti.f32,nose:v3,K:ti.f32,hit:ti.f32): # 单位 100 天文单位
         a=nose.cross(v3(0,0,1.)).normalized(); b=nose.cross(a)
         for y,x in s.im:
             X,Y=(x+.5-x0)*px,(y0-y-.5)*px; o=v3(0.,0.,0.); j=rnd2(x,y,3); N=80; Z=5.2; dz=2*Z/N; r2=X*X+Y*Y
@@ -241,9 +241,9 @@ class Bubble: # 日球层：终端激波约 90、日球层顶约 122 天文单�
                 for k in range(N):
                     u=((k+j)/N*2-1); z=Z*u*ti.abs(u); wz=dz*2*ti.abs(u)+.004; p=v3(X,Y,z); r=p.norm()+1e-3; c=p.dot(nose)/r; th=p-nose*p.dot(nose); br=1+.030*ti.sin(T*.62)+.02*ti.sin(T*.37+2.*c); fl=ti.pow(ti.max(.5+.5*c,0.),.55); hp=1.22*br/ti.max(.34+.66*fl,.2); ts=.90*br*(1+.34*(1-fl)); q=v3(p.dot(a),p.dot(b),p.dot(nose)); n=fbm3(q*1.5+v3(0,0,T*.05),5,4,.55); hp*=1+.045*n*(1.4-c); e=(r-hp)/hp
                     tail=ti.exp(-ti.max(-p.dot(nose)-1.6,0.)/1.3); f1=ti.exp(-(e/(.028 if e>0 else .075))**2)*(.55+.9*ridge3(q*2.6+v3(0,0,T*.10),17,4,.55)); f2=ti.exp(-((r-ts*(1+.10*n))/.075)**2)*.13*(.4+1.2*sat(.5+n)); f3=(r<hp)*(r>ts)*(.10+.34*sat(n+.25*fbm3(q*5.,25,3,.55)+.1)); wall=ti.exp(-((e-.17-.05*n)/.13)**2)*ss(-.15,1.,c)*(.10+.10*n)
-                    o+=(v3(.60,.76,1.04)*f1*.95+v3(.78,.76,1.0)*f2+v3(.50,.58,.92)*f3*.50)*tail*wz+v3(1.05,.62,.50)*wall*wz
+                    o+=(v3(.60,.76,1.04)*f1*.95+v3(.78,.76,1.0)*f2+v3(.50,.58,.92)*f3*.50)*tail*wz*(.62+.38*hit)+v3(1.05,.62,.50)*wall*wz*(.10+1.15*hit)
             s.im[y,x]=o*.105*K
-    def draw(s,m,T,w):
+    def draw(s,m,T,w,hit=1.):
         c=m.centre(T)[:2]; px=w/s.W/(100*1.495978707e11); g=float(np.clip((np.log(w)-np.log(2.6e13))/(np.log(6e13)-np.log(2.6e13)),0,1)); g=g*g*(3-2*g)*float(np.clip(1-(np.log(w)-np.log(3e14))/2.2,0,1))
         if g<=0: return np.zeros((s.fH,s.fW,3),np.float32)
-        s._d(s.W/2-c[0]/w*s.W,s.H/2+c[1]/w*s.W,px,T,s.nose,g); a=s.im.to_numpy(); import cv2; a=cv2.GaussianBlur(a,(0,0),.9); return a if s.W==s.fW else cv2.resize(a,(s.fW,s.fH),interpolation=cv2.INTER_CUBIC)
+        s._d(s.W/2-c[0]/w*s.W,s.H/2+c[1]/w*s.W,px,T,s.nose,g,hit); a=s.im.to_numpy(); import cv2; a=cv2.GaussianBlur(a,(0,0),.9); return a if s.W==s.fW else cv2.resize(a,(s.fW,s.fH),interpolation=cv2.INTER_CUBIC)

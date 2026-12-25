@@ -80,8 +80,9 @@ class Relief:
         for i,j in s.Z:
             p=s.px(); z0=s.Z[i,j]; o=0.; g=.06711056*j+.00583715*i; g=52.9829189*(g-ti.floor(g)); g-=ti.floor(g)      # 固定的有序抖动，消掉分步的条纹
             for q in range(n):
-                f=(q+.25+.75*g)/n; d=reach*f*f; zz=s.z(j+ax*d/p,i-ay*d/p); o=ti.max(o,(zz-z0-d*tan)/(soft*(.35+d/reach))-.12)
-                if o>1.: break
+                f=(q+.25+.75*g)/n; d=reach*f*f; x=j+ax*d/p; y=i-ay*d/p; m=ti.min(ti.min(x,s.Z.shape[1]-1-x),ti.min(y,s.Z.shape[0]-1-y))
+                if o>1. or m<0.: break       # 画外没有高度，不能把边上的物体当成一道无穷长的墙
+                o=ti.max(o,((s.z(x,y)-z0-d*tan)/(soft*(.35+d/reach))-.12)*ti.min(1.,.15+m/(.02*s.Z.shape[1])))
             s.sh[i,j]=1-ss(0.,1.,o)
     @ti.kernel
     def occlude(s,r0:ti.f32,r1:ti.f32,n:ti.i32,power:ti.f32): # 八方向地平线遮蔽，半径从 r0 到 r1（世界单位）按倍数增大

@@ -1,0 +1,94 @@
+"""宇宙网的公共引擎：长城、宇宙网、TON 618 的主曝光和全貌的开头都用它，所以各段之间是同一张网。
+近处直接画几百万个星系（sims/web_slices.py 取出的一层），远处换成同一层的密度图。长度单位 Mpc，右为 +x，上为 +y。
+颜色有依据：星系团里以年老的红黄色椭圆星系为主，纤维上多是还在造星的蓝色星系，所以节点偏金、纤维偏蓝。"""
+import numpy as np, cv2, taichi as ti
+from shortkit import lens, lumen; from shortkit.lens import C, blur
+MPC=3.0857e22; HS=np.array([.62,.42,.26,.15,.09])*500/256*1.45; VOID=(76.3,80.8); THICK=34.; NBAR=256**3/500.**3; BACK=.42
+S=lambda a,b,x:float(np.clip((x-a)/(b-a),0,1)**2*(3-2*np.clip((x-a)/(b-a),0,1)))
+fil,mid,gold,core=C(.17,.36,.88),C(.60,.50,.88),C(1.,.58,.22),C(1.,.85,.60)
+_s=lambda g,a,b:(lambda t:t*t*(3-2*t))(np.clip((g-a)/(b-a),0,1))[...,None]
+def tint(g): c=fil*(1-_s(g,.15,.75))+mid*_s(g,.15,.75); c=c*(1-_s(g,.55,1.05))+gold*_s(g,.55,1.05); return c*(1-_s(g,1.15,1.8))+core*_s(g,1.15,1.8)
+def shade(m,pts,px,K,gam=2.75,gas=.30,halo=.45,PA=.12,web_=1.):
+    """m: 面密度（平均为 1）；pts: 星系光点；px: 一个像素多少 Mpc。公式与全貌样张相同"""
+    f=max(.55,.62/max(px,.02)**.30)*max(K,.4); lg=np.log10(blur(m,4.*f)*.75+blur(m,11*f)*.45+1e-3); g=np.log10(np.maximum(m,1e-3)); c=tint(lg+.12); web=np.clip((g+.25)/1.9,0,1.5)**gam
+    G=np.clip(blur(m,3.2*f),0,6)*.045+np.clip(blur(m,11*f),0,5)*.040+np.clip(blur(m,38*f),0,3)*.020; h=np.minimum(np.maximum(m-9,0),120); h=blur(h,6*f)*.055+blur(h,24*f)*.10
+    s=blur(pts,.62*max(K,.6))*1.4+blur(pts,2.4*K)*2.2
+    o=(web*.80*web_)[...,None]*c+G[...,None]*(c*.6+fil*.4)*gas+(s*PA)[...,None]*(c*.6+.4*C(1,.95,.9))+h[...,None]*gold*halo; l=o.max(-1,keepdims=True)+1e-6; return o*(2.6*(1-np.exp(-l/2.6))/l)+C(.0020,.0028,.0066)   # 高光柔和收住，不改色相
+@ti.data_oriented
+class Web:
+    def __init__(s,ctx,lists=('near','mid','wide'),flow=False,far=()):
+        lumen.init(); s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; D=ctx.cache/'web_slices'; s.L={}
+        for n in lists: a=np.load(D/(n+'.npy')); f=ti.Vector.field(3,ti.f32,len(a)); f.from_numpy(a); s.L[n]=(f,len(a))
+        s.acc=ti.Vector.field(5,ti.f32,(s.H,s.W)); s.st=ti.field(ti.f32,(s.H,s.W)); s.fl=ti.field(ti.f32,(s.H,s.W))
+        if flow: a=np.load(D/'flow.npy'); s.nf=len(a); s.pth=ti.Vector.field(18,ti.f32,s.nf); s.pth.from_numpy(a)
+        s.G=s.catalog(ctx.cache/'web_slices'/'mid.npy') if 'mid' in lists else None
+        s.far={}
+        for n in far: z=np.load(D/(n+'.npz')); s.far[n]=s.pyramid(z['m'].astype(np.float32),float(z['px']))
+    def catalog(s,f): # 够大、能看出形状的星系：密处多是金色椭圆星系，疏处多是蓝色旋涡星系；尺寸放大约四倍，否则不到一个像素
+        a=np.load(f); r=np.random.default_rng(17); a=a[r.random(len(a))<.0065*10**(.22*np.clip(a[:,2],0,2))]; n=len(a); G=np.zeros((n,12),np.float32); G[:,:2]=a[:,:2]; d=np.clip(a[:,2],-1,2.4); el=r.random(n)<np.clip(.16+.38*d,.05,.93); p=r.uniform(0,np.pi,n); G[:,2]=.020*(1+np.minimum(r.pareto(2.4,n),4.5))*np.where(el,1.+.35*np.clip(d-1,0,1.4),1.1); G[:,3]=np.cos(p); G[:,4]=np.sin(p); G[:,5]=np.where(el,r.uniform(.55,1,n),r.uniform(.22,1,n)); G[:,6]=(r.pareto(2.2,n)*.8+.5)*.30
+        G[:,7:10]=np.where(el[:,None],C(1.,.70,.40)*r.uniform(.8,1.2,(n,1)),np.where(r.random(n)[:,None]<.7,C(.55,.78,1.25),C(.95,.88,.95)))*r.uniform(.9,1.1,(n,3)); G[:,10]=el; G[:,11]=np.sign(r.random(n)-.5); return G
+    @ti.func
+    def h(s,i,k):
+        n=ti.cast(i,ti.u32)*ti.u32(2654435761)+ti.u32(k)*ti.u32(1013904223); n^=n>>15; n*=ti.u32(2246822519); n^=n>>13; n*=ti.u32(3266489917); n^=n>>16; return (ti.cast(n>>8,ti.f32)+.5)/16777216.
+    @ti.func
+    def put1(s,F,a,b,v):
+        i=ti.cast(ti.floor(a),ti.i32); j=ti.cast(ti.floor(b),ti.i32); f=a-i; e=b-j
+        if i>=0 and j>=0 and i<s.W-1 and j<s.H-1: F[j,i]+=v*(1-f)*(1-e); F[j,i+1]+=v*f*(1-e); F[j+1,i]+=v*(1-f)*e; F[j+1,i+1]+=v*f*e
+    @ti.kernel
+    def clear(s):
+        for I in ti.grouped(s.acc): s.acc[I]=ti.Vector([0.,0.,0.,0.,0.]); s.st[I]=0.; s.fl[I]=0.
+    @ti.kernel
+    def splat(s,P:ti.template(),n:ti.i32,px:ti.f32,g:ti.f32,p0:ti.f32,gs:ti.f32,seed:ti.i32,cx:ti.f32,cy:ti.f32,sg:ti.f32):
+        for i in range(n):
+            q=P[i]
+            if sg<0. and q[0]*q[0]+q[1]*q[1]<s.h(i,5)*42000.: continue   # 另一层里不重复出现同一道长城
+            a=(q[0]*sg-cx)/px+s.W/2-.5; b=s.H/2-(q[1]*sg-cy)/px-.5; I=ti.cast(ti.floor(a),ti.i32); J=ti.cast(ti.floor(b),ti.i32)
+            if I>=0 and J>=0 and I<s.W-1 and J<s.H-1:
+                f=a-I; e=b-J; k=0 if q[2]<0 else 1 if q[2]<.4771 else 2 if q[2]<.9542 else 3 if q[2]<1.4771 else 4
+                s.acc[J,I][k]+=g*(1-f)*(1-e); s.acc[J,I+1][k]+=g*f*(1-e); s.acc[J+1,I][k]+=g*(1-f)*e; s.acc[J+1,I+1][k]+=g*f*e
+                h=s.h(i,seed); p=p0*ti.pow(10.,-.30*ti.max(q[2]-.6,0.))
+                if h<p*1.5: s.put1(s.st,a,b,gs*ti.min(ti.pow(p/h,.667),45.)*ti.min(1.,(1.5-h/p)*1.6))
+    @ti.kernel
+    def stream(s,px:ti.f32,t:ti.f32,P:ti.f32,p0:ti.f32,g:ti.f32):
+        for i in range(s.nf):
+            h=s.h(i,71)
+            if h<p0*1.4:
+                u0=t/P+s.h(i,72); q=s.pth[i]; v=g*ti.min(ti.pow(p0/h,.5),8.)*ti.min(1.,(1.4-h/p0)*2.5)
+                for k in range(6): # 光点沿路径前进，拖出很短的一段轨迹
+                    u=u0-k*.011; u-=ti.floor(u); y=u*7.999; j=ti.cast(y,ti.i32); f=y-j; x_=q[2*j]*(1-f)+q[2*j+2]*f; y_=q[2*j+1]*(1-f)+q[2*j+3]*f; b=ti.sin(3.14159*u); s.put1(s.fl,x_/px+s.W/2-.5,s.H/2-y_/px-.5,v*b*b*(1-k*.13)*.24)
+    def lists(s,w): # 画面宽 w（Mpc）时用哪几份星系表，以及各占多少
+        a=S(np.log(150),np.log(235),np.log(w)) if 'near' in s.L else 1.; b=S(np.log(420),np.log(690),np.log(w)) if 'wide' in s.L else 0.; o=[]
+        for n,k,c in (('near',1-a,27),('mid',a*(1-b),5),('wide',b,1)):
+            if n in s.L and k>1e-3: o.append((n,k,c))
+        return o
+    def image(s,w,cx=0.,cy=0.,NP=.03,flow=None,PA=.12,gas=.30,halo=.45,fg=.10):
+        """画面宽 w（Mpc）的主曝光。flow=(秒, 强度)"""
+        px=w/s.W; K=s.K; k1=S(np.log(90),np.log(520),np.log(w)); NP*=1-.5*S(np.log(500),np.log(1300),np.log(w)); b=0.
+        if fg>0 and 'wide' in s.L: # 焦平面之外的另一层：虚成淡淡的光斑，空处因此不是死黑
+            P,cnt=s.L['wide']; n0=NBAR*THICK*px*px; s.clear(); s.splat(P,cnt,px,0.,min(.0035/n0/K**2,.3),K*K,97,cx-150*min(1.,w/500),cy-62*min(1.,w/500),-1.); r=11*K; n=int(np.ceil(r))*2+1; y,x=np.mgrid[:n,:n]-n//2; k=np.clip(r+.5-np.hypot(x,y),0,1).astype(np.float32); b=cv2.filter2D(np.minimum(s.st.to_numpy(),9.),-1,k/k.sum()); b=(b*fg)[...,None]*C(.55,.66,1.)+(blur(b,40*K)*fg)[...,None]*C(.35,.42,.85)
+        s.clear()
+        for n,k,c in s.lists(w): P,cnt=s.L[n]; n0=NBAR*c*THICK*px*px; s.splat(P,cnt,px,k/n0,min(NP/n0/K**2,.6),k*K*K,11+c,cx,cy,1.)
+        a=s.acc.to_numpy(); m=np.zeros((s.H,s.W),np.float32)
+        for k in range(5): m+=blur(a[...,k],max(HS[k]/px*(1.7 if k==0 else 1.),.55))
+        o=shade(m,s.st.to_numpy(),px,K,gas=gas*(.35+.65*k1),halo=halo*(.10+.90*k1),PA=PA,web_=.16+.84*k1)+b
+        d2=S(np.log(560),np.log(1150),np.log(w))
+        if d2>0 and 'wide' in s.L: # 视场大了，景深也随之变大：另一层星系慢慢显出来，叠成有前后的网
+            P,cnt=s.L['wide']; n0=NBAR*THICK*px*px; s.clear(); s.splat(P,cnt,px,1/n0,min(NP/n0/K**2,.6),K*K,41,cx-150,cy-62,-1.); a=s.acc.to_numpy(); m2=np.zeros((s.H,s.W),np.float32)
+            for k in range(5): m2+=blur(a[...,k],max(HS[k]/px*(1.7 if k==0 else 1.),.55))
+            o=o*(1-.10*d2)+blur(shade(m2,s.st.to_numpy(),px,K,PA=PA),1.6*K)*BACK*d2
+        if s.G is not None and w<800: g=np.zeros_like(o); lens.galaxies(g,s.G,px,cx,cy); o=o+g*(1-.6*S(np.log(300),np.log(790),np.log(w)))*(1-S(np.log(600),np.log(800),np.log(w)))
+        if flow and flow[1]>1e-3: n1=s.nf/(1800*1016)*px*px; s.stream(px,flow[0],4.6,min(.11/n1/K**2,.9),K*K); f=s.fl.to_numpy(); o+=((blur(f,.7*max(K,.6))*1.5+blur(f,3.*K)*1.6)*flow[1])[...,None]*(C(.30,.52,1.)*.75+tint(np.log10(blur(m,6*K)+1e-3))*.35)*.42
+        return o
+    # ---------- 更大的范围：同一层的密度图 ----------
+    def pyramid(s,m,px):
+        r=np.random.default_rng(3); N=r.poisson(np.clip(m,0,40)**1.2*.020); st=np.where(N>0,np.minimum(r.pareto(1.5,m.shape)+.2,45),0).astype(np.float32); a=shade(m,st,px,1.); y_,x_=np.ogrid[:a.shape[0],:a.shape[1]]; r_=np.hypot((x_-a.shape[1]/2)*px,(y_-a.shape[0]/2)*px); b=np.roll((a*lens.sm(70.,200.,r_)[...,None])[::-1,::-1],(int(-62/px),int(150/px)),(0,1)); a=np.ascontiguousarray(a*.9+cv2.GaussianBlur(b,(0,0),1.)*BACK,np.float32); o=[a]
+        while a.shape[1]>300: a=cv2.resize(a,(a.shape[1]//2,a.shape[0]//2),interpolation=cv2.INTER_AREA); o.append(a)
+        return o,px
+    def wide(s,w,n):
+        P,px=s.far[n]; q=w/s.W/px; l=float(np.clip(np.log2(max(q,1e-3)),0,len(P)-1.001)); i=int(l); f=l-i; o=0
+        for j,k in ((i,1-f),(i+1,f)):
+            if k<1e-3: continue
+            a=P[j]; sc=q*P[0].shape[1]/a.shape[1]/1.; sc=q/(P[0].shape[1]/a.shape[1]); M=np.float32([[sc,0,(a.shape[1]-1)/2-sc*(s.W-1)/2],[0,sc,(a.shape[0]-1)/2-sc*(s.H-1)/2]]); o=o+k*cv2.warpAffine(a,M,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT)
+        return o
+    def map(s,w): # w: Mpc
+        k=S(np.log(3000),np.log(4900),np.log(w)); return s.wide(w,'far0') if k<=0 else s.wide(w,'far1') if k>=1 else s.wide(w,'far0')*(1-k)+s.wide(w,'far1')*k

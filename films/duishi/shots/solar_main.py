@@ -23,7 +23,7 @@ class SolarMain:
     def xy(s,n,T): d=s.day(T); return (s.helio(n,d) if n!='pluto' else s.pluto(d))[:2]-s.centre(T)[:2]
     def pluto(s,d): a=6.2831853*d/90560.; p=np.array([29.6,6.1,-20.])*AU; k=s.tab['pole_ecl']; return p*np.cos(a)+np.cross(k,p)*np.sin(a)+k*(k@p)*(1-np.cos(a))
     def sky(s): # 最远处的星点：随拉远极慢地收拢
-        r=np.random.default_rng(81); n=7000; s.sx=r.uniform(-1.5,1.5,n); s.sy=r.uniform(-1.0,1.0,n); f=np.minimum(r.pareto(1.25,n)*.26+.10,14.); t=r.random(n)[:,None]; s.sc=(C(1.12,.86,.64)*(1-t)+C(.72,.88,1.22)*t)*f[:,None]
+        r=np.random.default_rng(81); n=11000; s.sx=r.uniform(-1.5,1.5,n); s.sy=r.uniform(-1.0,1.0,n); f=np.minimum(r.pareto(1.25,n)*.36+.15,20.); t=r.random(n)[:,None]; s.sc=(C(1.12,.86,.64)*(1-t)+C(.72,.88,1.22)*t)*f[:,None]
     def belts(s):
         r=np.random.default_rng(5); q=[]
         def add(n,a,e,i,f,col,M=None,Om=None,om=None):
@@ -34,8 +34,11 @@ class SolarMain:
         n=6000; add(n,r.normal(3.96,.03,n),r.normal(.17,.05,n),r.rayleigh(6.,n),P(n),((.9,.72,.55),(1,.85,.7)))
         lj=s.lon('jupiter'); m=26000
         for sgn,k in ((1,m),(-1,int(m*.65))): d=np.radians(sgn*(60+r.gamma(2.2,5.,k)*r.choice([-.45,1.],k))); L=lj+d; Om=r.uniform(0,6.283,k); om=r.uniform(0,6.283,k); add(k,r.normal(5.203,.04,k),r.rayleigh(.05,k),r.rayleigh(8.,k),P(k),((.92,.70,.52),(.95,.82,.7)),L-Om-om,Om,om)
-        s.n2=sum(len(x[0]) for x in q); n=95000; hot=r.random(n)<.35; add(n,np.where(hot,r.uniform(40.5,47.5,n),r.normal(44.,.85,n)),np.where(hot,r.rayleigh(.09,n),r.rayleigh(.035,n)),np.where(hot,r.rayleigh(11,n),r.rayleigh(1.8,n)),P(n),((1.,.84,.72),(.72,.86,1.12)))
-        n=20000; add(n,r.normal(39.45,.12,n),r.normal(.21,.06,n),r.rayleigh(9.,n),P(n),((.95,.86,.8),(.75,.88,1.1))); n=32000; a=50+r.pareto(1.4,n)*22; a=np.minimum(a,300); pe=r.normal(37,2.2,n); add(n,a,np.clip(1-pe/a,0,.9),r.rayleigh(12,n),P(n),((.85,.85,.9),(.7,.85,1.1)))
+        s.n2=sum(len(x[0]) for x in q); n=95000; hot=r.random(n)<.62; add(n,np.where(hot,38.+13.*r.beta(1.6,2.0,n),r.normal(44.,1.7,n)),np.where(hot,r.rayleigh(.13,n),r.rayleigh(.055,n)),np.where(hot,r.rayleigh(13,n),r.rayleigh(3.0,n)),P(n),((1.,.84,.72),(.72,.86,1.12)))
+        lN=s.lon('neptune')
+        for n,a0,p,q_,cen,e0 in ((26000,39.45,3,2,(np.pi,),.22),(16000,47.75,2,1,(1.2,-1.2,np.pi),.24),(9000,43.7,7,4,(np.pi,),.14)): # 与海王星共振：近日点避开海王星，粒子在带里聚成疏密不同的几团
+            l=r.uniform(0,6.283,n); w_=(p*l-q_*lN-(r.choice(cen,n)+1.1*np.sin(r.uniform(0,6.283,n))))/(p-q_); Om=r.uniform(0,6.283,n); add(n,r.normal(a0,.12,n),r.normal(e0,.06,n),r.rayleigh(9.,n),P(n),((.95,.86,.8),(.75,.88,1.1)),l-w_,Om,w_-Om)
+        n=32000; a=50+r.pareto(1.4,n)*22; a=np.minimum(a,300); pe=r.normal(37,2.2,n); add(n,a,np.clip(1-pe/a,0,.9),r.rayleigh(12,n),P(n),((.85,.85,.9),(.7,.85,1.1)))
         s.b=[np.concatenate([x[k] for x in q]).astype(np.float64 if k<6 else np.float32) for k in range(7)]; s.bx=np.zeros(len(s.b[0])); s.by=np.zeros(len(s.b[0]))
     def lon(s,n): h=s.helio(n,0.); return np.arctan2(h@s.B[1],h@s.B[0])
     def backdrop(s,w,dim=1.): # 最远处的星点：几乎不随变焦移动，所以不参与主曝光的变焦模糊
@@ -53,7 +56,7 @@ class SolarMain:
         if g1>0:
             n=len(a) if g2>0 else n2; kepler(a[:n],e[:n],i[:n],Om[:n],om[:n],M0[:n],d,s.B*AU,-c[0],-c[1],1/px,W,H,s.bx,s.by); q=(1.1e12/w)**1.55*K*K*.095*g1*(1-.5*sm(1e13,4e13,w)); lens.stars(o,s.bx[:n2],s.by[:n2],col[:n2]*q,.62*max(K,.7))
             if g2>0: # 越缩越暗：面亮度不升高，免得变成像画出来的一圈线
-                q=(3e13/w)**(.9 if w<3e13 else 2.35)*K*K*.095*g2*(1-.30*sm(2.5e13,9e13,w))*(1-.88*sm(4.5e13,1.4e14,w))*(1-sm(3e14,2e15,w)); lens.stars(o,s.bx[n2:n],s.by[n2:n],col[n2:n]*q,.62*max(K,.7))
+                q=(3e13/w)**(.9 if w<3e13 else 2.35)*K*K*.080*g2*(1-.30*sm(2.5e13,9e13,w))*(1-.88*sm(4.5e13,1.4e14,w))*(1-sm(3e14,2e15,w)); lens.stars(o,s.bx[n2:n],s.by[n2:n],col[n2:n]*q,.62*max(K,.7))
         # 地球与已归位的天体
         P={}; er=6.371e6/px
         for n in ('earth','moon','venus','mercury','mars','jupiter','saturn','uranus','neptune','pluto'):

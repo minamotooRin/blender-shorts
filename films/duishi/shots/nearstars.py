@@ -33,13 +33,13 @@ class Stars(Shot):
         if g>0: a=t*.02; X=s.o[:,0]/px+W/2; Y=H/2-s.o[:,1]/px; lens.stars(o,X,Y,C(.72,.86,1.1)*(s.of*K*K*.20*g*(6e15/w)**.25)[:,None],.62*max(K,.6))
         # 恒星：亮度只取决于光度
         yr=(T-262.)*1.; gain=K*K*9*(1.6e17/w)**.22; u=1/(px/LY)
-        X=(s.X[:,0]+s.V[:,0]*yr)*u+W/2; Y=H/2-(s.X[:,1]+s.V[:,1]*yr)*u; f=s.flux(s.M)*gain; X=np.append(X,W/2); Y=np.append(Y,H/2); sf=max(1-near,0.); f=np.append(f,s.flux(4.83)*gain*(1+2.2*(1-sm(np.log(2e16),np.log(3e17),np.log(w))))*sf); c=np.vstack([s.C,s.sunc])
+        X=(s.X[:,0]+s.V[:,0]*yr)*u+W/2; Y=H/2-(s.X[:,1]+s.V[:,1]*yr)*u; f=s.flux(s.M)*gain; X=np.append(X,W/2); Y=np.append(Y,H/2); sf=max(1-near,0.); f=np.append(f,s.flux(4.83)*gain*(1+2.2*(1-sm(np.log(2e16),np.log(3e17),np.log(w))))*sf); c=np.vstack([s.C,s.sunc]); g0=(1+7.*np.exp(-max(t-.1,0)/.75) if t>=.099 else .55+.45*min(1.,max(0.,-t/.4))) if s.shot['key']=='nearstars' else 1.; f[-1]*=g0      # 邻近恒星一段第 0.1 秒：第一颗按真实颜色亮起的恒星就是太阳自己（与配乐对拍），其余的随后陆续入画
         self_=lambda X,Y,f,c:(lens.stars(o,X,Y,c*(f*.80)[:,None],.78*max(K,.6)),lens.stars(o,X,Y,c*(f*.55)[:,None],np.clip(2.2*K*(f/gain)**.16,1.,9*K)),lens.stars(o,X,Y,c*(f*.30)[:,None],np.clip(7*K*(f/gain)**.20,1.,34*K)))
         self_(X,Y,f,c); a=sm(np.log(3e16),np.log(2e17),np.log(w))
         if a>0: self_((s.fX[:,0]+s.fV[:,0]*yr)*u+W/2,H/2-(s.fX[:,1]+s.fV[:,1]*yr)*u,s.flux(s.fM)*gain*a*.55,s.fC)
         F=f/gain; b=np.where((F>4.)&(X>-W*.1)&(X<W*1.1)&(Y>-H*.1)&(Y<H*1.1))[0]; b=b[np.argsort(-F[b])][:14]
         if len(b): lens.spikes(o,X[b],Y[b],c[b]*(f[b]*.034/K)[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.5,2,W*.036),.85*max(K,.6))
-        if len(F) and sf>0: lens.spikes(o,X[-1:],Y[-1:],c[-1:]*.55*sf,W*.010*(1-.6*far),.8*max(K,.6))
+        if len(F) and sf>0: lens.spikes(o,X[-1:],Y[-1:],c[-1:]*.55*sf*g0**.8,W*.010*(1-.6*far)*g0**.25,.8*max(K,.6))
         v=sm(np.log(6e16),np.log(9e17),np.log(w))
         if v>0: o+=s.v.draw(W,H,w/1e17,T)*v
         return o,s.m.backdrop(w,1-.8*far)

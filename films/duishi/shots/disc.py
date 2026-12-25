@@ -2,7 +2,7 @@
 依据：膜盘直径约 1.6 微米，边缘被切迹分成瓣，叠放周期约 30 纳米；颜色来自叠层膜的薄膜干涉，加上视紫红质吸收绿光后留下的淡玫瑰色。"""
 import numpy as np, taichi as ti
 from shortkit import lumen, lens; from shortkit.stage import Shot; from shortkit.relief import *
-LOOK={'colour':[[0,{'ev':.25,'contrast':1.2,'sat':1.}],[5,{'ev':.35,'contrast':1.14,'sat':1.12}]]}
+LOOK={'colour':[[0,{'ev':-.15,'contrast':1.2,'sat':1.}],[1.6,{'ev':.2,'contrast':1.18,'sat':1.03}],[3,{'ev':.25,'contrast':1.16,'sat':1.08}],[5,{'ev':-.1,'contrast':1.14,'sat':1.1}]]}
 @ti.func
 def disc_sd(q,h,T):
     """膜盘轮廓：正值在盘内，等于到最近边缘或切迹的距离（微米）。q 为到盘心的向量，h 为编号"""
@@ -31,15 +31,15 @@ class Disc(Shot):
         for i,j in R.Z:
             p=R.xy(i,j); n=R.N[i,j]; A=R.A[i,j]; e=A[0]; dif=sat((n.dot(L)+.30)/1.30); inn=ss(-.001,.002,e)
             alb=mix(.13,.34,A[2])*mix(.55,1.,inn)*(.9+.2*A[1]); irr=dif*(.05+.95*R.sh[i,j])*2.5+(.18+.12*n[1])*R.ao[i,j]; deep=ti.exp(R.Z[i,j]/.16); v=alb*irr*mix(.45,1.,deep)
-            # 薄膜干涉：叠层总光程随位置缓慢变化
-            d=.36+.12*noise3(v3(p*1.05+3.,T*.10),61)+.060*noise3(v3(p*2.9,T*.16),62)+.035*fbm3(v3(p*7.,T*.2),63,3)+.10*(p.norm())+.10*n[0]+.05*(A[1]-.5); f=v3(0.)
+            # 薄膜干涉：叠层总光程随位置缓慢变化，走过一到两个干涉级次，像油膜上那样一带接一带
+            d=.46+.34*noise3(v3(p*.62+3.,T*.08),61)+.13*noise3(v3(p*1.7,T*.13),62)+.035*fbm3(v3(p*7.,T*.2),63,3)+.16*(p.norm())+.10*n[0]+.10*(A[1]-.5); f=v3(0.)
             for k in ti.static(range(3)): f[k]=.5+.5*ti.cos(6.2831853*2.*d/lam[k])
             m=ss(-.18,.22,col*1.36-.22+.30*fbm3(v3(p*2.4,1.7),64,4)-.18*p.norm()/w)      # 颜色像水痕一样渗开
-            pearl=mix(v3(1.),.80+.40*f,1.*m); rose=mix(v3(1.),v3(1.09,.85,.87),m*(.35+.65*A[3])); base=v*pearl*rose
+            f=mix(v3(f.sum()/3.),f,.62); pearl=mix(v3(1.),.80+.36*f,1.*m); rose=mix(v3(1.),v3(1.05,.92,.90),m*(.35+.65*A[3])); base=v*pearl*rose
             sp=ti.pow(ti.max(n.dot(Hv),0.),26.)*R.sh[i,j]*.34+ti.pow(1-n[2],2.5)*.30*R.ao[i,j]; rim=ti.exp(-((e-.010)/.010)**2)*.20*(.3+.7*R.sh[i,j])*dif
             mt=.62+.45*sat(fbm3(v3(p*7.,3.),67,4,.6)+.35); tap=v3(.022,.070,.066)*(1-inn)*(1-deep*.75)*m*mt+v3(.010,.040,.045)*inn*m*(.6+.8*noise3(v3(p*1.3,5.),68))       # 反光膜的蓝绿光从盘缝里透上来
-            c=base+(sp+rim)*mix(v3(1.),.75+.5*f,.8*m)+tap; q=p/w; g=1.05-.55*q.dot(q); R.C[i,j]=c*g*mix(v3(.985,1.,1.02),v3(1.03,1.,.98),m)
+            c=base+(sp+rim)*mix(v3(1.),.80+.34*f,.8*m)+tap; q=p/w; g=1.05-.55*q.dot(q); R.C[i,j]=c*g*mix(v3(.985,1.,1.02),v3(1.03,1.,.98),m)
     def frame(s,t,w):
         u=w*1e6; R=s.R; R.begin(u); s.geo(t+3); R.normals(1.); R.shadow(-.842,.540,.669*.5,min(.09,u*.12),.006,28); R.occlude(max(.004,2.2*u/1920),min(.14,u*.12),5,1.25)
-        col=float(np.interp(np.log(u),np.log([.36,.42,.62,1.15,2.0]),[-.25,.0,.34,.85,1.1])); s.shade(t+3,u,col); return R.out(zf=.0,rng=.40,cmax=5.*s.K,free=.05).astype(np.float32)
+        col=float(np.interp(t,[-.034,0.,.12,.5,1.2,3.,5.],[-.6,.07,.24,.36,.54,.88,1.1])); s.shade(t+3,u,col); return R.out(zf=.0,rng=.40,cmax=5.*s.K,free=.05).astype(np.float32)
 make=Disc

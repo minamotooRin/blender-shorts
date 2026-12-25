@@ -75,6 +75,9 @@ def peek(items):
         key,_,s=it.partition('@'); q=F.key[key]
         if last is None or last[0]!=key: last and reset(); last=(key,load(key))
         for x in (s or '0').split('/'): t0=time.time(); im=last[1].shoot(float(x)); t1=time.time(); v=grade.grade(np.nan_to_num(im),**look(key,float(x))); f=P/f'{key}_{float(x):05.2f}.png'; cv2.imwrite(str(f),(v[...,::-1]*255+.5).astype('uint8')); print(f,f'{t1-t0:.1f} 秒','画面宽 %.3g 米'%F.width(q['t0']+float(x)),'分位 50/90/99/99.9',np.round(np.percentile(im,[50,90,99,99.9]),3),flush=True)
+def soft(a,b): # 同一幅星空的前后两段（主曝光连续）用平滑叠化；尺度相接的两段用由外向内的嵌套交接
+    S={'planets','nearstars'}; return (F.key[a]['module'] in S and F.key[b]['module'] in S) or F.key[a]['module']==F.key[b]['module'] or F.key[b].get('join')=='fade'
+def fade(a,b,u): u=u*u*(3-2*u); return a*(1-u)+b*u
 def compose(f):
     """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位"""
     from shortkit import grade, lens
@@ -82,7 +85,7 @@ def compose(f):
     for key,u in L:
         p=FR/key/f'{f:06d}.exr'; x=grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32); lk=look(key,T-F.key[key]['t0'])
         if im is None: im,g=x*2**lk['ev'],lk
-        else: im=lens.nest(im,x*2**lk['ev'],u); g={k:g[k]*(1-u)+lk[k]*u for k in g}
+        else: im=fade(im,x*2**lk['ev'],u) if soft(L[0][0],key) else lens.nest(im,x*2**lk['ev'],u); g={k:g[k]*(1-u)+lk[k]*u for k in g}
     g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); fade=float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1)); return v*fade
 def assemble():
     from concurrent.futures import ProcessPoolExecutor; N=int(round(F.seconds*FPS)); mp=OUT/f'{a.name}_{W}x{H}_{FPS:g}fps.mp4'; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists()]

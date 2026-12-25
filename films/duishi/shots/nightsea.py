@@ -45,16 +45,17 @@ class NightSea(Shot):
         return c
     # ---------- 鱼群与浮游动物 ----------
     def schools(s):
-        r=np.random.default_rng(17); s.sch=[]; tg=np.arange(-6,20,.02)
-        for k in range(34):
-            R=52.+9.2*k+14*r.random(); a=k*2.399+.6; th0=r.uniform(0,6.28); w1,w2=r.uniform(.55,.95),r.uniform(1.3,2.1); p1,p2=r.uniform(0,6.28,2); th=th0+1.05*np.tanh(1.5*np.sin(w1*tg+p1))+.35*np.sin(w2*tg+p2); v=5.2+1.2*np.sin(.7*tg+p2); x=np.cumsum(v*np.cos(th))*.02; y=np.cumsum(v*np.sin(th))*.02; i0=np.searchsorted(tg,2.+4*r.random()); x-=x[i0]; y-=y[i0]; dth=np.abs(np.gradient(th,.02)); n=int(500+900*r.random()**1.5*(1+k/20)); lag=r.beta(1.3,1.6,n)*(2.4+3.2*r.random()); lat=r.normal(0,1,n)*(1.0+3.0*np.sin(np.pi*np.clip(lag/4.5,0,1)))*1.25; lat+=1.6*np.sin(lag*2.1+p1)+.9*np.sin(lag*5.3+p2); z=np.clip(r.gamma(2.2,3.5,n),1,60)+[0,9,22][k%3]; s.sch.append(dict(c=(R*np.cos(a),R*np.sin(a)*.62),tg=tg,x=x,y=y,th=th,k=dth,lag=lag,lat=lat,z=z,e=np.minimum(r.pareto(2.2,n)+.3,6),j=r.uniform(0,6.28,n)))
+        r=np.random.default_rng(17); s.sch=[]; tg=np.arange(-6,20,.02); s.cue=np.array([-1.2,1.,3.,5.,7.,9.6,12.1])   # 鱼群一齐转身的时刻，与配乐对拍（1、3、5、7 秒）
+        near=((15.5,-6.4,1.25),(-31.,13.5,3.2),(27.,-15.,3.3),(-12.,-9.,1.5))   # 起初画面只有几十米宽，近处另放四小群
+        for k in range(38):
+            R=52.+9.2*k+14*r.random(); a=k*2.399+.6; th0=r.uniform(0,6.28); w1,w2=r.uniform(.55,.95),r.uniform(1.3,2.1); p1,p2=r.uniform(0,6.28,2); g_=r.uniform(.75,1.45,7)*(-1.)**(np.arange(7)+k)*(r.random(7)<.86); th=th0+(g_*.5*(1+np.tanh((tg[:,None]-s.cue)/.16))).sum(1)+.22*np.sin(w2*tg+p2); v=5.2+1.2*np.sin(.7*tg+p2); x=np.cumsum(v*np.cos(th))*.02; y=np.cumsum(v*np.sin(th))*.02; i0=np.searchsorted(tg,2.+4*r.random()); nr=near[k-34] if k>33 else None; i0=np.searchsorted(tg,nr[2]) if nr else i0; x-=x[i0]; y-=y[i0]; dth=np.abs(np.gradient(th,.02)); n=int(500+900*r.random()**1.5*(1+k/20)) if not nr else 260; kk=.85 if nr else 1.; lag=r.beta(1.3,1.6,n)*(2.4+3.2*r.random())*(.8 if nr else 1.); lat=r.normal(0,1,n)*(1.0+3.0*np.sin(np.pi*np.clip(lag/4.5,0,1)))*1.25*kk; lat+=1.6*np.sin(lag*2.1+p1)+.9*np.sin(lag*5.3+p2); z=np.clip(r.gamma(2.2,3.5,n),1,60)+[0,9,22][k%3]; s.sch.append(dict(c=(R*np.cos(a),R*np.sin(a)*.62) if not nr else nr[:2],tg=tg,x=x,y=y,th=th,k=dth,g=np.abs(g_),lag=lag,lat=lat,z=z,e=np.minimum(r.pareto(1.9,n)*1.1+.18,8)*(.12+.88*np.abs(np.sin(np.pi*lag/lag.max()))**1.3)*(.85 if nr else 1.)*np.exp(-(lat/4.5)**2),j=r.uniform(0,6.28,n)))
     def fish(s,t,fw):
         X=[];Y=[];A=[];Q=[]; n=26
         for c in s.sch:
             if np.hypot(*c['c'])-45>fw*.62: continue
             for q in range(n): # 每条鱼身后留下一小段正在熄灭的光
                 a=(q+(c['j']*(7.13+q*3.77))%1)*.049; T=t-c['lag']-a; # 每条鱼的取样时刻错开，光迹连续而不成点阵
-                x,y,th,k=[np.interp(T,c['tg'],c[v]) for v in ('x','y','th','k')]; w=c['lat']+.25*np.sin(c['j']+T*6); X.append(c['c'][0]+x-np.sin(th)*w); Y.append(c['c'][1]+y+np.cos(th)*w); A.append((.10+1.5*np.clip(k-.30,0,2.)**1.4)*c['e']*np.exp(-a/.42)*np.exp(-c['z']/24.)*.32); Q.append(c['z'])
+                x,y,th,k=[np.interp(T,c['tg'],c[v]) for v in ('x','y','th','k')]; w=c['lat']+.25*np.sin(c['j']+T*6); X.append(c['c'][0]+x-np.sin(th)*w); Y.append(c['c'][1]+y+np.cos(th)*w); u=T+c['lag']*.97+.03-s.cue[:,None]; fl=(c['g'][:,None]*(u>=0)*np.exp(-np.maximum(u,0)/.26)).sum(0); A.append((.10+.42*np.clip(k-.30,0,2.)**1.4+2.1*fl)*c['e']*np.exp(-a/.42)*np.exp(-c['z']/24.)*.32); Q.append(c['z'])
         if not X: return None
         return [np.concatenate(v).astype(np.float32) for v in (X,Y,A,Q)]
     def plankton(s):

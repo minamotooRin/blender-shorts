@@ -4,9 +4,9 @@
 import numpy as np, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import *
 import retinal_mol as mol
-LOOK={'retinal':{'ev':.1,'contrast':1.18}}
+LOOK={'retinal':[[0,{'ev':-.2,'contrast':1.22}],[2.5,{'ev':-.05,'contrast':1.2}],[10,{'ev':.1,'contrast':1.18}]]}
 E=lambda a,b,t:float(lens.sm(a,b,t))
-FLASH=(3.0,3.7,4.7); TWIST=5.15   # 明暗起伏的起、峰、止；扭转开始的时刻（秒）
+FLASH=(1.7,2.6,3.6); TWIST=4.58   # 明暗起伏的起、峰、止；扭转开始的时刻（秒）
 HX=np.array([(1.95,.25),(1.25,-.95),(.15,-.55),(.35,-1.75),(-1.15,-1.35),(-1.45,.25),(-.15,.95)])*10   # 七根螺旋在胞质面的位置，与下一段相同
 def align(Y,X,w): # 加权刚体叠合：两端尽量不动，动的是中间
     w=w/w.sum(); a,b=w@Y,w@X; U,_,V=np.linalg.svd((Y-a).T@((X-b)*w[:,None])); d=np.sign(np.linalg.det(U@V)); R=U@np.diag([1,1,d])@V; return (Y-a)@R+b

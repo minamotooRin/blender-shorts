@@ -2,12 +2,17 @@
 骨架见 sims/neurons.py。组织本身几乎透明，只靠侧光和厚度显形；沿神经前进的电信号本来没有光，这里转译成一粒很淡的暖白，速度也放慢了。"""
 import numpy as np, taichi as ti
 from shortkit import lumen, lens; from shortkit.stage import Shot; from shortkit.relief import *
-LOOK={'neurons':{'ev':.55,'contrast':1.2,'sat':1.02}}
+LOOK={'neurons':[[0,{'ev':.9,'contrast':1.2,'sat':1.02}],[2.5,{'ev':.65,'contrast':1.2,'sat':1.0}],[7,{'ev':.5,'contrast':1.2,'sat':1.0}]]}
 SIMS={'neurons':{'script':'sims/neurons.py','args':['{cache}/neurons.npz'],'makes':'neurons.npz'}}
 @ti.data_oriented
 class Neurons(Shot):
     def setup(s):
-        lumen.init(); s.R=Relief(s.W,s.H,2); d=np.load(s.ctx.cache/'neurons.npz'); s.seg,s.so=d['seg'],d['soma']; g=np.random.default_rng(3); s.t0=np.full(256,99.,np.float32); n=int(s.seg[:,10].max())+1; r=g.uniform(0,1,n); s.t0[:n]=1.6+4.6*r; s.t0[0]=.35; s.tf=ti.field(ti.f32,256); s.tf.from_numpy(s.t0); s.E=ti.field(ti.f32,(s.R.H,s.R.W))
+        lumen.init(); s.R=Relief(s.W,s.H,2); d=np.load(s.ctx.cache/'neurons.npz'); s.seg,s.so=d['seg'],d['soma']; g=np.random.default_rng(3); s.t0=np.full(256,99.,np.float32); n=int(s.seg[:,10].max())+1; r=g.uniform(0,1,n); s.t1=np.full(256,99.,np.float32); s.t1[:n]=np.where(r<.55,.2+4.6*r,99.); s.t1[0]=.35; q=s.seg; m=q[:,4]*.901-q[:,5]*.433
+        for i in range(n): # 与配乐对拍：5.5 秒时，各条轴突里的脉冲同时汇到画面右下、通向视神经的那一束里
+            k=np.flatnonzero(q[:,10]==i)
+            if len(k)==0: continue
+            k=k[np.argmin(np.abs(m[k]-560.)+.25*np.abs(q[k,4]*.433+q[k,5]*.901))]; s.t0[i]=5.5-(q[k,8]+330.)/620.+g.normal(0,.05)
+        s.tf=ti.field(ti.f32,256); s.tf.from_numpy(s.t0); s.tg=ti.field(ti.f32,256); s.tg.from_numpy(s.t1); s.E=ti.field(ti.f32,(s.R.H,s.R.W))
     @ti.func
     def pulse(s,u,t): # u: 路程，t: 该细胞启动后的时间；一串三个脉冲
         r=0.
@@ -29,7 +34,10 @@ class Neurons(Shot):
                 n=R.N[i,j]; q=v3(p,z)/5.; n=(n+.12*v3(noise3(q,124),noise3(q+7.,125),0.)).normalized(); soma=ss(6.,10.,A[2]); r=A[2]; thick=1-ti.exp(-(r*n[2]*.62+.30)); dif=sat((n.dot(L)+.40)/1.40)*(.18+.82*R.sh[i,j]); al=mix(v3(.62,.46,.38),v3(.70,.50,.42),A[3]); gran=1+soma*(.32*noise3(q*2.2,126)+.22*noise3(q*4.6,127)); ir=mix(dif,R.th[i,j],.35)
                 body=al*(ir*1.15*gran+.13*R.ao[i,j])+bg*1.7*n[2]*(1-.6*soma); fd=sat(r/(1.5*R.px())); edge=ti.pow(1-n[2],2.2)*fd*fd; gr2=.5+.5*noise3(v3(A[0]*.16,A[1]*3.,p.dot(v2(.3,.2))),129); al2=sat(thick*(.62+.20*gr2)+edge*.34)*(.22+.78*fd); col=mix(bg,body,al2)+edge*v3(.50,.44,.38)*.34*(.25+.75*dif)
                 col+=ti.pow(ti.max(n.dot(Hv),0.),44.)*R.sh[i,j]*.38*fd*v3(1.,.95,.88)*(.4+.6*soma)
-                id=ti.cast(ti.round(A[1]),ti.i32); a=t-s.tf[ti.max(ti.min(id,255),0)]; pu=s.pulse(A[0],a) if ti.abs(A[1]-id)<.2 else 0.; sm_=ti.exp(-((a-.50)/.16)**2)+ti.exp(-((a-.92)/.16)**2)+ti.exp(-((a-1.34)/.16)**2); pu=pu*(1-soma)+soma*sm_*.22; e=pu*(.5+.5*n[2])*(.22+.78*fd); col+=e*v3(1.25,.98,.70)*.85
+                id=ti.cast(ti.round(A[1]),ti.i32); ib=ti.max(ti.min(id,255),0); pu=0.; sm_=0.
+                for w_ in ti.static(range(2)):
+                    a=t-(s.tf[ib] if w_==0 else s.tg[ib]); pu+=(1. if w_==0 else .55)*(s.pulse(A[0],a) if ti.abs(A[1]-id)<.2 else 0.); sm_+=ti.exp(-((a-.50)/.16)**2)+ti.exp(-((a-.92)/.16)**2)+ti.exp(-((a-1.34)/.16)**2)
+                pu=pu*(1-soma)+soma*sm_*.22; e=pu*(.5+.5*n[2])*(.22+.78*fd); col+=e*v3(1.25,.98,.70)*.62
             s.E[i,j]=e; u=p/w; R.C[i,j]=col*(1.06-.5*u.dot(u))
     @ti.kernel
     def deeper(s): # 空处给背景一个深度，供景深使用

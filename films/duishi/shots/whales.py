@@ -2,7 +2,7 @@
 俯视加平行投影，每个像素只有一条竖直视线，折射、吸收、焦散和倒影都直接算出，没有随机噪点。"""
 import os, sys, numpy as np, cv2, scipy.fft as sf, taichi as ti; from numba import njit, prange
 from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import Tex, band2; from shortkit.raster import Raster, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
-import humpback as hb, whale_motion as wm
+import humpback as hb, whale_motion as wm; from barnacles import Barnacles
 LOOK={'whales':{'ev':.55,'contrast':1.15,'sat':1.}}
 SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz'}}
 C=lens.C; TW,TH=28.5,28.5*9/16; NH=min(os.cpu_count() or 4,8); RW,RH,RFW=2048,1152,36.
@@ -50,7 +50,7 @@ class Whales(Shot):
         rs=np.random.default_rng(9); sc=[]
         for A0,cnt,Lw in ((0,130,13.6),(1,20,4.9)):
             for _ in range(cnt): s0,l0,r0=rs.beta(1.3,1.9)*.92,rs.uniform(-.85,.85),rs.uniform(.022,.055)*(.6 if A0 else 1); sc.append((s0,l0,r0,rs.uniform(.3,1),Lw,A0,0,0))
-        s.sc=tix.field(np.array(sc,np.float32),True); s.nsc=len(sc); s.fish_setup()
+        s.sc=tix.field(np.array(sc,np.float32),True); s.nsc=len(sc); s.bar=Barnacles(W,H); s.fish_setup()
         z=np.load(s.ctx.cache/'whale_wake.npz'); s.vel=z['vel'].astype(np.float32); s.born=z['born']; s.wk=(float(z['T0']),float(z['dt']),float(z['dx']),float(z['cx'])); r=np.random.default_rng(21); n=170000; s.bg=(r.uniform(-24,24,n).astype(np.float32),r.uniform(-14,14,n).astype(np.float32),np.minimum(r.pareto(1.6,n)*.22,9).astype(np.float32)*.84,r.uniform(0,6.28,n).astype(np.float32))
         e=s.ctx.cache/'eye_decal.npz'; s.eye=None
         if e.exists(): z=np.load(e); s.eye=(z['rgb'].astype(np.float32),z['a'].astype(np.float32),float(z['fw']))
@@ -103,7 +103,7 @@ class Whales(Shot):
             bh=0.
             if ani:
                 cf=s.A2[y,x][3]>.5; LL=4.9 if cf else 13.6; a=A[0]*LL+(3.7 if cf else 0.); b=A[1]*LL*.42; n2=s.rid(a*.35,b,2.0,4,.55,3); n3=s.fbm(a,b,3.2,4,.6,5); bh=.0016*n3+.0028*sat(.55-n2)+.0008*s.fbm(a,b,9.,3,.6,2)
-                if px<.004: bh+=.00016*s.fbml(a,b,60.,5,.62,1,px)*ss(.004,.0012,px)
+                if px<.004: bh+=.000035*s.fbml(a,b,40.,4,.42,1,px)*ss(.004,.0012,px); bh*=mix(1.,.62,ss(.0030,.0008,px))   # 鲸皮光滑有弹性：贴近时只剩很缓的起伏
                 bh*=1-.60*s.wmap(s.m2,X,Y)[2]
             s.W1[y,x]=v4(wv,bh,1. if (ani and Z>wv) else 0.,ti.exp(-((Z-wv)/.022)**2) if ani else 0.)
     # ---------- 第二遍：水下的颜色 ----------
@@ -116,7 +116,7 @@ class Whales(Shot):
             if hit:
                 s_,l_,q_=A[0],A[1],A[2]; av=ti.abs(l_)
                 if ani:
-                    cf=who>.5; LL=4.9 if cf else 13.6; a=s_*LL+(3.7 if cf else 0.); b=l_*LL*.42; n1=s.fbm(a,b,.40,5,.55,1); n2=s.rid(a*.35,b,2.0,4,.55,3); n3=s.fbm(a,b,3.2,4,.6,5); n4=s.fbm(a,b,1.3,5,.6,6); fd=0.; n4+=.125*s.fbml(a,b,45.,6,.72,3,px)*ss(.007,.003,px)
+                    cf=who>.5; LL=4.9 if cf else 13.6; a=s_*LL+(3.7 if cf else 0.); b=l_*LL*.42; n1=s.fbm(a,b,.40,5,.55,1); n2=s.rid(a*.35,b,2.0,4,.55,3); n3=s.fbm(a,b,3.2,4,.6,5); n4=s.fbm(a,b,1.3,5,.6,6); fd=0.; n4+=.125*s.fbml(a,b,45.,6,.72,3,px)*ss(.007,.003,px)*(1-.80*ss(.0014,.0003,px))
                     if px<.006: fd=s.fbml(a,b,55.,6,.66,2,px)*ss(.006,.0015,px)
                     ed=s.edge(s_); wt=ss(0.,1.,(av-ed+.055*n4+.05*n1)/.085) if body else 0.
                     dk=v3(.026,.040,.058)*(1+.20*n1+.10*n3+.10*fd)+v3(.030,.036,.040)*(ti.max(ti.min(n4-.55,1.5),0.)*.55+sat(n2-.74)*1.0)
@@ -161,9 +161,10 @@ class Whales(Shot):
                     if not wet: o+=gl*.9*v3(1.,.94,.85)*1.2
                     bl=s.W2[y,x]; dry=bl[0]; m1=s.wmap(s.m1,X,Y)
                     if dry>.002:
-                        N=s.nrm[y,x]; k=s.skn[y,x]; sk=v3(k[0],k[1],k[2]); H_=sat(N.dot(hv)); film=sat(.6+.5*s.T(X,Y,2.2,3)); sp=ti.pow(H_,120.)*.55*film+ti.pow(H_,22.)*.075; sp*=mix(1.,.06+.94*ss(0.,1.,(Z-wv)/.09+.35*(s.fbm(X,Y,5.,4,.55,5)-.5)),br); ao=ti.max(ti.min(1-(m1[3]-Z)*.55,1.08),.45); sky=v3(.32,.60,.95)*(.50+.50*N[2])*ao
+                        N=s.nrm[y,x]; k=s.skn[y,x]; sk=v3(k[0],k[1],k[2]); H_=sat(N.dot(hv)); film=sat(.6+.5*s.T(X,Y,2.2,3)); sp=(ti.pow(H_,120.)*.55*film+ti.pow(H_,22.)*.075)*mix(1.,.36,ss(.0016,.0003,px)); sp*=mix(1.,.06+.94*ss(0.,1.,(Z-wv)/.09+.35*(s.fbm(X,Y,5.,4,.55,5)-.5)),br); ao=ti.max(ti.min(1-(m1[3]-Z)*.55,1.08),.45); sky=v3(.32,.60,.95)*(.50+.50*N[2])*ao
                         dc=sk*(k[3]*(1-.88*m1[2])*v3(1.55,1.42,1.22)*.95*v3(.86,.97,1.10)+sky*.72)+sp*v3(1.35,1.42,1.45)+v3(.35,.55,.85)*(.030*(1-N[2])**2+.012); o=o*(1-dry)+dc*dry
-                    fz_=ss(.0015,.0065,px); foam=sat(bl[1]*.9)*sat(s.fbm(X,Y,1.6,4,.55,1)*.6+.25); foam*=mix(.30+.70*sat(s.fbml(X,Y,30.,6,.8,2,px)*1.6-.3),1.,fz_); o=o*(1-foam*.38)+v3(.45,.66,.80)*foam*.38; acc+=o
+                    fz_=ss(.0015,.0065,px); foam=sat(bl[1]*.9)*sat(s.fbm(X,Y,1.6,4,.55,1)*.6+.25); foam*=mix(.30+.70*sat(s.fbml(X,Y,30.,6,.8,2,px)*1.6-.3),1.,fz_)*mix(1.,.10,ss(.0020,.0003,px));      # 贴着皮肤看时没有成片的泡沫
+                    o=o*(1-foam*.38)+v3(.45,.66,.80)*foam*.38; acc+=o
             s.img[y0,x0]=acc/(s.SS*s.SS)
     # ---------- 一格 ----------
     def tiles(s,d):
@@ -188,7 +189,7 @@ class Whales(Shot):
         for who,A_ in ((0.,A),(1.,B)):
             for P,F,V,N in A_: R.draw(P,F,np.concatenate([V,N,np.full((len(V),1),who)],-1))
         P,F,V,fi=s.fish(t); R.draw(P,F,V); s.Zf.from_numpy(R.Z); s.A1.from_numpy(R.A[...,:4].copy()); s.A2.from_numpy(R.A[...,4:].copy()); s.tiles(d); s.glow(t,fw,ox,oy,fi)
-        s.surface(px,ox,oy,d,.45+.55*am); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); s.under(px,ox,oy,d); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1))); out=s.img.to_numpy(); out=s.mist(out,t,fw,m)
+        s.surface(px,ox,oy,d,.45+.55*am); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); s.under(px,ox,oy,d); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1))); out=s.img.to_numpy(); out=s.bar.overlay(out,t+20.,fw,float(np.cos(np.radians(23.)*br))); out=s.mist(out,t,fw,m)
         b=np.minimum(out,5); return out+lens.blur(b,W*.006)*.06+lens.blur(b,W*.03)*.05
     def mist(s,out,t,fw,m):
         W,H=s.W,s.H

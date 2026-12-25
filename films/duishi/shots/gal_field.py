@@ -1,0 +1,103 @@
+"""远方星系：每个星系单独着色（盘、核球、旋臂、尘埃带、恒星形成区、不规则星系、高红移的红色小点），不是高斯光斑。numba 分带并行，任何机器都能跑。
+星系在世界坐标里固定不动，画面张开时只会缩小、变多。平行投影下，视线穿过前后几百亿光年，所以一个银河系宽的画面背后就有几十个星系，画面到几百万光年宽时有上万个。"""
+import numpy as np, cv2
+from numba import njit, prange
+from shortkit import lens
+KPC=3.0857e19; MPC=KPC*1e3; C=lambda *a:np.array(a,np.float32)
+@njit(fastmath=True,inline='always')
+def _h(i,j,s):
+    n=(i*73856093)^(j*19349663)^(s*83492791); n=(n^(n>>13))&0xffffffff; n=(n*(n*n*15731+789221)+1376312589)&0x7fffffff; return n/2147483648.
+@njit(fastmath=True,inline='always')
+def _vn(x,y,s):
+    a=np.floor(x); b=np.floor(y); f=x-a; g=y-b; i=int(a); j=int(b); f=f*f*(3-2*f); g=g*g*(3-2*g); return (_h(i,j,s)*(1-f)+_h(i+1,j,s)*f)*(1-g)+(_h(i,j+1,s)*(1-f)+_h(i+1,j+1,s)*f)*g
+@njit(fastmath=True)
+def _fb(x,y,s,n):
+    r=0.; a=.5; t=0.
+    for k in range(n): r+=a*_vn(x,y,s+k*17); t+=a; a*=.55; x,y=(x*.8-y*.6)*2.03+7.1,(x*.6+y*.8)*2.03+3.7
+    return r/t*2-1
+# 星表各列：0-1 位置 2 盘标长或有效半径 3-4 长轴方位 5 轴比 6 面亮度 7 类型(0 旋涡 1 椭圆 2 不规则 3 高红移) 8 核球占比 9 旋臂数 10 旋开程度 11 旋向 12-14 盘色 15-17 核球色 18 尘埃 19 种子 20 权重
+@njit(fastmath=True)
+def _shade(G,g,u,v,rp,out):
+    """u,v：以标长为单位、已转到长轴方向的坐标（未去倾斜）；rp：标长占多少像素"""
+    ty=int(G[g,7]); q=G[g,5]; sd=int(G[g,19]); soft=.30/rp; I=G[g,6]; big=min(max((rp-1.6)/2.2,0.),1.)
+    if ty==1: # 椭圆与透镜星系：四分之一次方律，核心略软，外晕很广
+        r=np.sqrt(u*u+(v/q)**2+soft*soft+.004); b=I*(np.exp(-4.6*(r**.25-1))*.105+.02*np.exp(-.6*r))*(1+.05*(G[g,11])*np.cos(2*np.arctan2(v,u))*min(r,1.))
+        if G[g,18]>.6 and big>0: b*=1-big*.72*np.exp(-((v/q+.12*np.sin(u*2.2))/.13)**2)*np.exp(-(u/.9)**2)
+        k=min(r/3.,1.)
+        for c in range(3): out[c]=b*(G[g,15+c]*(1-k)+G[g,15+c]*(.80+.2*G[g,12+c])*k)
+        return
+    V=v/max(q,.12); r=np.sqrt(u*u+V*V+soft*soft); d=np.exp(-r)
+    if ty==3:
+        k=1.
+        if big>0: k=1+big*1.1*_fb(u*1.6,V*1.6,sd,2)
+        d=np.exp(-r*1.3)*max(k,0.); 
+        for c in range(3): out[c]=I*d*G[g,12+c]
+        return
+    if ty==2:
+        n1=_fb(u*1.1+3,V*1.1,sd,3) if big>0 else 0.; n2=_fb(u*3.1,V*3.1+5,sd+9,3) if big>0 else 0.; k=max(.55+big*(1.3*n1+.9*max(n2,0.)),.05); hi=max(n2-.32,0.)*big*5
+        for c in range(3): out[c]=I*d*(k*G[g,12+c]+hi*(1.25,.45,.75)[c]*.5)
+        return
+    # 旋涡星系
+    rb=np.sqrt(u*u+(v/max(q,.62))**2+soft*soft*.5); bl=G[g,8]*3.2*np.exp(-5.2*np.sqrt(rb+.001))
+    arm=.5; tau=0.; hii=0.; fl=1.
+    if big>0:
+        th=np.arctan2(V,u)*G[g,11]; nz=_fb(u*1.15+11,V*1.15,sd,3); n2=_fb(u*4.3,V*4.3+3,sd+31,3); lr=np.log(r+.12); ph=G[g,9]*(th-lr*G[g,10])+2.3*nz+.7*n2+G[g,19]; ca=np.cos(ph); am=.35+.75*((G[g,19]*.6180339)%1.); a1=np.exp(1.35*(ca-1)); a2=np.exp(2.9*(np.cos(ph+.62+.5*n2)-1)); w=min(r/.55,1.); w=w*w; fl=max(1+1.15*n2,.10)
+        arm=.5*(1-big)+big*(.17*(1-w)+w*(.52-.30*am+1.55*am*a1*fl)); tau=big*G[g,18]*w*(1.55*a2*(.30+1.5*max(n2+.25,0.))+.30*max(nz+.1,0.)); hii=big*w*a1*max(n2-.38,0.)*3.2
+        if q<.34: # 接近侧立：尘埃盘横过核球
+            e=(.34-q)/.34; tau+=big*e*2.6*G[g,18]*np.exp(-((v+.045)/(.055+.03*nz*.5))**2)*np.exp(-abs(u)/2.6)
+    e0=np.exp(-.62*tau); e1=np.exp(-1.05*tau); e2=np.exp(-1.7*tau); old=d*.38
+    out[0]=I*((d*arm*G[g,12]+hii*d*1.15+old*G[g,15]+bl*G[g,15])*e0); out[1]=I*((d*arm*G[g,13]+hii*d*.36+old*G[g,16]+bl*G[g,16])*e1); out[2]=I*((d*arm*G[g,14]+hii*d*.62+old*G[g,17]+bl*G[g,17])*e2)
+@njit(parallel=True,fastmath=True)
+def draw(img,G,px,cx=0.,cy=0.,smin=.42,ext=5.5):
+    """把星表画进画面；px 为一个像素的大小（与星表同单位）。小于像素的星系按总光通量守恒画成软点"""
+    H,W=img.shape[:2]; nb=24; hb=(H+nb-1)//nb
+    for t in prange(nb):
+        t0,t1=t*hb,min((t+1)*hb,H); o=np.zeros(3,np.float32)
+        for g in range(G.shape[0]):
+            wt=G[g,20]
+            if wt<=0: continue
+            x=(G[g,0]-cx)/px+W/2; y=H/2-(G[g,1]-cy)/px; R=G[g,2]/px; Re=max(R,smin); f=wt*(R/Re)**2; e=ext*(1.7 if G[g,7]==1 else 1.); r=e*Re+1
+            if y+r<t0 or y-r>=t1 or x+r<0 or x-r>=W: continue
+            if f*G[g,6]<2e-5: continue
+            for i in range(max(int(y-r),t0),min(int(y+r)+1,t1)):
+                for j in range(max(int(x-r),0),min(int(x+r)+1,W)):
+                    dx=(j+.5-x)/Re; dy=-(i+.5-y)/Re; rr=dx*dx+dy*dy
+                    if rr>e*e: continue
+                    u=dx*G[g,3]+dy*G[g,4]; v=-dx*G[g,4]+dy*G[g,3]; _shade(G,g,u,v,Re,o); k=1-rr/(e*e); k=f*k*k*min(1.,1.+.9*rr/(e*e))
+                    for c in range(3): img[i,j,c]+=k*o[c]
+def cat(n,seed,L,pos=None,size=1.,far=1.,fe=.24,blue=1.):
+    """n 个星系，铺满 L×L·0.5625（kpc）；pos 可指定位置；far 控制高红移红点的比例，fe 为椭圆星系比例"""
+    r=np.random.default_rng(seed); G=np.zeros((n,21),np.float32); 
+    if pos is None: G[:,0]=r.uniform(-L/2,L/2,n); G[:,1]=r.uniform(-L*.5625/2,L*.5625/2,n)
+    else: G[:,:2]=pos
+    xi=2*r.random(n)**(1/3); mag=np.clip(1/xi,.5,2.6); u=r.random(n); ty=np.where(u<fe,1,np.where(u<fe+.42,0,np.where(u<fe+.42+.12,2,3))); ty=np.where((ty==3)&(r.random(n)>far),0,ty); G[:,7]=ty; ln=np.exp(r.normal(0,.55,n)); h=np.select([ty==1,ty==0,ty==2],[2.6*ln,2.9*ln,1.7*ln],1.25*ln); G[:,2]=h*mag*size
+    p=r.uniform(0,2*np.pi,n); G[:,3]=np.cos(p); G[:,4]=np.sin(p); ci=r.random(n); G[:,5]=np.where(ty==1,r.uniform(.52,1,n),np.sqrt(ci**2*.985+.015)); G[:,6]=np.exp(r.normal(0,.55,n))*np.select([ty==1,ty==0,ty==2],[.60,.42,.36],.34)*np.where(G[:,5]<.3,1.25,1); G[:,8]=np.clip(r.gamma(2.,.16,n),.03,.95); G[:,9]=np.where(r.random(n)<.72,2,np.where(r.random(n)<.6,3,4)); G[:,10]=r.uniform(2.0,4.6,n); G[:,11]=np.where(r.random(n)<.5,-1,1); G[:,18]=np.where(ty==1,r.random(n)*.75,r.uniform(.35,1.35,n)); G[:,19]=r.integers(1,9000,n); G[:,20]=1
+    t=r.random((n,1)); G[:,12:15]=(C(.50,.72,1.12)*t+C(.86,.86,.92)*(1-t))*blue+C(1.,.78,.55)*(1-blue); b=r.random((n,1)); G[:,15:18]=C(1.05,.74,.44)*b+C(1.,.82,.60)*(1-b); z=r.random((n,1)); hz=C(1.05,.40,.15)*z+C(.98,.62,.36)*(1-z); hz=np.where(r.random((n,1))<.28,C(.55,.78,1.1),hz); m3=ty==3; G[m3,12:15]=hz[m3]; G[:,12:18]*=(r.uniform(.88,1.12,(n,6))**C(1,.3,1,1,.3,1))*r.uniform(.93,1.07,(n,1)); return G
+class Deep:
+    """跨很多倍变焦的深空背景：每个倍频一张星表，越大的一级收进越亮越大的星系；画面张开时一级级接替，个数大致不变"""
+    def __init__(s,L0=5600.,n=9000,seed=71,oct=1,size=.80,web=None):
+        s.L=[L0*2**k for k in range(oct)]; s.G=[]
+        for k,L in enumerate(s.L):
+            r=np.random.default_rng(seed*31+k*7+5); m=n if k==0 else int(n*.82); pos=None
+            if web is not None and L>7000: pos=web(L,m,r)
+            elif k==0: # 一部分成对、成群
+                pos=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1); c=pos[r.integers(0,m//30,m)]; g=r.random(m)<.30; pos[g]=c[g]+r.normal(0,55*2**k,(g.sum(),2))
+            s.G.append(cat(m,seed+k*13,L,pos,size=size*(1+.22*k),far=1. if k==0 else .75))
+    def paint(s,im,px,gain=1.):
+        W=im.shape[1]; w=px*W
+        for k,(L,G) in enumerate(zip(s.L,s.G)):
+            a=1. if k==len(s.L)-1 else 1-float(np.clip(np.log(w/L/.96)/np.log(2.1),0,1)); b=1. if k==0 else float(np.clip(np.log(w/L*3.4)/np.log(1.9),0,1))
+            if a*b<=0: continue
+            Q=G; m=(np.abs(G[:,0])<w*.56)&(np.abs(G[:,1])<w*.34); Q=G[m].copy(); Q[:,20]=a*b*gain; draw(im,Q,px)
+expo=lambda fw:4.*max(fw/4861.,1.)**.45   # 画面越宽，深空曝光略微加长
+def deep(cache): # 从本星系群一直到室女座，用的是同一片深空；大尺度上的星系沿引力模拟里的宇宙网分布，与长城那一段是同一张网
+    z=np.load(cache/'web_slices'/'near.npy'); x,y,w=z[:,0]*1e3,z[:,1]*1e3,10**(.12*z[:,2])
+    def f(L,m,r):
+        k=np.where((np.abs(x)<L/2)&(np.abs(y)<L*.29))[0]; p=w[k].astype(np.float64); i=k[r.choice(len(k),m,p=p/p.sum())]; j=max(L/900.,12.); u=r.random(m)<.22; X=np.stack([x[i],y[i]],-1)+r.normal(0,j,(m,2)); X[u]=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1)[u]; return X
+    return Deep(oct=5,web=f)
+def disc(a,r,gain=1.): # 失焦：光斑近似圆盘
+    if r<.4: return a*gain
+    if r>14: f=max(int(r//7),2); h,w=a.shape[:2]; b=cv2.resize(a,(w//f,h//f),interpolation=cv2.INTER_AREA); return cv2.resize(disc(b,r/f),(w,h),interpolation=cv2.INTER_CUBIC).clip(0)*gain
+    n=int(np.ceil(r))*2+1; y,x=np.mgrid[:n,:n]-n//2; k=np.clip(r+.5-np.hypot(x,y),0,1).astype(np.float32); return cv2.filter2D(a,-1,k/k.sum(),borderType=cv2.BORDER_REPLICATE)*gain
+def front(im,n,seed,K,gain=1.): # 前景里几颗银河系恒星：唯一带衍射星芒的东西，位置固定
+    r=np.random.default_rng(seed); H,W=im.shape[:2]; x,y=r.uniform(0,W,n)/W*W,r.uniform(0,H,n); f=np.minimum(r.pareto(1.1,n)*.5+.2,9); c=lens.bbody(r.uniform(3600,9000,n)); lens.stars(im,x,y,c*(f*3.*gain*K*K)[:,None],.8*max(K,.6)); b=np.argsort(-f)[:max(n//5,3)]; return lens.spikes(im,x[b],y[b],c[b]*(f[b]*.05*gain)[:,None],np.clip(W*.006*f[b]**.4,2,W*.03),.8*max(K,.6))
