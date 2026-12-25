@@ -8,7 +8,7 @@
 | ![地球](docs/stills/s22.jpg) 第 22 段：地球 | ![银河](docs/stills/s30.jpg) 第 30 段：银河系正面 |
 | ![宇宙全貌](docs/stills/s34.jpg) 第 34 段：可观测宇宙全貌 | ![胶子场](docs/stills/s03.jpg) 第 3 段：质子内部的胶子场（旧基调，待提亮） |
 
-- [分镜表](docs/storyboard.md)：35 段，300 秒
+- [分镜表](docs/storyboard.md)：47 段，410 秒；时间表在 `film.json`，画面和配乐共用
 - [技术说明](docs/pipeline.md)：精度、嵌套合成、时间过渡、基调、耗时实测
 
 ## 物理上的约定

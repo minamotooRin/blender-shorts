@@ -3,466 +3,976 @@
  "fps": 30,
  "width": 1920,
  "height": 1080,
- "seconds": 300,
+ "seconds": 410,
+ "total_frames": 12300,
+ "note": "全片唯一时间表。start/end 为秒，frames 为 30 帧/秒下的首末帧（从 0 数起，含末帧）。画面、配乐和音效都以此为准；相邻两段在交界前后各 overlap 秒内交接。",
+ "overlap": 0.5,
+ "acts": [
+  [
+   "第一幕 无色",
+   0,
+   67
+  ],
+  [
+   "第二幕 有光",
+   67,
+   177
+  ],
+  [
+   "第三幕 无垠",
+   177,
+   328
+  ],
+  [
+   "第四幕 归一",
+   328,
+   410
+  ]
+ ],
  "shots": [
   {
-   "id": 1,
+   "no": 1,
+   "key": "foam_storm",
    "name": "时空起伏",
+   "start": 0,
+   "end": 10,
+   "frames": [
+    0,
+    299
+   ],
+   "seconds": 10,
    "width_m": [
     1e-35,
     1e-33
    ],
-   "seconds": 11,
-   "tool": "volume",
+   "module": "foam",
    "clock": "1e-43 秒",
    "basis": "理论，外观转译",
    "action": "没有上下，也没有物体，几何本身在翻涌；暗部透出层次，像透过深水看光"
   },
   {
-   "id": 2,
+   "no": 2,
+   "key": "foam_desert",
    "name": "荒原（留白）",
+   "start": 10,
+   "end": 17,
+   "frames": [
+    300,
+    509
+   ],
+   "seconds": 7,
    "width_m": [
     1e-33,
     1e-18
    ],
-   "seconds": 9,
-   "tool": "sky",
+   "module": "foam",
    "clock": "随尺度放慢",
    "basis": "理论；没有已知结构",
    "action": "起伏按尺度反比平息，最后只剩寂静"
   },
   {
-   "id": 3,
+   "no": 3,
+   "key": "gluon",
    "name": "夸克与胶子",
+   "start": 17,
+   "end": 29,
+   "frames": [
+    510,
+    869
+   ],
+   "seconds": 12,
    "width_m": [
     1e-18,
     2e-15
    ],
-   "seconds": 13,
-   "tool": "volume",
+   "module": "gluon",
    "clock": "1e-23 秒",
    "basis": "实验与格点计算，外观转译",
    "action": "三个夸克把周围的真空起伏推开；胶子场绷成一束后断开，生出新的夸克对"
   },
   {
-   "id": 4,
+   "no": 4,
+   "key": "nucleus",
    "name": "碳原子核",
+   "start": 29,
+   "end": 37,
+   "frames": [
+    870,
+    1109
+   ],
+   "seconds": 8,
    "width_m": [
     2e-15,
     2e-14
    ],
-   "seconds": 8,
-   "tool": "volume",
+   "module": "nucleus",
    "clock": "1e-22 秒",
    "basis": "计算与实验相符，外观转译",
    "action": "三团 α 粒子排成三角形颤动，缩成黑暗里的一粒"
   },
   {
-   "id": 5,
+   "no": 5,
+   "key": "emptiness",
    "name": "原子的空",
+   "start": 37,
+   "end": 40,
+   "frames": [
+    1110,
+    1199
+   ],
+   "seconds": 3,
    "width_m": [
     2e-14,
     3e-11
    ],
-   "seconds": 4,
-   "tool": "volume",
+   "module": "nucleus",
    "clock": "1e-20 秒",
    "basis": "观测",
    "action": "三个数量级里几乎什么都没有"
   },
   {
-   "id": 6,
+   "no": 6,
+   "key": "electrons",
    "name": "电子云",
+   "start": 40,
+   "end": 47,
+   "frames": [
+    1200,
+    1409
+   ],
+   "seconds": 7,
    "width_m": [
     3e-11,
     5e-10
    ],
-   "seconds": 7,
-   "tool": "volume",
+   "module": "electrons",
    "clock": "1e-17 秒",
    "basis": "观测，外观转译",
    "action": "碳原子的电子云漫进来，与相邻原子连成一片"
   },
   {
-   "id": 7,
+   "no": 7,
+   "key": "retinal",
    "name": "视黄醛转身",
+   "start": 47,
+   "end": 57,
+   "frames": [
+    1410,
+    1709
+   ],
+   "seconds": 10,
    "width_m": [
     5e-10,
     3e-09
    ],
-   "seconds": 11,
-   "tool": "volume",
+   "module": "retinal",
    "clock": "5e-14 秒",
    "basis": "观测，外观转译",
    "action": "画面明暗起伏一次，分子链突然扭转"
   },
   {
-   "id": 8,
+   "no": 8,
+   "key": "cascade",
    "name": "信号级联",
+   "start": 57,
+   "end": 67,
+   "frames": [
+    1710,
+    2009
+   ],
+   "seconds": 10,
    "width_m": [
     3e-09,
     4e-07
    ],
-   "seconds": 11,
-   "tool": "volume",
+   "module": "cascade",
    "clock": "0.01 秒",
    "basis": "观测，外观转译",
    "action": "一个视紫红质被激活，约 16 个信使蛋白依次启动"
   },
   {
-   "id": 9,
+   "no": 9,
+   "key": "colour",
    "name": "颜色出现",
+   "start": 67,
+   "end": 72,
+   "frames": [
+    2010,
+    2159
+   ],
+   "seconds": 5,
    "width_m": [
     4e-07,
     3e-06
    ],
-   "seconds": 5,
-   "tool": "cycles",
+   "module": "disc",
    "clock": "0.01 秒",
    "basis": "观测",
    "action": "跨过可见光波长，灰色里渗出第一抹颜色"
   },
   {
-   "id": 10,
+   "no": 10,
+   "key": "organelles",
    "name": "细胞器",
+   "start": 72,
+   "end": 78,
+   "frames": [
+    2160,
+    2339
+   ],
+   "seconds": 6,
    "width_m": [
     3e-06,
     3e-05
    ],
-   "seconds": 7,
-   "tool": "cycles",
+   "module": "organelles",
    "clock": "0.5 秒",
    "basis": "观测",
    "action": "线粒体伸缩，囊泡沿细胞骨架运送膜盘材料"
   },
   {
-   "id": 11,
+   "no": 11,
+   "key": "rods",
    "name": "视杆之林",
+   "start": 78,
+   "end": 84,
+   "frames": [
+    2340,
+    2519
+   ],
+   "seconds": 6,
    "width_m": [
     3e-05,
     0.0003
    ],
-   "seconds": 7,
-   "tool": "cycles",
+   "module": "rods",
    "clock": "0.1 秒",
    "basis": "观测",
    "action": "上万根视杆的端面铺成一片；经过尺度中点 0.12 毫米"
   },
   {
-   "id": 12,
+   "no": 12,
+   "key": "neurons",
    "name": "神经电信号",
+   "start": 84,
+   "end": 91,
+   "frames": [
+    2520,
+    2729
+   ],
+   "seconds": 7,
    "width_m": [
     0.0003,
     0.002
    ],
-   "seconds": 7,
-   "tool": "volume",
+   "module": "neurons",
    "clock": "0.01 秒",
    "basis": "观测；脉冲亮度为转译",
    "action": "树突交叠成网，脉冲沿轴突汇向视神经"
   },
   {
-   "id": 13,
+   "no": 13,
+   "key": "capillaries",
    "name": "微血管",
+   "start": 91,
+   "end": 97,
+   "frames": [
+    2730,
+    2909
+   ],
+   "seconds": 6,
    "width_m": [
     0.002,
     0.01
    ],
-   "seconds": 6,
-   "tool": "cycles",
+   "module": "capillaries",
    "clock": "1 秒",
    "basis": "观测",
    "action": "红细胞排成单列挤过毛细血管"
   },
   {
-   "id": 14,
+   "no": 14,
+   "key": "eye",
    "name": "眼睛",
+   "start": 97,
+   "end": 111,
+   "frames": [
+    2910,
+    3329
+   ],
+   "seconds": 14,
    "width_m": [
     0.01,
     0.15
    ],
-   "seconds": 14,
-   "tool": "cycles",
+   "module": "eye",
    "clock": "1 秒",
    "basis": "观测",
    "action": "反光膜亮起，眼睛与镜头对视，缓缓眨眼"
   },
   {
-   "id": 15,
+   "no": 15,
+   "key": "skin",
    "name": "皮肤与来客",
+   "start": 111,
+   "end": 118,
+   "frames": [
+    3330,
+    3539
+   ],
+   "seconds": 7,
    "width_m": [
     0.15,
     1.5
    ],
-   "seconds": 7,
-   "tool": "cycles",
+   "module": "skin",
    "clock": "1 秒",
    "basis": "观测",
    "action": "水膜沿褶皱流下，藤壶伸出蔓足"
   },
   {
-   "id": 16,
+   "no": 16,
+   "key": "whales",
    "name": "母与子",
+   "start": 118,
+   "end": 133,
+   "frames": [
+    3540,
+    3989
+   ],
+   "seconds": 15,
    "width_m": [
     1.5,
     30.0
    ],
-   "seconds": 15,
-   "tool": "planet",
+   "module": "whales",
    "clock": "1 秒",
    "basis": "观测",
    "action": "月下母鲸与幼鲸贴着水面滑行；一次呼气，翼尖和尾鳍划出蓝绿光"
   },
   {
-   "id": 17,
+   "no": 17,
+   "key": "migration",
    "name": "夜里的大迁徙",
+   "start": 133,
+   "end": 141,
+   "frames": [
+    3990,
+    4229
+   ],
+   "seconds": 8,
    "width_m": [
     30.0,
     600.0
    ],
-   "seconds": 9,
-   "tool": "cycles",
+   "module": "migration",
    "clock": "2 秒",
    "basis": "观测",
    "action": "浮游动物升到水面，鱼群划出层层蓝绿光"
   },
   {
-   "id": 18,
+   "no": 18,
+   "key": "island",
    "name": "父岛",
+   "start": 141,
+   "end": 148,
+   "frames": [
+    4230,
+    4439
+   ],
+   "seconds": 7,
    "width_m": [
     600.0,
     20000.0
    ],
-   "seconds": 7,
-   "tool": "cycles",
+   "module": "island",
    "clock": "10 秒",
    "basis": "观测",
    "action": "浪碎成白线，海蚀崖和港湾显形"
   },
   {
-   "id": 19,
+   "no": 19,
+   "key": "ocean",
    "name": "海的纹理",
+   "start": 148,
+   "end": 154,
+   "frames": [
+    4440,
+    4619
+   ],
+   "seconds": 6,
    "width_m": [
     20000.0,
     300000.0
    ],
-   "seconds": 7,
-   "tool": "planet",
+   "module": "ocean",
    "clock": "5 分钟",
    "basis": "观测",
    "action": "内波掠过岛链，涡旋卷起浮游植物，海色由靛蓝过渡到青绿"
   },
   {
-   "id": 20,
+   "no": 20,
+   "key": "storm",
    "name": "雷暴",
+   "start": 154,
+   "end": 162,
+   "frames": [
+    4620,
+    4859
+   ],
+   "seconds": 8,
    "width_m": [
     300000.0,
     3000000.0
    ],
-   "seconds": 8,
-   "tool": "volume",
+   "module": "earth",
    "clock": "5 分钟",
    "basis": "观测",
    "action": "闪电从云内部照亮云顶，列岛灯火进入画面"
   },
   {
-   "id": 21,
+   "no": 21,
+   "key": "airglow",
    "name": "气辉",
+   "start": 162,
+   "end": 169,
+   "frames": [
+    4860,
+    5069
+   ],
+   "seconds": 7,
    "width_m": [
     3000000.0,
     12000000.0
    ],
-   "seconds": 7,
-   "tool": "volume",
+   "module": "earth",
    "clock": "5 分钟",
    "basis": "观测",
    "action": "约 90 千米高的发光大气里，波一圈圈荡开"
   },
   {
-   "id": 22,
+   "no": 22,
+   "key": "earth",
    "name": "地球",
+   "start": 169,
+   "end": 177,
+   "frames": [
+    5070,
+    5309
+   ],
+   "seconds": 8,
    "width_m": [
     12000000.0,
     100000000.0
    ],
-   "seconds": 8,
-   "tool": "planet",
+   "module": "earth",
    "clock": "1 小时",
    "basis": "观测",
    "action": "月光照亮云与海，城市灯火连成岸线；北极已是白昼，晨昏线、极光和绿色气辉同框"
   },
   {
-   "id": 23,
+   "no": 23,
+   "key": "moon",
    "name": "月球",
+   "start": 177,
+   "end": 182,
+   "frames": [
+    5310,
+    5459
+   ],
+   "seconds": 5,
    "width_m": [
     100000000.0,
     1000000000.0
    ],
-   "seconds": 5,
-   "tool": "planet",
+   "module": "planets",
    "clock": "12 小时",
    "basis": "观测",
-   "action": "半亮的月球从左侧滑入"
+   "action": "半亮的月球从左侧滑入，暗面被地球的反光照亮，随后地球和它缩成一蓝一灰的双星"
   },
   {
-   "id": 24,
-   "name": "太阳",
+   "no": 24,
+   "key": "venus_mercury",
+   "name": "金星与水星",
+   "start": 182,
+   "end": 192,
+   "frames": [
+    5460,
+    5759
+   ],
+   "seconds": 10,
    "width_m": [
     1000000000.0,
-    300000000000.0
+    100000000000.0
    ],
-   "seconds": 9,
-   "tool": "planet",
-   "clock": "12 小时",
+   "module": "planets",
+   "clock": "1 天",
    "basis": "观测",
-   "action": "太阳闯入，日冕物质抛射扫过内太阳系"
+   "action": "金星奶白的云层慢慢翻卷，水星的陨石坑在晨昏线上拖出长影；两粒光飞出，指出太阳将要出现的方向"
   },
   {
-   "id": 25,
-   "name": "行星与彗星",
+   "no": 25,
+   "key": "sun",
+   "name": "太阳",
+   "start": 192,
+   "end": 200,
+   "frames": [
+    5760,
+    5999
+   ],
+   "seconds": 8,
    "width_m": [
-    300000000000.0,
-    3000000000000.0
+    100000000000.0,
+    500000000000.0
    ],
-   "seconds": 7,
-   "tool": "planet",
-   "clock": "1 个月",
+   "module": "planets",
+   "clock": "1 天",
    "basis": "观测",
-   "action": "行星是带影子的小圆点，彗星拖着两条尾"
+   "action": "太阳闯入，过曝一瞬后收回：表面沸腾，日珥悬在边缘；日冕物质抛射扫过内太阳系，吹断彗星的离子尾"
   },
   {
-   "id": 26,
+   "no": 26,
+   "key": "mars_belt",
+   "name": "火星与小行星带",
+   "start": 200,
+   "end": 210,
+   "frames": [
+    6000,
+    6299
+   ],
+   "seconds": 10,
+   "width_m": [
+    500000000000.0,
+    1500000000000.0
+   ],
+   "module": "planets",
+   "clock": "2 天",
+   "basis": "观测，带的亮度为艺术处理",
+   "action": "从水手谷的晨雾退到一弯细月牙，灶神星和谷神星掠过，几十万粒微光围成第一道环"
+  },
+  {
+   "no": 27,
+   "key": "jupiter",
+   "name": "木星",
+   "start": 210,
+   "end": 220,
+   "frames": [
+    6300,
+    6599
+   ],
+   "seconds": 10,
+   "width_m": [
+    1500000000000.0,
+    2200000000000.0
+   ],
+   "module": "planets",
+   "clock": "5 天",
+   "basis": "观测",
+   "action": "风暴浮在木卫一的月光里，云下有闪电，两极有极光，边缘一弯晨光；四颗大卫星排开"
+  },
+  {
+   "no": 28,
+   "key": "saturn",
+   "name": "土星",
+   "start": 220,
+   "end": 230,
+   "frames": [
+    6600,
+    6899
+   ],
+   "seconds": 10,
+   "width_m": [
+    2200000000000.0,
+    4000000000000.0
+   ],
+   "module": "planets",
+   "clock": "5 天",
+   "basis": "观测",
+   "action": "从冰粒之间退出，看见逆光的整个环面和落在北半球的环影"
+  },
+  {
+   "no": 29,
+   "key": "uranus_neptune",
+   "name": "天王星与海王星",
+   "start": 230,
+   "end": 241,
+   "frames": [
+    6900,
+    7229
+   ],
+   "seconds": 11,
+   "width_m": [
+    4000000000000.0,
+    9000000000000.0
+   ],
+   "module": "planets",
+   "clock": "10 天",
+   "basis": "观测",
+   "action": "一颗躺着转的淡青，一颗更深的幽蓝，同一焦距并排远去"
+  },
+  {
+   "no": 30,
+   "key": "kuiper",
+   "name": "柯伊伯带",
+   "start": 241,
+   "end": 251,
+   "frames": [
+    7230,
+    7529
+   ],
+   "seconds": 10,
+   "width_m": [
+    9000000000000.0,
+    30000000000000.0
+   ],
+   "module": "planets",
+   "clock": "10 天到 1 年",
+   "basis": "观测，带的亮度为艺术处理",
+   "action": "冥王星的冰原掠过，随后整个太阳系显出形状，停 3 秒"
+  },
+  {
+   "no": 31,
+   "key": "heliosphere",
    "name": "日球层",
-   "width_m": [
-    3000000000000.0,
-    100000000000000.0
+   "start": 251,
+   "end": 257,
+   "frames": [
+    7530,
+    7709
    ],
    "seconds": 6,
-   "tool": "volume",
+   "width_m": [
+    30000000000000.0,
+    100000000000000.0
+   ],
+   "module": "planets",
    "clock": "1 年",
    "basis": "观测，外观转译",
    "action": "太阳风的气泡撞上星际介质"
   },
   {
-   "id": 27,
+   "no": 32,
+   "key": "oort",
    "name": "奥尔特云（留白）",
+   "start": 257,
+   "end": 262,
+   "frames": [
+    7710,
+    7859
+   ],
+   "seconds": 5,
    "width_m": [
     100000000000000.0,
     2e+16
    ],
-   "seconds": 6,
-   "tool": "sky",
+   "module": "nearstars",
    "clock": "1000 年",
    "basis": "理论推断",
    "action": "冰核稀疏到几乎看不见"
   },
   {
-   "id": 28,
+   "no": 33,
+   "key": "nearstars",
    "name": "邻近恒星",
+   "start": 262,
+   "end": 267,
+   "frames": [
+    7860,
+    8009
+   ],
+   "seconds": 5,
    "width_m": [
     2e+16,
     1e+18
    ],
-   "seconds": 5,
-   "tool": "sky",
+   "module": "nearstars",
    "clock": "1 万年",
    "basis": "观测",
    "action": "恒星按真实颜色进入画面"
   },
   {
-   "id": 29,
+   "no": 34,
+   "key": "nursery",
    "name": "恒星托儿所",
-   "width_m": [
-    1e+18,
-    3e+19
+   "start": 267,
+   "end": 276,
+   "frames": [
+    8010,
+    8279
    ],
    "seconds": 9,
-   "tool": "volume",
+   "width_m": [
+    1e+18,
+    2.4e+19
+   ],
+   "module": "nursery",
    "clock": "50 万年",
    "basis": "观测与数值模拟",
-   "action": "分子云坍缩，新星点燃，超新星撑出空腔"
+   "action": "分子云坍缩，新星点燃；段尾猎户座星云入画，尘埃拉成细丝，亮星带着细细的衍射芒"
   },
   {
-   "id": 30,
-   "name": "银河",
+   "no": 35,
+   "key": "vela",
+   "name": "船帆座脉冲星",
+   "start": 276,
+   "end": 286,
+   "frames": [
+    8280,
+    8579
+   ],
+   "seconds": 10,
    "width_m": [
-    3e+19,
-    2e+21
+    2.4e+19,
+    6e+19
+   ],
+   "module": "remnants",
+   "clock": "特写 1 秒约 0.01 秒",
+   "basis": "观测，辐射映射到可见光",
+   "action": "每秒转 11 圈的中子星，两道喷流从侧面全长展开并摆动；拉远后，遗迹碎丝按真实比例铺在画面里"
+  },
+  {
+   "no": 36,
+   "key": "crab",
+   "name": "蟹状星云",
+   "start": 286,
+   "end": 294,
+   "frames": [
+    8580,
+    8819
+   ],
+   "seconds": 8,
+   "width_m": [
+    6e+19,
+    2e+20
+   ],
+   "module": "remnants",
+   "clock": "特写 1 秒约 1 个月",
+   "basis": "观测，近红外映射到可见光",
+   "action": "脉冲星的风一圈圈推开，环面和喷流侧对镜头，外面裹着电离气体的细网"
+  },
+  {
+   "no": 37,
+   "key": "carina",
+   "name": "船底座星云",
+   "start": 294,
+   "end": 303,
+   "frames": [
+    8820,
+    9089
+   ],
+   "seconds": 9,
+   "width_m": [
+    2e+20,
+    5e+20
+   ],
+   "module": "carina",
+   "clock": "特写 1 秒约 1 万年",
+   "basis": "观测，近红外映射到可见光",
+   "action": "宇宙悬崖：新星的辐射把气体蚀成山脊和雾，尘埃半透明，透出密密麻麻的恒星"
+  },
+  {
+   "no": 38,
+   "key": "magnetar_centre",
+   "name": "磁星与银心",
+   "start": 303,
+   "end": 311,
+   "frames": [
+    9090,
+    9329
+   ],
+   "seconds": 8,
+   "width_m": [
+    5e+20,
+    9e+20
+   ],
+   "module": "galcentre",
+   "clock": "特写 1 秒约 0.1 秒到 1 年",
+   "basis": "观测，辐射映射到可见光",
+   "action": "磁星的星壳裂开，十分之一秒的闪光，随后尘埃散射出一圈圈扩开的光环；银心的恒星绕着看不见的黑暗疾驰"
+  },
+  {
+   "no": 39,
+   "key": "galaxy",
+   "name": "银河",
+   "start": 311,
+   "end": 322,
+   "frames": [
+    9330,
+    9659
    ],
    "seconds": 11,
-   "tool": "sky",
+   "width_m": [
+    9e+20,
+    2e+21
+   ],
+   "module": "galaxy",
    "clock": "2000 万年",
    "basis": "观测，盘面全貌为重建",
-   "action": "盘面正对镜头：暖金银心、尘埃带、蓝白星团与洋红星云；约转过一圈"
+   "action": "盘面正对镜头，约转过一圈：暖金银心、尘埃带、蓝白星团与洋红星云，背景铺满星点"
   },
   {
-   "id": 31,
+   "no": 40,
+   "key": "localgroup",
    "name": "本星系群",
+   "start": 322,
+   "end": 328,
+   "frames": [
+    9660,
+    9839
+   ],
+   "seconds": 6,
    "width_m": [
     2e+21,
     1.5e+23
    ],
-   "seconds": 6,
-   "tool": "sky",
+   "module": "localgroup",
    "clock": "5000 万年",
    "basis": "观测",
-   "action": "麦哲伦云拖出长流，仙女座星系进入"
+   "action": "麦哲伦云拖出气体长流，仙女座星系进入画面；背景第一次涌出成千上万个遥远星系"
   },
   {
-   "id": 32,
+   "no": 41,
+   "key": "coma",
    "name": "后发座星系团",
-   "width_m": [
-    1.5e+23,
-    1e+24
+   "start": 328,
+   "end": 339,
+   "frames": [
+    9840,
+    10169
    ],
    "seconds": 11,
-   "tool": "sky",
+   "width_m": [
+    1.5e+23,
+    3.6e+23
+   ],
+   "module": "coma",
    "clock": "5000 万年",
    "basis": "观测，透镜尺度自行计算",
-   "action": "移焦到上千个星系，再到它身后被弯曲的光弧"
+   "action": "移焦到上千个星系组成的团上，再落到它身后被弯曲的光弧上"
   },
   {
-   "id": 33,
-   "name": "宇宙网",
+   "no": 42,
+   "key": "radio_jets",
+   "name": "半人马座 A 与 M87",
+   "start": 339,
+   "end": 351,
+   "frames": [
+    10170,
+    10529
+   ],
+   "seconds": 12,
    "width_m": [
-    1e+24,
+    3.6e+23,
+    2e+24
+   ],
+   "module": "radio_jets",
+   "clock": "特写随对象变化",
+   "basis": "观测，射电映射到可见光",
+   "action": "半人马座 A 的喷流从暗尘带里射出，吹成总长约 160 万光年的两片射电瓣；M87 从黑洞剪影沿喷流退到整个星系"
+  },
+  {
+   "no": 43,
+   "key": "wall_void",
+   "name": "长城与牧夫座空洞",
+   "start": 351,
+   "end": 362,
+   "frames": [
+    10530,
+    10859
+   ],
+   "seconds": 11,
+   "width_m": [
+    2e+24,
+    2e+25
+   ],
+   "module": "wall_void",
+   "clock": "逐渐停在今天",
+   "basis": "巡天观测与数值模拟",
+   "action": "长城正面朝着镜头，薄得像一张网；旁边直径约 4 亿光年的空洞里只有零星几点光"
+  },
+  {
+   "no": 44,
+   "key": "web_ring",
+   "name": "宇宙网与爱因斯坦环",
+   "start": 362,
+   "end": 373,
+   "frames": [
+    10860,
+    11189
+   ],
+   "seconds": 11,
+   "width_m": [
+    2e+25,
     5e+25
    ],
-   "seconds": 12,
-   "tool": "sky",
+   "module": "web_ring",
    "clock": "逐渐停在今天",
-   "basis": "观测与数值模拟",
-   "action": "物质沿冷蓝的纤维流向暖金的节点，星尘一层层聚拢"
+   "basis": "观测与数值模拟，透镜按方程计算",
+   "action": "物质沿冷蓝的纤维流向暖金的节点；宇宙马蹄铁把身后一个蓝色星系拉成近乎完整的环"
   },
   {
-   "id": 34,
-   "name": "全貌",
+   "no": 45,
+   "key": "ton618",
+   "name": "TON 618",
+   "start": 373,
+   "end": 385,
+   "frames": [
+    11190,
+    11549
+   ],
+   "seconds": 12,
    "width_m": [
     5e+25,
-    "半个天空"
+    1.5e+26
    ],
-   "seconds": 12,
-   "tool": "sky",
-   "clock": "停在今天",
-   "basis": "观测与数值模拟",
-   "action": "可观测宇宙收成一个完整的圆，节点灼灼发亮，定格 5 秒"
+   "module": "ton618",
+   "clock": "特写走完 108 亿年",
+   "basis": "观测；黑洞逐条光线计算",
+   "action": "从黑洞剪影退出蓝白到琥珀色的盘，再退出发光气体；归位时光熄灭，只剩一粒暗红的星系"
   },
   {
-   "id": 35,
-   "name": "尾声",
+   "no": 46,
+   "key": "universe",
+   "name": "全貌",
+   "start": 385,
+   "end": 397,
+   "frames": [
+    11550,
+    11909
+   ],
+   "seconds": 12,
    "width_m": [
-    "构图不变",
-    "全片唯一一次剪辑，回到 0.1"
+    1.5e+26,
+    9.5e+26
+   ],
+   "module": "universe",
+   "clock": "停在今天",
+   "basis": "观测与数值模拟",
+   "action": "透视第一次出现，可观测宇宙收成一个完整的圆，节点灼灼发亮，定格 5 秒"
+  },
+  {
+   "no": 47,
+   "key": "coda",
+   "name": "尾声",
+   "start": 397,
+   "end": 410,
+   "frames": [
+    11910,
+    12299
    ],
    "seconds": 13,
-   "tool": "sky",
-   "clock": "138 亿年 → 1 秒",
+   "width_m": [
+    9.5e+26,
+    9.5e+26
+   ],
+   "module": "coda",
+   "clock": "138 亿年；剪辑后 1 秒",
    "basis": "观测；与开场的联系来自暴胀理论",
    "action": "星系由中心向外逐一熄灭，露出 3000 K 的琥珀色初光；光启程、变红、沉入黑暗，落进幼鲸第一次望向星空的眼睛；它眨眼，黑场"
   }
  ],
  "stills": {
-  "3": {
+  "gluon": {
    "script": "shots/s03_gluon.py",
    "args": [
     "{out}",
@@ -484,7 +994,7 @@
    },
    "needs": []
   },
-  "14": {
+  "eye": {
    "script": "shots/s14_eye.py",
    "args": [
     "{out}",
@@ -503,7 +1013,7 @@
    },
    "needs": []
   },
-  "16": {
+  "whales": {
    "script": "shots/s16_whales.py",
    "args": [
     "{out}",
@@ -518,7 +1028,7 @@
    },
    "needs": []
   },
-  "22": {
+  "earth": {
    "script": "shots/s22_earth.py",
    "args": [
     "{out}",
@@ -532,7 +1042,7 @@
    },
    "needs": []
   },
-  "30": {
+  "galaxy": {
    "script": "shots/s30_galaxy.py",
    "args": [
     "{cache}/galaxy.npz",
@@ -551,7 +1061,7 @@
     "galaxy"
    ]
   },
-  "34": {
+  "universe": {
    "script": "shots/s34_universe.py",
    "args": [
     "{cache}/shell2160.npz",
