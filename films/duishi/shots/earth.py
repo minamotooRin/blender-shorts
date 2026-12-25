@@ -13,8 +13,6 @@ def toward(az,alt): return np.cos(rad(alt))*(np.sin(rad(az))*east+np.cos(rad(az)
 sun=vec(9.45,180-15*(13+54/60)); moon=toward(280,27); mpole=vec(80.7,-72.7)
 E_,N_,C0_,S_,M_,B_=[v3(*[float(x) for x in q]) for q in (east,north,c0,sun,moon,mpole)]
 CYC=[(44,160,.13,1.05),(52,118,.12,.75),(38,190,.15,.95),(57,178,.10,.8),(33,129,.07,.55),(9,137,.085,1.15),(-38,120,.13,-1.),(-45,165,.14,-1.),(-12,150,.06,-.7),(63,140,.10,.7),(24,170,.16,-.45)]
-# 内波波包：源点 x、y（米），波前半径，方向，张角，最大波长（米），波速（米/秒）
-PACKS=[(2.6e4,1.5e4,3.4e4,2.75,.62,3100.,2.1),(2.6e4,1.5e4,8.6e4,2.55,.50,3600.,2.2),(1.2e4,-4.4e4,5.6e4,-2.6,.60,2700.,1.9),(1.8e4,5.8e4,6.4e4,.45,.55,2900.,2.),(3.0e4,-3.0e4,9.8e4,-.35,.45,3400.,2.2),(-9.5e4,1.8e4,7.0e4,1.9,.5,3000.,2.)]
 CLR=[(35.6,137.6,.060,1.5),(39.8,141.0,.050,1.1),(33.,131.,.05,.8)]
 # 雷暴：定稿样张里的 6 处 (纬度, 经度, 半径 公里)
 _r=np.random.default_rng(6); FAR=[]
@@ -58,7 +56,7 @@ class Earth(Shot,Isles):
             if os.path.exists(p): break
         else: sys.exit('缺少夜景数据：请把 NASA 的 BlackMarble_2016_3km_gray.jpg 放进 '+str(c.data)+'，见 data/README.md')
         l=cv2.imread(p,cv2.IMREAD_UNCHANGED); l=l[...,:3].max(-1) if l.ndim==3 else l; l=l.astype(np.float32)/np.iinfo(l.dtype).max; s.li=Mip(np.clip((l-.016)/.984,0,1)**1.5,6)
-        s.isles_setup(c.cache); s.lm=lamps(); z=np.load(c.cache/'ocean_flow.npz'); s.of=tix.field(np.stack([z['d'][0],z['d'][1],z['w'].astype(np.float32)],-1),True); s.iw=tix.field(np.array(PACKS,np.float32),True)
+        s.isles_setup(c.cache); s.lm=lamps(); z=np.load(c.cache/'ocean_flow.npz'); s.of=tix.field(np.stack([z['d'][0],z['d'][1],z['w'].astype(np.float32)],-1),True)
         s.clo=ti.field(ti.f32,(H,W)); s.cg=ti.field(ti.f32,(H,W)); s.aux1=ti.Vector.field(3,ti.f32,(H,W)); s.hz=ti.field(ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W))
         cy=[(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CYC]; s.nc=len(cy); s.cy=tix.field(np.array(cy),True); s.cl=tix.field(np.array([(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CLR]),True)
         cells=[(*vec(a_,o_),k/6371.,1.) for a_,o_,k,_ in FAR]+[(*vec(a_,o_),k/6371.,0.) for a_,o_,k in LOCAL]; s.nf=len(FAR); s.ncell=len(cells); s.cell=tix.field(np.array(cells),True)
@@ -143,17 +141,11 @@ class Earth(Shot,Isles):
     def top(s,c): return ti.max(c-.12,0.)*.00052    # 近景低云的云顶高度（地球半径为 1），最高约 3 公里
     @ti.func
     def sea_extra(s,x,y,px,tm,wid):
-        """贴近时海面自己的颜色：中尺度涡旋把浮游植物拉成螺线，内波的波包掠过岛链。x、y、px 单位米。返回 (rgb, 亮度起伏)"""
+        """贴近时海面自己的颜色：中尺度涡旋把浮游植物拉成螺线。x、y、px 单位米。返回 (rgb, 亮度起伏)"""
         n=640; u=(x/460e3+.5)*n-.5; v=(.5-y/460e3)*n-.5; i=ti.floor(u); j=ti.floor(v); a=u-i; b=v-j; I0=ti.cast(i,ti.i32)%n; J0=ti.cast(j,ti.i32)%n; I1=(I0+1)%n; J1=(J0+1)%n; d=(s.of[J0,I0]*(1-a)+s.of[J0,I1]*a)*(1-b)+(s.of[J1,I0]*(1-a)+s.of[J1,I1]*a)*b
         q=v2(x*.001+d[0],y*.001+d[1]); pk=px*.001; c1=fbm2l(q/88.,121,pk/88.*2.5,9,.60); c2=ridge2(q/61.+.4*v2(c1,noise2(q/40.,125)),123,4,.55); c3=fbm2l(v2(x,y)*.00022+.35*v2(noise2(v2(x,y)*.000374,42),noise2(v2(x,y)*.000374+5.,43))+v2(0.,(64+tm*18.)*.0003),44,px*.00022,10,.66)*.95; ch=ss(-.30,.62,c1+.20*d[2]*.5); mk=ch*ss(.42,.95,c2)
-        w=0.
-        for k in range(s.iw.shape[0]): # 内波波包：一列孤立波，前面的最高最宽，间隔向后逐渐变窄
-            p=s.iw[k]; dx=x-p[0]; dy=y-p[1]; r=ti.sqrt(dx*dx+dy*dy); an=ti.atan2(dy,dx)-p[3]; an-=6.2831853*ti.floor(an/6.2831853+.5); env=ti.exp(-(an/p[4])**2)
-            if env>.02:
-                z=(p[2]+p[6]*300.*tm-r+900.*noise2(v2(x,y)/21000.,131+k))/p[5]
-                for m in range(7): t_=(z-1.05*ti.pow(ti.cast(m,ti.f32),.86))/(.20-.012*m); w+=env*ti.exp(-ti.abs(t_)*1.3)*(-t_)*2.7*(1-.115*m)*ss(1.6,.35,px/(p[5]*.2))
-        w=ti.max(ti.min(w,1.),-1.); g=ti.exp(.50*c3*ss(1.1e5,2.6e4,wid)+.12*c1+.10*noise2(q/9.,127)*ss(5e5,1.2e5,wid)); base=v3(.0205,.0815,.157)*.445*g; col=base*(1-.30*ch)+v3(.0035,.052,.047)*ch*(.55+.6*sat(.5+c1))+v3(.020,.105,.098)*mk*.75
-        return v4(col[0]*(1+.55*w),col[1]*(1+.50*w),col[2]*(1+.45*w),.8*w+.35*c3*ss(1.1e5,2.6e4,wid))
+        g=ti.exp(.50*c3*ss(1.1e5,2.6e4,wid)+.12*c1+.10*noise2(q/9.,127)*ss(5e5,1.2e5,wid)); base=v3(.0205,.0815,.157)*.445*g; col=base*(1-.30*ch)+v3(.0035,.052,.047)*ch*(.55+.6*sat(.5+c1))+v3(.020,.105,.098)*mk*.75
+        return v4(col[0],col[1],col[2],.35*c3*ss(1.1e5,2.6e4,wid))
     # ---------- 着色 ----------
     @ti.kernel
     def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32):
@@ -215,8 +207,6 @@ class Earth(Shot,Isles):
                     ag=ti.exp(-ti.abs(h_-92)/9.)*.85+((.16*ti.exp(-ti.min(92-h_,2000.)/260.) if rr>.93 else 0.) if h_<92 else 0.); rgb+=ag*nig*wav*v3(.34,.86,.42)*.15+ti.exp(-((h_-255)/70)**2)*.16*nig*v3(.80,.20,.16)*.16
                     ml_=ti.asin(ti.max(ti.min(Pn.dot(Mp),1.),-1.))*57.29578; lo2=ti.atan2(P[1],P[0])-2.4783675; lo2-=6.2831853*ti.floor(lo2/6.2831853+.5); la2=ti.asin(ti.max(ti.min(P[2]/ti.max(P.norm(),1e-6),1.),-1.))
                     if on and ml_>62 and ml_<78: rgb+=s.aurora(ml_,lo2,tm,ps)*nig
-                    # 气辉层里的重力波：从每处雷暴上空一圈圈荡开（约 90 公里高，绿光）
-                    pass   # 气辉里的同心波纹已删：拉远时会被看成摩尔纹
                     acc+=rgb
             s.img[y,x]=acc/(K1*K1)
     @ti.func
@@ -231,18 +221,6 @@ class Earth(Shot,Isles):
         return o*.150+v3(.05,.60,.27)*ti.exp(-((ml_-68.2)/2.6)**2)*.016
     @ti.func
     def cs2(s,X,Y,px,clo): q=s.cs(s.aux1,X,Y,px); return (q[0])*sat(clo*1.5)*.42+q[1]*.045
-    @ti.func
-    def airwaves(s,P,px,tm):
-        """约 90 公里高的气辉层：平时是一层斑驳的淡绿；雷暴顶出的重力波每隔 1.4 秒（与配乐对拍）从中心荡开一圈，波长 45 到 110 公里，越走越长、越淡，而且总是残缺的"""
-        X=P.dot(E_)*6371.+88.; Y=P.dot(N_)*6371.+54.; u=v2(X,Y)*.001; r=ti.sqrt(X*X+Y*Y); a=ti.atan2(Y,X); w=0.; pk=px*6371.
-        for k in ti.static(range(5)):
-            t=tm-8.-1.4*k
-            if t>-.02:
-                t=ti.max(t,0.); R=60.+640.*ti.pow(t,.80)*(1+.17*noise2(v2(ti.cos(a),ti.sin(a))*1.3+k*4.1,62)+.05*noise2(u*3.+k,61)); lam=(42.+.034*r)*(1+.13*k); q=(r-R)/lam; en=(ti.exp(-(q/.95)**2) if q>0 else ti.exp(-ti.pow(-q/(1.2+2.6*sat(t*1.4)),1.6)))*ti.exp(-t/2.6)*ti.sqrt(420./(420.+r))*(1.0+.32*k)   # 前沿短、尾巴长：一列四五道波，越往里越淡
-                br=ss(-.12,.80,noise2(v2(ti.cos(a),ti.sin(a))*1.25+k*2.7,66+k)+.95*noise2(u*2.2+k*1.9,67)+.55*noise2(u*6.+k,68)+.12); ph=6.2831853*(r-.62*R)/lam+2.4*noise2(u*2.3+k,69)+.9*noise2(u*6.3+k,60); w+=en*br*ti.cos(ph)*sat(1.7-pk/lam*3.4)
-                w+=ti.exp(-(r/(90.+60.*t))**2)*ti.exp(-t/.35)*.55     # 起波的那一刻，中心微微一亮
-        b=noise2(rot2(u,.5)*v2(.80,.26)+tm*.02,63); f=noise2(rot2(u,-.3)*v2(2.6,.62)-tm*.05,64)*.5; g=fbm2(u*1.3+tm*.01,70,4); bw=ti.cos(6.2831853*rot2(u,1.05)[0]/.052+3.*noise2(u*1.1,71))*ss(.12,.6,noise2(u*.9+7.,72))*sat(1.7-pk/52.*3.4)
-        m=.27+.24*b+.15*f+.18*g+.05*bw; edge=1/ti.max(P.dot(C0_),.25); return ti.max(ti.max(m,.06)*(1+.62*w)+.10*w,0.)*edge**.25*v3(.13,.62,.27)
     # ---------- 一格 ----------
     def clock(s,T): # 现场时钟：以定稿样张那一刻为零点（小时），以及地球自转角
         d=T-s.Tref; f=lambda x:np.where(x<0,0.,np.where(x<3,x*x*x/9-x*x*x*x/54,x-1.5)); return (5/60)*d+(1-5/60)*float(f(d)),rad(12.)*float(f(d))
