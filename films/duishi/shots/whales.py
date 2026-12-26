@@ -106,7 +106,7 @@ class Whales(Shot):
         return a*(1-k)+b
     # ---------- 第一遍：水面高度、皮肤起伏、露出水面的部分 ----------
     @ti.kernel
-    def surface(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,am:ti.f32):
+    def surface(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,am:ti.f32,thin:ti.f32): # thin：水线外多深以内（米）还只是一层清水，看得清皮肤
         for y,x in s.Zf:
             X,Y=s.xy(y,x,px); Z=s.Zf[y,x]; A=s.A1[y,x]; ani=Z>-1e8 and A[3]<8; m=s.wmap(s.m1,X,Y); d=m[0]; wv=s.wrap(s.ta,X+ox,Y+oy)[0]+.05*sat(m[1]+.35)
             if d>0 and d<6: wob=s.T(X,Y,.35,2)*.9+s.T(X,Y,.9,4)*.35; wv+=.0085*am*ti.cos(6.2831853*d/.46+wob*1.6-3.1*t)*ti.exp(-d/1.1)*ti.max(ti.min(.55+.6*s.T(X,Y,.22,5),1.4),0.)*ss(0.,1.,d/.10)
@@ -118,7 +118,7 @@ class Whales(Shot):
                 cf=s.A2[y,x][3]>.5; LL=4.9 if cf else 13.6; a=A[0]*LL+(3.7 if cf else 0.); b=A[1]*LL*.42; n2=s.rid(a*.35,b,2.0,4,.55,3); n3=s.fbm(a,b,3.2,4,.6,5); bh=.0016*n3+.0028*sat(.55-n2)+.0008*s.fbm(a,b,9.,3,.6,2)
                 if px<.004: bh+=.000035*s.fbml(a,b,40.,4,.42,1,px)*ss(.004,.0012,px); bh*=mix(1.,.62,ss(.0030,.0008,px))   # 鲸皮光滑有弹性：贴近时只剩很缓的起伏
                 bh=bh*(1-.90*hz)+h4[0]*.0100*hz*ss(.020,.006,px); bh*=1-.60*s.wmap(s.m2,X,Y)[2]*(1-hz)
-            s.W1[y,x]=v4(wv,bh,1. if (ani and Z>wv) else 0.,ti.exp(-((Z-wv)/.022)**2) if ani else 0.)
+            s.W1[y,x]=v4(wv,bh,ss(-thin-1e-3,0.,Z-wv) if ani else 0.,ti.exp(-((Z-wv)/.022)**2) if ani else 0.)
     # ---------- 第二遍：水下的颜色 ----------
     @ti.kernel
     def under(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,nw:ti.f32): # nw：离得很近的程度，近处天光的色温向鲸眼一段靠拢
@@ -171,7 +171,7 @@ class Whales(Shot):
             acc=v3(0.,0.,0.)
             for sy in range(s.SS):
                 for sx in range(s.SS):
-                    y=y0*s.SS+sy; x=x0*s.SS+sx; X,Y=s.xy(y,x,px); Z=s.Zf[y,x]; ani=Z>-1e8 and s.A1[y,x][3]<8; hit=Z>-1e8; W=s.W1[y,x]; wv=W[0]; wet=W[2]>.5
+                    y=y0*s.SS+sy; x=x0*s.SS+sx; X,Y=s.xy(y,x,px); Z=s.Zf[y,x]; ani=Z>-1e8 and s.A1[y,x][3]<8; hit=Z>-1e8; W=s.W1[y,x]; wv=W[0]; wet=ani and Z>wv
                     gx=(s.W1[y,ti.min(x+1,s.w2-1)][0]-s.W1[y,ti.max(x-1,0)][0])/(2*px); gy=(s.W1[ti.max(y-1,0),x][0]-s.W1[ti.min(y+1,s.h2-1),x][0])/(2*px); dep=ti.max(wv-(Z if hit else -60.),0.); d1=0. if wet else ti.min(dep,2.2)
                     o=tix.tex2c(s.col,(x+.5-.25*gx*d1/px)/s.w2,(y+.5+.25*gy*d1/px)/s.h2); sl=gx*gx+gy*gy; F=.050+.55*sat(1-1/ti.sqrt(1+sl)); skyc=v3(.13,.23,.42)*(1+2.6*ti.max(ti.min(gx*L_[0]*1.6+gy*L_[1]*1.6,.9),-.35)); o=o*(1-F)+skyc*(F*1.7)
                     q=s.wrap(s.ta,X+ox,Y+oy); nc=ss(.0060,.0022,px*s.SS); sg=mix(.034,.050,nc); gl=ti.exp(-((-(gx*1.35+q[1])-HX[0])**2+(-(gy*1.35+q[2])-HX[1])**2)/(2*sg*sg))*mix(1.,.45,nc)
@@ -201,13 +201,14 @@ class Whales(Shot):
         h,w=s.slope.shape; xw=((X+ox)/TW+.5)%1*w; yw=(.5-(Y+oy)/TH)%1*h; sl=at(s.slope,xw,yw,np.empty_like(X)); at_=at(s.att,(X/RFW+.5)*RW,(.5-Y/(RFW*RH/RW))*RH,np.empty_like(X)); A=A*(.45+1.15*sm((sl-.02)/.13))*at_
         p=1. if px>.0035 else 1.; acc=np.zeros((H,W),np.float32); splat(acc,X/px+W/2,H/2-Y/px,A*(.00859/px)**2,max(.45,.0022/px)); B=lambda a,m_:lens.blur(a,m_/px); g1,g2,g3,g4=B(acc,.018),B(acc,.07),B(acc,.24),B(acc,.80); G=(acc*.10+g1*.50)[...,None]*C(.14,.74,.95)+(g2*.85)[...,None]*C(.030,.56,.80)+(g3*1.35)[...,None]*C(.008,.38,.62)+(g4*1.9)[...,None]*C(.002,.17,.42); G*=.115; G=G/(1+G.max(-1,keepdims=True)*.55); s.gl.from_numpy(np.concatenate([G,(g3*1.6+g4*2.6)[...,None]],-1).astype(np.float32))
     def frame(s,t,w):
-        d=t-s.tr; W,H=s.W,s.H; fw=w; px=fw/s.w2; am=wm.speed(t)/1.55; br=wm.breath(t); off=(wm.travel(t)-wm.travel(s.tr))*wm.HEAD; ox,oy=float(off[0]),float(off[1])
-        q=s.mq; A,B,m,c=hb.pair(s.T_,int(1300*q),int(900*q),t=d,amp=.25+.75*am,drift=float(wm.drift(t,s.tr)),roll=-23.*br,lift=.10*br); M=A+B; s.maps(M); R=Raster(s.w2,s.h2,fw,11)
+        d=t-s.tr; W,H=s.W,s.H; fw=w; px=fw/s.w2; near=1-float(sm((w-2.5)/6.5)); up=.26*near   # 贴近时母鲸整个身子浮高二十几厘米，头侧露在水面以上，浪不会漫过眼睛；退远时她慢慢沉回去，水线始终沿着身体自己的弧度
+        am=wm.speed(t)/1.55; br=wm.breath(t); off=(wm.travel(t)-wm.travel(s.tr))*wm.HEAD; ox,oy=float(off[0]),float(off[1])
+        q=s.mq; A,B,m,c=hb.pair(s.T_,int(1300*q),int(900*q),t=d,amp=.25+.75*am,drift=float(wm.drift(t,s.tr)),roll=-23.*br,lift=.10*br+up); M=A+B; s.maps(M); R=Raster(s.w2,s.h2,fw,11)
         for who,A_ in ((0.,A),(1.,B)):
             for i,(P,F,V,N) in enumerate(A_): R.draw(P,F,np.concatenate([V,N,np.full((len(V),1),who),s.rest if who==0 and i==0 else np.zeros((len(V),3),np.float32)],-1))
-        P,F,V,fi=s.fish(t); R.draw(P,F,np.concatenate([V,np.zeros((len(V),3),V.dtype)],-1)); s.Zf.from_numpy((R.Z+(.26*sm((190-np.hypot(R.A[...,8],R.A[...,9]))/120)*sm((R.A[...,10]-.05)/.3)*(1-float(sm((w-2.5)/6.5)))*((R.A[...,3]<.5)&(R.A[...,7]<.5)&(R.Z>-1e8)))).astype(np.float32));      # 贴近时整个头露在水面以上，浪不会一阵阵漫过眼睛；退远以后水才慢慢围上来
+        P,F,V,fi=s.fish(t); R.draw(P,F,np.concatenate([V,np.zeros((len(V),3),V.dtype)],-1)); s.Zf.from_numpy(R.Z.astype(np.float32))
         s.A1.from_numpy(R.A[...,:4].copy()); s.A2.from_numpy(R.A[...,4:8].copy()); s.A3.from_numpy(R.A[...,8:].copy()); s.tiles(d); s.glow(t,fw,ox,oy,fi)
-        s.surface(px,ox,oy,d,.45+.55*am); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); nw=float(1-sm((w-.5)/4.)); s.under(px,ox,oy,d,nw); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1)),nw); out=s.img.to_numpy(); tilt=float(np.cos(np.radians(23.)*br)); out=s.paste(out,fw,tilt); out=s.bar.overlay(out,t+20.,fw,tilt); out=s.mist(out,t,fw,m)
+        s.surface(px,ox,oy,d,.45+.55*am,.20*near); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); nw=float(1-sm((w-.5)/4.)); s.under(px,ox,oy,d,nw); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1)),nw); out=s.img.to_numpy(); tilt=float(np.cos(np.radians(23.)*br)); out=s.paste(out,fw,tilt); out=s.bar.overlay(out,t+20.,fw,tilt); out=s.mist(out,t,fw,m)
         b=np.minimum(out,5); return out+lens.blur(b,W*.006)*.06+lens.blur(b,W*.03)*.05
     def paste(s,out,fw,tilt): # 眼睛和它四周二十厘米的皮肤，来自鲸眼一段的同一个场景。边界在皮肤上固定不动、弯弯曲曲，明暗与色温先在大范围里对齐，贴图里的皱纹、疤痕两边本来就是同一条
         W,H=s.W,s.H; px=fw*100/W; R0=19.5; n=R0*1.5/px

@@ -149,16 +149,21 @@ def checks(sel): # 每段取三张（前、中、后），另拼成一页九张�
         I=[cv2.imread(str(OUT/'peek'/f'{k}_{float(f"{x:.2f}"):05.2f}.png')) for x in v]; r=np.hstack([cv2.resize(x,(640,360),interpolation=cv2.INTER_AREA) if x is not None else np.zeros((360,640,3),np.uint8) for x in I]); cv2.putText(r,f"{F.key[k]['no']} {k}",(12,28),0,.8,(255,255,255),2,cv2.LINE_AA); rows.append(r)
     for i in range(0,len(rows),3): f=OUT/'peek'/f'sheet_{i//3+1:02d}.jpg'; cv2.imwrite(str(f),np.vstack(rows[i:i+3]),[1,92]); print(f,flush=True)
     if err: raise err
-def compose(f):
-    """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位"""
-    from shortkit import grade, lens
-    T=(f+.5)/FPS; L=F.layers(T); X=[]
-    for key,_ in L: p=FR/key/f'{f:06d}.exr'; lk=look(key,T-F.key[key]['t0']); X.append(((grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32))*2**lk['ev'],lk))
+def blend(T,L,X):
+    """把同一时刻的一到两层合成一幅：X=[(线性光画面, 成像参数), ...]。小尺度的画面固定在它的真实位置继续缩小，直到只剩几个像素才让位，中途绝不原地淡出。
+    例外是 match=true 的衔接：两段画的是同一批物体、同一个位置和同一种光，换谁来画都一样"""
+    from shortkit import lens
     im,g=X[0]
     if len(L)>1:
-        a0,a1=L[1][1]; u=(T-a0)/(a1-a0); R=1.30/.45*F.width(a0)/F.width(T); v=float(np.clip((u-.6)/.4,0,1)); k=float(np.clip(u*1.4,0,1)); k=k*k*(3-2*k)
-        im=lens.nest(im,X[1][0],R,seed=F.key[L[1][0]]['no'],gone=1-v*v*(3-2*v)); g={n:g[n]*(1-k)+X[1][1][n]*k for n in g}
-    g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); return v*float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1))   # 片头淡入，片尾收黑
+        q=F.key[L[1][0]]; a0,a1=L[1][1]; u=(T-a0)/(a1-a0); R=1.30/.45*F.width(a0)/F.width(T); v=float(np.clip((u-.6)/.4,0,1)) if q.get('match') else 0.; k=float(np.clip(u*1.4,0,1)); k=k*k*(3-2*k)
+        im=lens.nest(im,X[1][0],R,seed=q['no'],gone=1-v*v*(3-2*v)); g={n:g[n]*(1-k)+X[1][1][n]*k for n in g}
+    return im,g
+def compose(f):
+    """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位"""
+    from shortkit import grade
+    T=(f+.5)/FPS; L=F.layers(T); X=[]
+    for key,_ in L: p=FR/key/f'{f:06d}.exr'; lk=look(key,T-F.key[key]['t0']); X.append(((grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32))*2**lk['ev'],lk))
+    im,g=blend(T,L,X); g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); return v*float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1))   # 片头淡入，片尾收黑
 def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一份
     import shutil
     if shutil.which('ffmpeg'): return 'ffmpeg'

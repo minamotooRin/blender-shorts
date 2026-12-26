@@ -55,7 +55,8 @@ class NightSea(Shot):
             if np.hypot(*c['c'])-45>fw*.62: continue
             for q in range(n): # 每条鱼身后留下一小段正在熄灭的光
                 a=(q+(c['j']*(7.13+q*3.77))%1)*.049; T=t-c['lag']-a; # 每条鱼的取样时刻错开，光迹连续而不成点阵
-                x,y,th,k=[np.interp(T,c['tg'],c[v]) for v in ('x','y','th','k')]; w=c['lat']+.25*np.sin(c['j']+T*6); X.append(c['c'][0]+x-np.sin(th)*w); Y.append(c['c'][1]+y+np.cos(th)*w); u=T+c['lag']*.97+.03-s.cue[:,None]; fl=(c['g'][:,None]*(u>=0)*np.exp(-np.maximum(u,0)/.26)).sum(0); A.append((.10+.42*np.clip(k-.30,0,2.)**1.4+2.1*fl)*c['e']*np.exp(-a/.42)*np.exp(-c['z']/24.)*.32); Q.append(c['z'])
+                x,y,th,k=[np.interp(T,c['tg'],c[v]) for v in ('x','y','th','k')]; w=c['lat']+.25*np.sin(c['j']+T*6); X.append(c['c'][0]+x-np.sin(th)*w); Y.append(c['c'][1]+y+np.cos(th)*w); u=np.maximum(T+c['lag']*.75+.03-s.cue[:,None],0); fl=(c['g'][:,None]*(1-np.exp(-u/.12))*np.exp(-u/.34)*1.7).sum(0);   # 转身从队首传到队尾，每条鱼的光先亮起再熄灭
+                A.append((.10+.42*np.clip(k-.30,0,2.)**1.4+2.1*fl)*c['e']*np.exp(-a/.42)*np.exp(-c['z']/24.)*.32); Q.append(c['z'])
         if not X: return None
         return [np.concatenate(v).astype(np.float32) for v in (X,Y,A,Q)]
     def plankton(s):

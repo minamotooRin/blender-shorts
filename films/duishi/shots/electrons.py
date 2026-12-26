@@ -1,46 +1,97 @@
-"""电子云。碳原子的电子密度由斯莱特型轨道叠加：1s 芯、sp2 成键轨道和垂直于分子平面的 π 轨道。镜头斜看分子平面，
-所以能看见 π 云被节面隔成上下两层，中间留一道干净的空隙；相邻原子的 π 云连成一条通道，这就是能吸收光的共轭链。
-链的骨架与下一段的视黄醛是同一条，正中是第 11 号碳。长度单位：埃。"""
+"""电子云。镜头从一个碳原子核退出来：先是裹着原子核的 1s 云，再是上下两层 π 云，它们和相邻原子连成一条通道，这就是能吸收光的共轭链。
+链的外形由 retinal_mol.shape 给出，与下一段的视黄醛是同一个；正中是第 11 号碳。颗粒是世界坐标里固定大小的多倍频起伏，越靠近原子核越细；
+退远以后颗粒细到像素以下，看上去自然成了连续、致密的表面。近处是真实的透视：前景从画面边缘包进来，退出分子以后渐渐变成平行投影。长度单位：埃。"""
 import numpy as np, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import *
-import retinal_mol as mol
-LOOK={'electrons':[[0,{'ev':.1,'contrast':1.18}],[2.4,{'ev':-.15,'contrast':1.22}],[7.9,{'ev':-.2,'contrast':1.22}]]}
+import retinal_mol as mol; from nucleon import mist
+LOOK={'electrons':[[0,{'ev':.1,'contrast':1.18}],[2.4,{'ev':-.10,'contrast':1.2}],[7.9,{'ev':-.10,'contrast':1.2}]]}
 E=lambda a,b,t:float(lens.sm(a,b,t))
+T1,T2=34.4,36.6      # 颗粒翻涌在这两个时刻（全片秒）之间渐渐平息
+def drift(tau): x=np.clip((tau-T1)/(T2-T1),0,1); return .55*(min(tau,T1)-33+(T2-T1)*(x-x**3+x**4/2))   # 颗粒翻涌走过的路程，平息后停在 GF
+GF=.55*(T1-33+(T2-T1)/2)
+@ti.func
+def lump(P): return .060*n3(P*1.15,51)+.034*n3(P*2.7+3.,52)+.016*n3(P*6.1+7.,53)   # 分子外形的起伏（埃）：圆柱不是车出来的
+A_=lambda k:2.**(-.08*k)*(.62+.38*float(lens.sm(-1,3,k))); GA=sum(A_(k) for k in range(12))
+@ti.func
+def grain(P,flow,px,k0,k1): # 颗粒：波长 .5 埃起逐级减半的起伏，只算第 k0 到 k1 级。返回 (大于 .05 埃的, 更细的, 原子核近旁用的——越细越强, 这几级里画出来了多少)
+    a=0.; b=0.; c=0.; m=0.
+    for k in range(k0,k1):
+        f=2.*ti.pow(2.,ti.cast(k,ti.f32)); A=ti.pow(f*.5,-.08)*mix(.62,1.,ss(-1.,3.,ti.cast(k,ti.f32))); g=sat(1.8-px*f*3.); m+=A*g
+        if g>0.: v=A*g*n3(turn(P*f,k)+v3(3.1*k,1.7*k,flow*(1+.3*(k%3))),401+k); a+=v*(.62 if k<4 else 0.); b+=v*(0. if k<4 else ti.pow(.84,k-4.)); c+=v*ti.min(.30*ti.pow(1.32,ti.cast(k-3,ti.f32)),1.5)
+    return v4(a,b,c,m)
 @ti.data_oriented
 class Cloud(Silver):
-    def __init__(s,X,Z,Bo,*a,**k):
-        super().__init__(*a,**k); s.n=len(X); s.X=ti.Vector.field(4,ti.f32,s.n); s.m=len(Bo); s.B=ti.Vector.field(2,ti.i32,s.m); s.B.from_numpy(np.array(Bo,np.int32)); s.Nn=ti.Vector.field(3,ti.f32,s.n); s.P=ti.field(ti.f32,12)
+    def __init__(s,nc,na,*a,**k):
+        super().__init__(*a,**k); s.nc=nc; s.na=na; f4=lambda n:ti.Vector.field(4,ti.f32,n); s.C0,s.C1=f4(nc),f4(nc); s.X=ti.Vector.field(3,ti.f32,na); s.P=ti.field(ti.f32,16); s.F=ti.Vector.field(6,ti.f32,s.gn); s.k0=ti.field(ti.i32,()); s.k1=ti.field(ti.i32,())
     @ti.func
-    def rho(s,P): # x: 价电子（π² 云加 σ 键，靠近原子核处有 2s 的径向节面）  y: 1s 芯
-        sg=0.; pi=0.; co=0.; hole=1.
-        for i in range(s.n):
-            d=P-v3(s.X[i][0],s.X[i][1],s.X[i][2]); r2=d.dot(d)
-            if r2<14.: r=ti.sqrt(r2+1e-4); sg+=ti.exp(-r2/.62); co+=ti.exp(-r/.085); hole*=1-ti.exp(-(r2/.055)**2); pi+=s.X[i][3]*d.dot(s.Nn[i])*ti.exp(-r*2.05)*4.3
-        for j in range(s.m):
-            a=s.X[s.B[j][0]]; b=s.X[s.B[j][1]]; A=v3(a[0],a[1],a[2]); c=v3(b[0],b[1],b[2])-A; d=P-A-c*sat((P-A).dot(c)/c.dot(c)); sg+=ti.exp(-d.dot(d)/.34)*.55
-        return v2((pi*pi*1.15+sg*s.P[2])*hole,co)
+    def deep(s,z): m=ti.max(z,0.); b=ti.min(z,0.); return v3(1-s.P[2]*m*m/(m+.06),z-s.P[7]*b*b/.42,1-2*s.P[7]*b/.42)   # (横向放大的倒数, 纵深, 纵深的变化率)，都以画面宽为 1。焦面以前是透视，前景从四边包进来；焦面以后是平行投影，纵深一直看到分子背后
     @ti.func
-    def shell(s,q): f=q-ti.floor(q)-.5; return ti.exp(-(f/.17)**2)   # 等密度面：一层亮、一层空
+    def world(s,p): q=s.deep(p[2]); return v3(p[0]*q[0],p[1]*q[0],q[1])*s.P[0]   # 画面坐标 → 埃
+    @ti.kernel
+    def field(s): # 随画面一起放宽的网格：到分子表面的距离、1s 云、比画面十分之一还大的起伏
+        n=v3(s.gn[0],s.gn[1],s.gn[2])
+        for I in ti.grouped(s.F):
+            P=s.world(((I.cast(ti.f32)+.5)/n*2-1)*s.box()); S=0.; c=0.
+            for i in range(s.nc):
+                a=v3(s.C0[i][0],s.C0[i][1],s.C0[i][2]); b=v3(s.C1[i][0],s.C1[i][1],s.C1[i][2]); q=segd(P,a,b); d=q[0]-mix(s.C0[i][3],s.C1[i][3],q[1]); S+=ti.exp(ti.max(-d/.055,-60.))
+            for i in range(s.na): c=ti.max(c,ti.exp(-(P-s.X[i]).norm()/.085))
+            G=grain(P,s.P[1],0.,0,s.k0[None]); s.F[I]=ti.Vector([-.055*ti.log(S+1e-24)-lump(P),c,G[0],G[1],G[2],G[3]])
+    @ti.func
+    def tri(s,p): # 二次 B 样条：一阶导数连续
+        n=v3(s.gn[0],s.gn[1],s.gn[2]); q=(p/s.box()*.5+.5)*n; c=ti.floor(q); w=q-c-.5; I=c.cast(ti.i32); a=.5*(.5-w)**2; m=.75-w*w; z=.5*(.5+w)**2; r=ti.Vector([0.,0.,0.,0.,0.,0.]); M=ti.Vector([s.gn[0]-1,s.gn[1]-1,s.gn[2]-1])
+        for i in range(27):
+            x=i%3; y=(i//3)%3; k=i//9; r+=ti.select(x==0,a[0],ti.select(x==1,m[0],z[0]))*ti.select(y==0,a[1],ti.select(y==1,m[1],z[1]))*ti.select(k==0,a[2],ti.select(k==1,m[2],z[2]))*s.F[ti.max(ti.min(I+ti.Vector([x-1,y-1,k-1]),M),0)]
+        if r[1]>.006 and s.P[0]>.45: # 网格分不清原子核近旁，直接算
+            P=s.world(p); near=9.
+            for i in range(s.na): near=ti.min(near,(P-s.X[i]).norm())
+            r[1]=mix(r[1],ti.exp(-near/.085),ss(.45,.9,s.P[0]))
+        return r
+    @ti.func
+    def lev(s,F,g): # 颗粒与空隙的分界：正值在颗粒里；颗粒不会脱离分子表面单独飘着。返回 (分界值, 离原子核多近)
+        c=F[1]; l=ss(.03,1.0,c*1.15); near=ss(.02,.12,c); b=ti.max(ti.max(ti.min(-F[0]/.09,1.1)-22.*ti.max(F[0]-.03,0.),-3.)-3.*ss(.008,.03,c),1.45*l-1.52-3.*(1-ss(.012,.05,c))); return v2(b+mix((F[2]+g[0])*.85+(F[3]+g[1])*.42,(F[4]+g[2])*1.1,near),near)
+    @ti.func
+    def rho(s,F,x,mis): # 光学厚度，每埃。1s 云比外面浓得多
+        h=.08+mix(.40,1.35,ss(.008,.05,F[1]))*mis*mis; l=ss(.03,1.0,F[1]*1.15); return ss(-h,h,x)*(s.P[3]*ss(.55,-.10,F[0])+s.P[4]*(.12+.88*l*l)*ss(.02,.14,l))
     @ti.func
     def dens(s,p,px):
-        w,T=s.P[0],s.P[1]; P=p*w; pw=px*w; n1=n3(P*.9+v3(0.,T*.3,0.),61); n2=n3(P*2.1+v3(T*.45,0.,3.),64); q=P+.11*n1+.05*n2; e=.010*w+.9*pw; a=s.rho(q); d=0.; f=0.; V=a[0]; co=a[1]*s.P[3]
-        cut=1-ss(s.P[9]-.035,s.P[9],p[2])
-        if (V>.03 or co>.03) and cut>0.:
-            b=s.rho(q+e*v3(-.803,.421,.421)); lv=ti.log(V+1e-4); S=V+2.5*co+.03; f=ti.log(S/(b[0]+2.5*b[1]*s.P[3]+.03))/(e*(2.6+9.*2.5*co/S))
-            g=zoomz(p,s.P[4],91,T*1.3,-7.4,-4.0,.10,px); m=zoomz(p,s.P[4],37,T*.9,-4.6,-.4,.5,px,.6)          # g：颗粒，密度越高亮粒越密；m：把层撕开缺口
-            k1=s.P[5]; u=lv*k1-T*.36+.55*m; sh=s.shell(u)*(1-s.P[6])+s.shell(lv*k1*2-T*.72+1.1*m)*s.P[6]; sh*=sat(2.2-px*w*k1*9.)*sat(1.6-6.*co)*ss(-2.6,-1.0,lv)
-            t=ss(-2.7,1.0,lv); c=ss(.04,1.05,co); l=1-(1-t)*(1-c); l+=.07*ti.sin(lv*2.2-T*2.6)*l; x=(g*1.25+.45*m)*s.P[10]+.22*(1-s.P[10])+(sh-.34)*.95*(1-c)*s.P[7]; gr=ss(.60-.74*l,.94-.72*l,x); d=gr*(.12+.88*l*l)*ss(.02,.14,l)
-            d*=cut
-        return v2(ti.max(d*s.P[8],0.),ti.max(ti.min(f,1.),-1.))
+        F=s.tri(p); d=0.
+        if F[0]<.6 or F[1]>.01: P=s.world(p); g=grain(P,s.P[1],px*s.P[0],s.k0[None],s.k1[None]); x=s.lev(F,g); d=s.rho(F,x[0],ti.max(1-(F[5]+g[3])/GA,0.))*s.P[0]*s.P[5]*s.deep(p[2])[2]*(1-ss(s.P[6]-.16,s.P[6]-.01,p[2]))
+        return v2(d,0.)
+    @ti.func
+    def full(s,p,px): F=s.tri(p); return s.lev(F,grain(s.world(p),s.P[1],px*s.P[0],s.k0[None],s.k1[None]))[0]
+    @ti.kernel
+    def shoot(s,key:ti.f32,zf:ti.f32,coc:ti.f32,hard:ti.f32):
+        n=s.steps; dz=(s.P[6]+.42)/n; L=v3(s.L[0],s.L[1],s.L[2]); H=(L+v3(0.,0.,1.)).normalized(); w=s.P[0]
+        for y,x in s.img:
+            p0=v2((x+.5-s.W/2)/s.W,(s.H/2-y-.5)/s.W); j=ti.math.fract(52.9829189*ti.math.fract(.06711056*x+.00583715*y)); T=1.; C=0.; fl=9.
+            for i in range(s.na): fl=ti.min(fl,(p0*w-v2(s.X[i][0],s.X[i][1])).norm())
+            for k in range(n):
+                z0=s.P[6]-(k+j)*dz; px0=ti.max(1./s.W,.0012)+coc*ti.abs(s.deep(z0)[1]-zf); d0=s.dens(v3(p0[0],p0[1],z0),px0)[0]; nr=9.
+                if fl<.3 and dz*w>.003:
+                    for i in range(s.na): nr=ti.min(nr,(s.world(v3(p0[0],p0[1],z0))-s.X[i]).norm())
+                m=1
+                if d0*dz>.35 or nr<.3: m=ti.cast(ti.min(ti.max(dz*w/.0015,1.),5.),ti.i32)      # 浓的地方再细分，边缘才不会留下网点
+                if d0>1e-3*s.P[5] or nr<.3:
+                    for o in range(m):
+                        z=z0+dz*(.5-(o+.5)/m); p=v3(p0[0],p0[1],z); dp=s.deep(z); px=ti.max(1./s.W,.0012)+coc*ti.abs(dp[1]-zf); d=d0
+                        if m>1: d=s.dens(p,px)[0]
+                        a=1-ti.exp(-d*dz/m)
+                        if a*T>.0008*s.P[5]:
+                            e=.0024+.8*px; q=dp[0]; F=s.tri(p); x0=s.full(p,px); g=v3(x0-s.full(p+v3(e,0.,0.),px),x0-s.full(p+v3(0.,e,0.),px),x0-s.full(p+v3(0.,0.,e),px))/(e*w); g=v3(g[0]/q,g[1]/q,g[2]/dp[2]); gl=g.norm(); N=g/(gl+3.+.8/w); u=N.dot(L); po=p+N*.013; lt=s.gs(s.Lt,po); am=mix(.55,1.,s.gs(s.Am,po))
+                            l=ss(.03,1.0,F[1]*1.15); nc=ss(.004,.03,F[1]); hd=mix(1.,hard,nc); f=.5+.5*u;      # 1s 云是松散的颗粒，光照柔；分子表面从头到尾是同一种光
+                            sft=.20+1.05*f*f; dif=sat((u+.07)/1.07)**1.35; hrd=1.05*dif+.10; b=(mix(1.45,key,nc)*lt*mix(sft,hrd,hd)+((.07+.05*hd)*(.62+.25*N[1]-.18*N[0])+.26*hd*sat(N.dot(v3(.76,-.44,.48))))*am)*mix(.70,mix(.45,1.,l),ss(.02,.12,F[1]))+hd*(.22*ti.pow(ti.max(N.dot(H),0.),24.)*lt+.16*(1-sat(N[2]))**2.5*N.norm()*am); C+=T*a*b*ti.exp(ti.min(dp[1]*w-.6,0.)*.16)
+                        T*=1-a
+                    if T<.01: break
+            s.img[y,x]=v4(C,1-T,0.,T)
 class Electrons(Shot):
     def setup(s):
-        lumen.init(); X,Z,B,ph,nn=mol.scene(0.); s.mol=(X,Z,B,ph,nn); s.v=Cloud(X,Z,B,s.W,s.H,zh=.42,steps=int(np.clip(110+90*s.W/1920,110,200)))
+        lumen.init(); X,Z,B,ph,nn=mol.scene(0.); s.mol=(X,nn); s.v=Cloud(len(mol.shape(X,nn)[0]),len(X),s.W,s.H,zh=.68,grid=int(np.clip(72+72*s.W/1920,84,144)),steps=int(np.clip(120+100*s.W/1920,120,220)))
     def frame(s,t,w):
-        X,Z,B,ph,nn=s.mol; f=w/1e-10; T=s.shot['t0']+t; u=X+.02*np.sin(np.outer(T*2.1+np.arange(len(X))*1.7,[1,1.3,.8])); s.v.X.from_numpy(np.concatenate([u,ph[:,None]],1).astype(np.float32)); s.v.Nn.from_numpy(nn.astype(np.float32))
-        lk=np.log2(5.2/f)+.1; j=np.floor(lk); breath=1+.10*np.sin(T*1.9)                                   # 层的疏密跟着画面走：每拉远一倍，相邻两层并成一层
-        for i,x in enumerate((f,T*.8,.10,1.15*(1-E(2.2,4.6,f)),np.log2(f),(.50*2**j),lk-j,1-.6*E(3.8,5.,f),E(.15,2.1,t)*breath,.04+.40*E(.9,3.6,f),1-.80*E(6.6,7.9,t))): s.v.P[i]=float(x)
-        # 末尾颗粒细到分不清，融成下一段平滑的密度面
-        im=s.v.render(sig=62.,key=2.5-1.15*E(1.3,3.4,f),amb=.05,ms=.06,rim=.8,zf=float(.0+.10*E(.9,3.6,f)),coc=.018,fog=3.0-1.0*E(.9,3.6,f),lam=.80,lsig=14.); Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg))
-        r=np.hypot(Xg,Yg)*f*1e5/2/9300.; mist=.085*E(np.log(1500),np.log(2.6e4),np.log(f*1e5))*np.exp(-2*r)*(1-E(.5,2.6,t)); c=im[...,0]+(base+mist)*im[...,3];   # mist：还分不清颗粒时，电子云就是上一段那层匀雾，颗粒从雾里析出来
+        X,nn=s.mol; f=w/1e-10; tau=s.ctx.film.real(s.shot['t0']+t); U=X+mol.wobble(tau,len(X)); C,_=mol.shape(U,nn); v=s.v; v.C0.from_numpy(C[:,:4].astype(np.float32)); v.C1.from_numpy(C[:,4:].astype(np.float32)); v.X.from_numpy(U.astype(np.float32))
+        q=1.54*(1-E(np.log(1.2),np.log(4.4),np.log(f))); breath=1+.10*np.sin(tau*2.2)*(1-E(.6,2.,f)); hard=E(np.log(.45),np.log(1.6),np.log(f)); v.L=np.array([-.78,.50,.62])/1.1146
+        for i,x in enumerate((f,drift(tau),q,34.,330.,E(0,2.6,t)**1.9*breath,.67,float(np.clip(.95/f,.42,3.2))/.42-1)): v.P[i]=float(x)
+        v.k0[None]=max(int(np.floor(np.log2(5./f))),0); v.k1[None]=int(np.ceil(np.log2(250./f)))      # 波长大于画面十分之一的倍频放进网格，细到画面三百分之一为止的逐点计算
+        v.field(); v.bake(); v.light(*map(float,v.L),.14,.05,.05); v.shoot(1.85-.40*E(.6,2.2,f),float(1.2*E(1.,3.6,f)/f),.014*(1-.70*E(.7,3.2,f)),hard); im=v.img.to_numpy()
+        Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg)); fog=mist(s.W,s.H,f*1e5)*(1-E(.5,2.6,t)); c=im[...,0]+(base+fog)*im[...,3]   # fog：还分不清颗粒时，电子云就是上一段那层匀雾，颗粒从雾里析出来
         d=2.1*max(s.K,.5)/s.W; c=c+.95*np.exp(-(Xg*Xg+Yg*Yg)/(d*d))*(1-E(.6,2.2,f)); return silver(c)
 make=Electrons

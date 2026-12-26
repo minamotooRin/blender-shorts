@@ -27,6 +27,25 @@ def scene(iso):
         if last is not None and v@last<0: v=-v
         nn[k]=v; last=v
     nn[ph==0]=_M@np.array([0,0,1.]); return X,Z,B,ph,nn
+HP,RP=.70,.39   # π 云上下两层离分子平面的距离，和每一层的半径
+def wobble(tau,n,a=.022): # 热振动：各原子慢慢晃，正中的第 11 号碳不动（镜头跟着它）
+    k=np.arange(n)[:,None]; q=np.array([[0.,2.1,4.2]]); f=np.sin(tau*2.1+k*1.7+q)+.7*np.sin(tau*3.4*(1+.05*(k%5))+k*2.9+2*q); return a*(f-f[NAMES.index('C11')])
+def shape(X,nn):
+    """分子的外形，一组圆头圆柱 (ax,ay,az,ra,bx,by,bz,rb) 和类别。电子云、视黄醛、级联三段都用它，所以形状从头到尾只有一个。
+    0：π 云，在共轭链的上下各连成一条，双键扭到一半时断开、转过去再接上；1：饱和的部分，环和甲基，是一团团的 σ 云"""
+    i={n:k for k,n in enumerate(NAMES)}; P=[i[n] for n in PI]; C=[]; K=[]; add=lambda a,ra,b,rb,k:(C.append((*a,ra,*b,rb)),K.append(k))
+    for a,b in zip(P[:-1],P[1:]):
+        c=float(np.clip(nn[a]@nn[b],0,1)); r=RP*c**.45
+        for q in (1,-1):
+            add(X[a]+q*HP*nn[a],r,X[b]+q*HP*nn[b],r,0)
+    for a in P:
+        for q in (1,-1): p=X[a]+q*HP*nn[a]; add(p,RP*1.17,p,RP*1.17,0)
+    for a,b in [(i[a],i[b]) for a,b in BONDS]:
+        if a in P and b in P: continue
+        d=(X[b]-X[a])/np.linalg.norm(X[b]-X[a]); u,v=a in P,b in P; add(X[a]+.38*d*u,.22 if u else .44,X[b]-.38*d*v,.22 if v else .44,1)      # 连到共轭链上的一端收细，不盖住原子核
+    for n in NAMES:
+        if n not in PI: r=.72 if n in ('C16','C17','C18','C19','C20') else .63; add(X[i[n]],r,X[i[n]],r,1)
+    return np.array(C),np.array(K)
 if __name__=='__main__':
     for iso in (0.,1.):
         X,Z,B,ph,nn=scene(iso); print('最短非键距离 %.2f'%min(np.linalg.norm(X[a]-X[b]) for a in range(len(X)) for b in range(a) if (a,b) not in B and (b,a) not in B),'环到氮 %.1f 埃'%np.linalg.norm(X[4]-X[15]),'键长',np.round([np.linalg.norm(X[a]-X[b]) for a,b in B][:12],2))

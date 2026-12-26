@@ -83,7 +83,7 @@ class Eye(Shot):
         s.F0=full(g['P'],s.CORE); s.close(g['P'],s.F0); grads(s.F0); s.F1=None
         if g['PS'] is not None and s.WIDE: s.F1=full(g['PS'],s.RING); grads(s.F1)
         L=s.F1 or s.F0; s.LX,s.LY=L.hx-.05,L.hy-.05; s.last=None
-        pc=s.stars.data; n=len(pc.points); s.sr=np.empty(n,np.float32); pc.attributes['radius'].data.foreach_get('value',s.sr); s.sb=np.empty(n,np.float32); pc.attributes['b'].data.foreach_get('value',s.sb); s.em=[x for x in s.tap.data.materials[0].node_tree.nodes if x.type=='EMISSION'][0]; s.te=s.em.inputs['Strength'].default_value; s.tz=s.tap.location.z
+        pc=s.stars.data; n=len(pc.points); s.sr=np.empty(n,np.float32); pc.attributes['radius'].data.foreach_get('value',s.sr); s.sb=np.empty(n,np.float32); pc.attributes['b'].data.foreach_get('value',s.sb); q=np.empty(n*3,np.float32); pc.points.foreach_get('co',q) if hasattr(pc.points[0],'co') else pc.attributes['position'].data.foreach_get('vector',q); s.nr=(np.hypot(q[::3],q[1::3])<.42).astype(np.float32); s.em=[x for x in s.tap.data.materials[0].node_tree.nodes if x.type=='EMISSION'][0]; s.te=s.em.inputs['Strength'].default_value; s.tz=s.tap.location.z
         q=s.shot; f=s.ctx.film; a,b=q['t0'],q['t1']+.5
         for _ in range(50): m=(a+b)/2; a,b=(m,b) if f.width(m)<.155 else (a,m)
         s.tr=a-q['t0']; s.tmp=os.path.join(tempfile.gettempdir(),f'eye_{os.getpid()}.exr')
@@ -119,12 +119,12 @@ class Eye(Shot):
     def frame(s,t,w):
         d=t-s.tr; cm=w*100; b=s.blink(t); s.crop(cm); s.water(d,b,s.ebb(t))
         if b>1e-4 or s.last: s.lid(b); s.last=b>1e-4
-        s.sc.camera.data.ortho_scale=cm; f=lambda a,p,q:a*(np.sin(d*p)*.6+np.sin(d*q)*.4); dx=f(.028,.83,1.91)+.05*float(sm((t-3.2)/.12)-sm((t-6.1)/.14)); dy=f(.020,.67,1.43)-.03*float(sm((t-3.2)/.12)-sm((t-6.1)/.14)); s.iris.location=(dx,dy,0); s.tap.location=(dx*.8,dy*.8,s.tz)     # 注视中的眼睛也有细微的漂移和一两次小跳动
-        k=float(np.clip(w/.155,.06,1.)**.72); pc=s.stars.data; pc.attributes['radius'].data.foreach_set('value',s.sr*k); pc.attributes['b'].data.foreach_set('value',s.sb*k**-.9); pc.update_tag(); s.plk.location=(.06*np.sin(d*.5),.05*np.sin(d*.37),0)
-        s.em.inputs['Strength'].default_value=s.te*(1+1.2*np.exp(-max(t+.5,0)/1.1)+1.25*float(sm((t-2.)/3.)*(1-sm((t-5.)/3.6)))); s.sc.render.filepath=s.tmp; s.bpy.ops.render.render(write_still=True); from shortkit import grade; im=grade.load(s.tmp)
-        a=.34*float(1-sm((t+.3)/2.3))+(.20+.13*float(sm((t-1.4)/3.6)))*float(1-sm((t-5.)/3.6)) # 开头还是眼底的那片光；第 2 秒起视网膜的光充满瞳孔，一路涨到第 5 秒反光膜最亮，两边对视
+        s.sc.camera.data.ortho_scale=cm; f=lambda a,p,q:a*(np.sin(d*p)*.6+np.sin(d*q)*.4); g0=float(sm((t-1.)/4.)); dx=f(.028,.83,1.91)*g0+.05*float(g0-sm((t-6.1)/.14)); dy=f(.020,.67,1.43)*g0-.03*float(g0-sm((t-6.1)/.14)); s.iris.location=(dx,dy,0); s.tap.location=(dx*.8,dy*.8,s.tz)     # 注视中的眼睛也有细微的漂移和一两次小跳动
+        k=float(np.clip(w/.155,.06,1.)**.72); pc=s.stars.data; pc.attributes['radius'].data.foreach_set('value',s.sr*k); pc.attributes['b'].data.foreach_set('value',s.sb*k**-.9*(1-s.nr*(1-float(sm(t/2.5))))); pc.update_tag(); s.plk.location=(.06*np.sin(d*.5),.05*np.sin(d*.37),0)
+        s.em.inputs['Strength'].default_value=s.te*(1+1.2*np.exp(-(max(t,5.)+.5)/1.1)+1.25*float(1-sm((t-5.)/3.6))); s.sc.render.filepath=s.tmp; s.bpy.ops.render.render(write_still=True); from shortkit import grade; im=grade.load(s.tmp)
+        a=.33*float(1-sm((t-5.)/3.6)) # 视网膜的光充满瞳孔，到第 5 秒两边对视，之后慢慢收暗；前 5 秒不变，眼底就是由它照亮的（retina.Glow 是同一团光）
         if a>1e-3: X,Y=lens.grid(s.W,s.H,cm); r=np.hypot(X/1.25,Y); T=s.g['T']; m=np.clip(1+.16*T(X,Y,2.6,1)+.13*T(X,Y,7.,2)+.11*T(X,Y,19.,3)+.09*T(X,Y,46.,4),.3,2); im=im*(1+(m-1)*a*1.6)[...,None]+(a*(np.exp(-(r/.60)**2)*.10+np.exp(-(r/.20)**2)*.16+np.exp(-(r/.045)**2)*.9)*m)[...,None]*C(.22,.72,.62)
-        import retina; return retina.in_pupil(s,im,t,w)      # 开头几秒，瞳孔里还是上一段那片眼底，随焦点退开化成这团光
+        import retina; return retina.in_pupil(s,im,t,w)      # 开头几秒，瞳孔里还是上一段那片眼底，由这团光照亮，一直缩小
 @njit(fastmath=True,cache=True)
 def scatter(a,b):
     h,w=a.shape; o=np.zeros((h,w),np.float32)
