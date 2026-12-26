@@ -3,7 +3,7 @@
 退远以后颗粒细到像素以下，看上去自然成了连续、致密的表面。近处是真实的透视：前景从画面边缘包进来，退出分子以后渐渐变成平行投影。长度单位：埃。"""
 import numpy as np, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import *
-import retinal_mol as mol; from nucleon import mist
+import retinal_mol as mol
 LOOK={'electrons':[[0,{'ev':.1,'contrast':1.18}],[2.4,{'ev':-.10,'contrast':1.2}],[7.9,{'ev':-.10,'contrast':1.2}]]}
 E=lambda a,b,t:float(lens.sm(a,b,t))
 T1,T2=34.4,36.6      # 颗粒翻涌在这两个时刻（全片秒）之间渐渐平息
@@ -83,15 +83,20 @@ class Cloud(Silver):
                         T*=1-a
                     if T<.01: break
             s.img[y,x]=v4(C,1-T,0.,T)
+_C={}
+def veil(film,W,H,T,w):
+    """第 T 秒（全片）、画面宽 w 米时的电子云，返回 (光, 不透明度, _, 透过率)。原子核一段退到几十飞米以后就用它，所以从原子的空到电子云是同一团东西：
+    浓度和颗粒都固定在空间里，画面越宽，视线穿过的云越厚，先是隐约的雾，再是一屏颗粒从四边往中间收，直到看见云的边界，它才成为一个越缩越小的球"""
+    if (W,H) not in _C: X,Z,B,ph,nn=mol.scene(0.); _C[W,H]=(X,nn,Cloud(len(mol.shape(X,nn)[0]),len(X),W,H,zh=.68,grid=int(np.clip(72+72*W/1920,84,144)),steps=int(np.clip(120+100*W/1920,120,220))))
+    X,nn,v=_C[W,H]; f=w/1e-10; U=X+mol.wobble(T,len(X)); C,_=mol.shape(U,nn); v.C0.from_numpy(C[:,:4].astype(np.float32)); v.C1.from_numpy(C[:,4:].astype(np.float32)); v.X.from_numpy(U.astype(np.float32))
+    q=1.54*(1-E(np.log(1.2),np.log(4.4),np.log(f))); breath=1+.10*np.sin(T*2.2)*(1-E(.6,2.,f)); hard=E(np.log(.45),np.log(1.6),np.log(f)); v.L=np.array([-.78,.50,.62])/1.1146; thick=(E(33.2,35.43,T)**7.6+THIN**4)**.25
+    for i,x in enumerate((f,drift(T),q,34.,330.,thick*breath,.67,float(np.clip(.95/f,.42,3.2))/.42-1)): v.P[i]=float(x)
+    v.k0[None]=max(int(np.floor(np.log2(5./f))),0); v.k1[None]=int(np.ceil(np.log2(250./f)))      # 波长大于画面十分之一的倍频放进网格，细到画面三百分之一为止的逐点计算
+    v.field(); v.bake(); v.light(*map(float,v.L),.14,.05,.05); v.shoot(1.85-.40*E(.6,2.2,f),float(1.2*E(1.,3.6,f)/f),.014*(1-.70*E(.7,3.2,f)),hard); return v.img.to_numpy()
+THIN=.012     # 云在近处的浓度：画面宽 .01 埃时还几乎透明，.1 埃时已经看不穿
 class Electrons(Shot):
-    def setup(s):
-        lumen.init(); X,Z,B,ph,nn=mol.scene(0.); s.mol=(X,nn); s.v=Cloud(len(mol.shape(X,nn)[0]),len(X),s.W,s.H,zh=.68,grid=int(np.clip(72+72*s.W/1920,84,144)),steps=int(np.clip(120+100*s.W/1920,120,220)))
+    def setup(s): lumen.init()
     def frame(s,t,w):
-        X,nn=s.mol; f=w/1e-10; tau=s.ctx.film.real(s.shot['t0']+t); U=X+mol.wobble(tau,len(X)); C,_=mol.shape(U,nn); v=s.v; v.C0.from_numpy(C[:,:4].astype(np.float32)); v.C1.from_numpy(C[:,4:].astype(np.float32)); v.X.from_numpy(U.astype(np.float32))
-        q=1.54*(1-E(np.log(1.2),np.log(4.4),np.log(f))); breath=1+.10*np.sin(tau*2.2)*(1-E(.6,2.,f)); hard=E(np.log(.45),np.log(1.6),np.log(f)); v.L=np.array([-.78,.50,.62])/1.1146
-        for i,x in enumerate((f,drift(tau),q,34.,330.,E(0,2.6,t)**1.9*breath,.67,float(np.clip(.95/f,.42,3.2))/.42-1)): v.P[i]=float(x)
-        v.k0[None]=max(int(np.floor(np.log2(5./f))),0); v.k1[None]=int(np.ceil(np.log2(250./f)))      # 波长大于画面十分之一的倍频放进网格，细到画面三百分之一为止的逐点计算
-        v.field(); v.bake(); v.light(*map(float,v.L),.14,.05,.05); v.shoot(1.85-.40*E(.6,2.2,f),float(1.2*E(1.,3.6,f)/f),.014*(1-.70*E(.7,3.2,f)),hard); im=v.img.to_numpy()
-        Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg)); fog=mist(s.W,s.H,f*1e5)*(1-E(.5,2.6,t)); c=im[...,0]+(base+fog)*im[...,3]   # fog：还分不清颗粒时，电子云就是上一段那层匀雾，颗粒从雾里析出来
+        T=s.ctx.film.real(s.shot['t0']+t); f=w/1e-10; im=veil(s.ctx.film,s.W,s.H,T,w); Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg)); c=im[...,0]+base*im[...,3]
         d=2.1*max(s.K,.5)/s.W; c=c+.95*np.exp(-(Xg*Xg+Yg*Yg)/(d*d))*(1-E(.6,2.2,f)); return silver(c)
 make=Electrons

@@ -195,17 +195,7 @@ class Core(Shot):
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c,tr=[cv2.warpAffine(B(x),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=b) for x,b in ((c,0.),(tr,1.))]
             a=E(np.log(400),np.log(1500),np.log(f)); d=1.05*max(s.K,.5)/s.W*2; c=c*(1+3.2*E(np.log(22),np.log(450),np.log(f)))*(1-a)+a*.95*np.exp(-r2/(d*d)); tr=tr*(1-a)+a
-        base=.012*(1.1-.45*np.hypot(X+.25,Y)); return silver((c+(base+mist(s.W,s.H,f))*tr).astype(np.float32))
-@ti.data_oriented
-class Mist:
-    def __init__(s,W,H): s.W,s.H=W,H; s.o=ti.field(ti.f32,(H,W))
-    @ti.kernel
-    def run(s,L:ti.f32):
-        for y,x in s.o:
-            p=v3((x+.5-s.W/2)/s.W,(s.H/2-y-.5)/s.W,.0); r=0.
-            for j in range(9): k=ti.floor(L+2.)-j; e=L-k; f=ti.pow(2.,e); K=ti.cast(k,ti.i32); r+=n3(turn(p*f,K%97),8200+K%4096)*ti.pow(2.,-.32*ti.max(e,0.))*ss(-2.,-1.,e)*ss(6.,4.5,e)*sat(1.7-3.6*f/s.W)
-            s.o[y,x]=r
-def mist(W,H,f): # 1s 电子云的淡雾：密度按 exp(-2r/9300 飞米) 衰减；视线穿过的雾越长越亮，所以拉得越远越亮，直到看见它的边界。雾里极淡的浓淡不匀固定在空间里。f：画面宽，飞米。电子云那一段开头用的是同一个函数
-    if ('雾',W,H) not in _V: _V['雾',W,H]=Mist(W,H)
-    m=_V['雾',W,H]; m.run(float(np.log2(f))); X,Y=np.meshgrid((np.arange(W)+.5-W/2)/W,(np.arange(H)+.5-H/2)/W); return .070*(f/(f+2600.))**.6*np.exp(-2*np.hypot(X,Y)*f/9300.)*np.clip(1+.52*m.o.to_numpy(),.25,2.2)
+        base=.012*(1.1-.45*np.hypot(X+.25,Y))
+        if f>60: import electrons as el; e=el.veil(s.ctx.film,s.W,s.H,s.ctx.film.real(T),w); base=e[...,0]+base*e[...,3]     # 原子的空里只有电子云最里面的那一点，画法与下一段相同
+        return silver((c+base*tr).astype(np.float32))
 make=Core

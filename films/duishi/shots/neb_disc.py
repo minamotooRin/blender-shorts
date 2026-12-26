@@ -81,7 +81,7 @@ class Disc:
         ac=1-smx(np.log(1.2e18),np.log(6e18),np.log(w)); s._d(fw,s.qw*KPC,nw,nh,am,un,*GC,TN-176.,ac); o=s.im.to_numpy(); tr=s.tr.to_numpy(); pw=smx(np.log(6e19),np.log(2.6e20),np.log(w))
         if stars>0:
             st=1-smx(np.log(1.4e20),np.log(3.6e20),np.log(w)); nr=1-smx(np.log(1500),np.log(9000),np.log(fw))
-            if st>0: o=starfield(o,fw,tr,seed=7,gain=stars*st*(1.5+1.1*nr),K=K,dens=14,hi=.3+.7*nr,smax=.55+.35*nr,blue=.7)
+            if st>0: o=starfield(o,fw,tr,seed=7,gain=stars*st*(1.5+1.1*nr),K=K,dens=14,smax=.55+.35*nr,blue=.7)
             s.clusters(o,fw,K,tr,stars)
             if ac>0: s.near=s.near or Near(s.ctx.cache); s.near.draw(o,w,TN,K,ac*stars)
         if pw>0: # 分辨不出单颗恒星以后，换成随盘转动的恒星颗粒
@@ -131,10 +131,11 @@ def _cells(fw,ar,k,seed,n,out,cx,cy):
     return q
 _buf=np.zeros((400000,5),np.float64)
 TC=np.array([3000.,3400.,3900.,4500.,5300.,6200.,7600.,9500.,13000.,20000.]); CC=bbody(TC)
-def starfield(o,fw,tr=None,seed=1,gain=1.,K=1.,near=0.,cx=0.,cy=0.,dens=4,spk=True,blue=.5,lo=-7.6,hi=1.,front=.45,smax=1.):
-    """分层星场。fw 与 cx、cy 同单位；tr (H,W,4) 为尘埃透过率和恒星面密度。front：在尘埃前面的恒星比例"""
+def starfield(o,fw,tr=None,seed=1,gain=1.,K=1.,near=0.,cx=0.,cy=0.,dens=4,spk=True,blue=.5,lo=-7.6,front=.45,smax=1.):
+    """分层星场。fw 与 cx、cy 同单位；tr (H,W,4) 为尘埃透过率和恒星面密度。front：在尘埃前面的恒星比例。
+    间距比画面宽三十倍的层也照样取：那里的星本来就在画面外，拉远时才会从边缘进来，不会整层忽然出现"""
     H,W=o.shape[:2]; L=np.log2(fw); BX=[];BY=[];BC=[];BF=[]
-    for k in range(int(np.floor(L+lo)),int(np.ceil(L+hi))+1):
+    for k in range(int(np.floor(L+lo)),int(np.ceil(L))+6):
         e=k-L; n=_cells(fw,H/W,k,seed,dens,_buf,cx,cy); b=_buf[:n]
         if n==0: continue
         fade=float(np.clip((e-lo)/1.4,0,1)); f=2.**(1.55*min(e,-.6))*fade*np.minimum(.22*b[:,2]**-1.1,6.)*70   # 间距越大的一层越亮
@@ -142,10 +143,10 @@ def starfield(o,fw,tr=None,seed=1,gain=1.,K=1.,near=0.,cx=0.,cy=0.,dens=4,spk=Tr
         if tr is not None:
             t=tr[ii,jj]; fr=(b[:,4]<front)[:,None]; c=np.where(fr,c*(.55+.45*t[:,:3]),c*t[:,:3]); f=f*np.clip(t[:,3],0,2.2)**.6
         f=f*gain; v=f>1e-3; X,Y,c,f=X[v],Y[v],c[v],f[v]; s=.62*max(K,.6); lens.stars(o,X,Y,c*(f*K*K)[:,None],s)
-        q=f>2.2
-        if q.any(): lens.stars(o,X[q],Y[q],c[q]*(f[q]*.40*K*K)[:,None],np.clip(1.9*K*(f[q]/5)**.18,.7,5*K)); lens.stars(o,X[q],Y[q],c[q]*(f[q]*.16*K*K)[:,None],np.clip(6*K*(f[q]/5)**.2,1.5,22*K))
+        q=f>1.5; g=lens.sm(1.5,2.9,f[q])     # 亮星的光晕随亮度渐显渐隐
+        if q.any(): lens.stars(o,X[q],Y[q],c[q]*(f[q]*g*.40*K*K)[:,None],np.clip(1.9*K*(f[q]/5)**.18,.7,5*K)); lens.stars(o,X[q],Y[q],c[q]*(f[q]*g*.16*K*K)[:,None],np.clip(6*K*(f[q]/5)**.2,1.5,22*K))
         BX.append(X);BY.append(Y);BC.append(c);BF.append(f)
     if spk:
-        X,Y,c,f=np.concatenate(BX),np.concatenate(BY),np.concatenate(BC),np.concatenate(BF); i=np.argsort(-f)[:18]; i=i[f[i]>9*gain]
-        if len(i): lens.spikes(o,X[i],Y[i],c[i]*(f[i]*.030)[:,None],np.clip(W*.0055*(f[i]/20/gain)**.5*smax,1.5,W*.03),.75*max(K,.6))
+        X,Y,c,f=np.concatenate(BX),np.concatenate(BY),np.concatenate(BC),np.concatenate(BF); i=np.where(f>17*gain)[0]; g=lens.sm(17.,38.,f[i]/gain)     # 星芒的长短和明暗都随星的亮度连续变化，没有名额，也就不会一帧里忽然消失
+        if len(i): lens.spikes(o,X[i],Y[i],c[i]*(f[i]*g*.030)[:,None],np.clip(W*.0055*(f[i]/20/gain)**.5*smax,1.5,W*.03)*(.35+.65*g),.75*max(K,.6))
     return o
