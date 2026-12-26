@@ -316,7 +316,7 @@ class Fundus:
                 R.resolve(k,zr); R.normals(.8); R.shadow(-.777,.629,.80,min(46.,u*.1),1.5,20); s.nshade(T,u); s.down(R.C,s.S1); s.down(s.X,s.T1); s.down1(s.E,s.E1); a=min(.02*abs(zl-32.)/u,.0014)*W; s.soft(s.S1,a); s.soft(s.T1,a); s.over()
             s._b(s.NT,s.SN,max(6./u*W,1.),40,-14./u*W*.777,-14./u*W*.629)
         # 第三层：血管
-        kv=1. if u>200 else 0.
+        kv=1. if u>40 else 0.      # 第一根毛细血管在画面宽一百多微米时就从角上进来
         if kv>0:
             v,F=beat(T); g=s.cull(s.ves,u,90+.05*u); R.begin(u); P=np.ascontiguousarray(g[:,:8]); sw=1+.045*min(v,2.)*(g[:,11]==1); P[:,3]*=sw; P[:,7]*=sw; Q=np.stack([g[:,8],g[:,9],g[:,10],g[:,11]*1000+g[:,3]],-1).astype(np.float32)
             if len(P): R.hard_caps(P,Q,.62,0); R.hard_caps(P,Q,.62,1)
