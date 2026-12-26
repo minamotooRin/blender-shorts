@@ -59,7 +59,7 @@ class Gaze:
         return (np.maximum(o,0)*GAIN).astype(np.float32),al.astype(np.float32)
     def sea(s,im,cm,t,mask=None):
         """海水：离眼睛越远散射光越厚，四周化进蓝色里；几束很淡的光、几粒失焦的浮游微光；整幅加一层柔光。画面放宽到一米多，水色渐渐让给真正的海面。mask：眼球所在处（光斑不落在上面）"""
-        H,W=im.shape[:2]; K=W/1920; fh=cm*H/W; x,y=lens.grid(W,H,cm); T=s.T; lc=np.log(cm); f=lambda a,b:float(1-sm((lc-np.log(a))/(np.log(b)-np.log(a)))); k=f(60.,630.)
+        H,W=im.shape[:2]; K=W/1920; fh=cm*H/W; x,y=lens.grid(W,H,cm); T=s.T; lc=np.log(cm); f=lambda a,b:float(1-sm((lc-np.log(a))/(np.log(b)-np.log(a)))); k=f(60.,630.)*(1-f(.64,2.3))      # 还在眼底里时没有海水，退出瞳孔才慢慢有
         if k<=1e-3: return im
         if cm>1.6: D=1+(s.dapple(x,y,t)-1)*f(20.,110.); D=D if mask is None else 1+(D-1)*mask; im=im*D[...,None]
         r=np.hypot(x/1.15,y); u=np.float32(.10*t); q=1-f(16.,60.); hz=(.05+.13*q+(.46-.13*q)*sm((r-2.6+.5*q)/(8.-6.*q)))*(1+f(22.,70.)*(.22*T(x+u,y,.07,3)+.10*T(x-u,y+u,.19,6))); hz=np.clip(hz,0,.92)*k; sh=0.; a=x*.5+y*.87; b=x*.80-y*.6
