@@ -30,7 +30,7 @@ class Disc:
         """底图：gal_disc 的连续场，范围比画面大四分之一；画面窄于 WB 时固定不动，只算一次"""
         fk=fw/KPC; B=max(WB,1.25*fk); nw=int(s.W*np.clip(.55+.70*smx(np.log(3.),np.log(9.),np.log(fk)),0,1.25)); nh=int(nw*9/16)
         if s.q is None or abs(B-s.qw)>1e-6:
-            X,Y=lens.grid(nw,nh,B,-GCK[0],-GCK[1]); px=nw/B; q=s.g.base(TM,X,Y,px,nw/1920); q['ha']=(.035*q['sf']*q['clump']*q['fine']*np.exp(-q['r']/12)).astype(np.float32); s.L=s.g.lit(TM,X,Y,px,q); s.q=q; s.qw=B; s.qg=(X,Y,px,nw,nh); a=np.zeros((s.bh,s.bw,4),np.float32); a[:nh,:nw]=np.stack([np.log(np.maximum(q['tau'],1e-3)),q['warm'],q['blue']+q['lagd']*.68,q['ha']],-1); s.b.from_numpy(a)
+            X,Y=lens.grid(nw,nh,B,-GCK[0],-GCK[1]); px=nw/B; q=s.g.base(TM,X,Y,px,nw/1920); q['ha']=(.035*q['sf']*q['clump']*q['fine']*np.exp(-q['r']/12)).astype(np.float32); s.L=s.g.lit(TM); s.q=q; s.qw=B; s.qg=(X,Y,px,nw,nh); a=np.zeros((s.bh,s.bw,4),np.float32); a[:nh,:nw]=np.stack([np.log(np.maximum(q['tau'],1e-3)),q['warm'],q['blue']+q['lagd']*.68,q['ha']],-1); s.b.from_numpy(a)
         return s.q
     @ti.func
     def smp(s,u,v,nw,nh): # 三次卷积取样
