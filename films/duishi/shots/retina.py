@@ -342,7 +342,7 @@ def in_pupil(shot,im,t,w):
     s=getattr(shot,'fund',None)
     if t>=5.: shot.fund=None; return im
     if s is None: s=shot.fund=Fundus(shot.W,shot.H,shot.ctx.cache,shot.ctx.film.f)
-    X,Y=lens.grid(shot.W,shot.H,w*100); q=np.hypot(X/1.36,Y/1.02); a=sm(1.2,5.,t); k=(1-lens.sm(.80,.985,q))*(1-sm(2.6,5.,t)); h=lens.sm(.10,1.6,t+q*2.)[...,None]
+    X,Y=lens.grid(shot.W,shot.H,w*100); q=np.hypot(X/shot.PUP[0],Y/shot.PUP[1]); a=sm(1.2,5.,t); k=(1-lens.sm(.80,.985,q))*(1-sm(2.6,5.,t)); h=lens.sm(.10,1.6,t+q*2.)[...,None]
     F=s.view(shot.ctx.film.real(shot.shot['t0']+t),w,.0034*a**1.5); L=s.lamp(w); base=L*(1-h)+im*h; return s.finish(base*(1+(F-1)*k[...,None]),w,1-sm(3.,5.,t))
 prog=lambda:ti.lang.impl.get_runtime().prog
 class Retina(Shot):

@@ -43,6 +43,7 @@ def sea_top(wv,wx,wy,x0,y0,k0,WL,Zsk,up,ul,zx,zy,ux,uy,dry,Zw,fd): # 水面的�
 class Piece: # 一块皮肤网格和它逐顶点的数组
     pass
 class Eye(Shot):
+    PUP=(1.36,1.02)
     WL,WV,GLOW=1.10,.62,1.   # 水线高度、浪高、荧光
     WIDE,YOUNG=1,0           # 画面会放宽到核心一块之外；新生的皮肤
     CORE=('X','Y','z','Zsk','d','base','base1','ct0','cr','sp','nz0','kw','kl','up','dry','zx','zy','ux','uy','u2','bd','reach','rim','inn','ends','fold'); RING=CORE[:19]

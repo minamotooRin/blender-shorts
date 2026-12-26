@@ -13,6 +13,7 @@ class Barnacles:
                 q+=1; e=g.normal(0,sp*(.45 if t<k*.6 else 1.05),2)*st*(k>1); p=np.array([cx+e[0]*np.cos(an)-e[1]*np.sin(an),cy+e[0]*np.sin(an)+e[1]*np.cos(an)]); r=float(np.clip(.62*(1+g.pareto(2.1)),.62,3.1)) if k>1 else g.uniform(.45,.9)
                 if t==0 and k>4: r=g.uniform(2.3,3.1)
                 if all(np.hypot(*(p-b[:2]))>(r+b[2])*(.80 if min(r,b[2])>1. else .93) for b in B): B.append((*p,r,g.uniform(0,6.283),g.random())); t+=1
+        B=[b for b in B if np.hypot(b[0],b[1])>75.]      # 眼睛四周七十五厘米内不长藤壶：离得近时一簇簇的孔洞让人不安
         s.B=np.array(B); s.bf=ti.Vector.field(4,ti.f32,len(B)); s.bf.from_numpy(s.B[:,:4].astype(np.float32)); s.nb=len(B); n=len(B)
         z=lambda a:(lambda f:(f.from_numpy(a.astype(np.float32)),f)[1])(ti.Vector.field(4,ti.f32,n)); tl=g.normal(0,.16,(n,2)); el,ea=g.uniform(.74,1.0,n),g.uniform(0,3.14,n); s.b2=z(np.stack([el,ea,tl[:,0],tl[:,1]],-1)); q=1.3*tl/(1+1.3*np.hypot(*tl.T))[:,None]*s.B[:,2:3]*np.stack([np.ones(n),el],-1); s.mouth=np.stack([q[:,0]*np.cos(ea)-q[:,1]*np.sin(ea),q[:,0]*np.sin(ea)+q[:,1]*np.cos(ea)],-1); s.b3=z(np.stack([np.round(g.uniform(9,16,n))+0.,g.uniform(.24,.50,n),g.uniform(.30,.68,n),g.uniform(.45,1.25,n)],-1))   # 椭圆度与方向、顶口偏斜；棱数、开口、高矮、新旧
     def cirri(s,T,w): # 蔓足：六对弯曲的羽枝，一伸一收，像手抓水；每枝两侧长满细毛
