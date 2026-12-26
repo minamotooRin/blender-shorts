@@ -33,10 +33,10 @@ class Stars(Shot):
         if g>0: X=s.o[:,0]/px+sx; Y=sy-s.o[:,1]/px; lens.stars(o,X,Y,C(.72,.86,1.1)*(s.of*K*K*.48*g*(4e15/max(w,4e15))**.8*sm_(.03,.24,np.hypot(X-sx,Y-sy)/W))[:,None],.62*max(K,.6))   # 靠近太阳的那些让出来，免得缩成一团
         e=lsm(2.2e14,2e15,w)*(1-lsm(1.5e16,8e16,w))
         if e>0:
-            tt=T-185.; X,Y=s.ix/px+sx,sy-s.iy/px; d=(tt/s.ip+s.iph)%1.-.5; d2=(tt/s.ip+s.iph+.37)%1.-.5; gl=.05+np.exp(-(d*s.ip/.16)**2)+.35*np.exp(-(d2*s.ip/.10)**2)
+            tt=T-173.; X,Y=s.ix/px+sx,sy-s.iy/px; d=(tt/s.ip+s.iph)%1.-.5; d2=(tt/s.ip+s.iph+.37)%1.-.5; gl=.05+np.exp(-(d*s.ip/.16)**2)+.35*np.exp(-(d2*s.ip/.10)**2)
             f=(gl*s.isz*e*K*K)[:,None]; lens.stars(o,X,Y,C(.80,.92,1.12)*f*24.,.95*max(K,.6)*s.isz**.5); lens.stars(o,X,Y,C(.62,.80,1.12)*f*18.,3.6*max(K,.5))
         # 恒星：亮度只取决于光度。最先看清的一颗就是太阳自己，其余的从画面边缘陆续进来
-        yr=(T-190.)*1.; gain=K*K*9*(1.6e17/w)**.22; u=1/(px/LY); far_in=lsm(1.2e16,8e16,w)
+        yr=(T-176.)*1.; gain=K*K*9*(1.6e17/w)**.22; u=1/(px/LY); far_in=lsm(1.2e16,8e16,w)
         X=(s.X[:,0]+s.V[:,0]*yr)*u+sx; Y=sy-(s.X[:,1]+s.V[:,1]*yr)*u; f=s.flux(s.M)*gain; X=np.append(X,sx); Y=np.append(Y,sy); sf=1-near; f=np.append(f,s.flux(4.83)*gain*(1+4.0*(1-lsm(4e16,4e17,w)))*sf); c=np.vstack([s.C,s.sunc])
         def put(X,Y,f,c): lens.stars(o,X,Y,c*(f*.80)[:,None],.78*max(K,.6)); lens.stars(o,X,Y,c*(f*.55)[:,None],np.clip(2.2*K*(f/gain)**.16,1.,9*K)); lens.stars(o,X,Y,c*(f*.30)[:,None],np.clip(7*K*(f/gain)**.20,1.,34*K))
         put(X,Y,f,c); a=lsm(3e16,2e17,w)
@@ -45,7 +45,7 @@ class Stars(Shot):
         if len(b): lens.spikes(o,X[b],Y[b],c[b]*(f[b]*.034/K)[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.5,2,W*.036)*sm_(4.,9.,F[b]),.85*max(K,.6))
         if sf>0: lens.spikes(o,X[-1:],Y[-1:],c[-1:]*.55*sf,W*.010*(1-.6*far),.8*max(K,.6))
         v=lsm(6e16,9e17,w)
-        if v>0: o+=s.v.draw(W,H,w/1e17,T-190.)*v
+        if v>0: o+=s.v.draw(W,H,w/1e17,T-176.)*v
         return o,s.m.sky.draw(T,1-.80*far)
     def shoot(s,t): # 星空跟着变焦走得很慢，按它自己的速度做变焦模糊
         f=s.ctx.film; T=s.shot['t0']+t; w=f.width(T); d=.5/s.ctx.fps*getattr(s,'rate',1.); r=f.width(T+d/2)/f.width(T-d/2); o,b=s.frame(t,w); return (lens.zoomblur(o.astype(np.float32),r)+lens.zoomblur(b.astype(np.float32),r**s.m.sky.rate(T))).astype(np.float32)

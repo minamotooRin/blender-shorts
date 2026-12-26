@@ -297,8 +297,8 @@ class Bubble: # 日球层：终端激波约 90、日球层顶约 122 天文单�
             if r2<52.:
                 for k in range(N):
                     u=((k+j)/N*2-1); z=Z*u*ti.abs(u); wz=dz*2*ti.abs(u)+.004; p=v3(X,Y,z); r=p.norm()+1e-3; c=p.dot(nose)/r; th=p-nose*p.dot(nose); br=1+.030*ti.sin(T*.62)+.02*ti.sin(T*.37+2.*c); fl=ti.pow(ti.max(.5+.5*c,0.),.55); hp=1.22*br/ti.max(.34+.66*fl,.2); ts=.90*br*(1+.34*(1-fl)); q=v3(p.dot(a),p.dot(b),p.dot(nose)); n=fbm3(q*1.5+v3(0,0,T*.05),5,4,.55); hp*=1+.045*n*(1.4-c); e=(r-hp)/hp
-                    tail=ti.exp(-ti.max(-p.dot(nose)-1.6,0.)/1.3); f1=ti.exp(-(e/(.028 if e>0 else .075))**2)*(.55+.9*ridge3(q*2.6+v3(0,0,T*.10),17,4,.55)); f2=ti.exp(-((r-ts*(1+.10*n))/.075)**2)*.13*(.4+1.2*sat(.5+n)); f3=(r<hp)*(r>ts)*(.10+.34*sat(n+.25*fbm3(q*5.,25,3,.55)+.1)); wall=ti.exp(-((e-.17-.05*n)/.13)**2)*ss(-.15,1.,c)*(.10+.10*n)
-                    o+=(v3(.60,.76,1.04)*f1*.95+v3(.78,.76,1.0)*f2+v3(.50,.58,.92)*f3*.50)*tail*wz*(.62+.38*hit)+v3(1.05,.62,.50)*wall*wz*(.10+1.15*hit)
+                    tail=ti.exp(-ti.max(-p.dot(nose)-1.6,0.)/1.3); f1=ti.exp(-(e/((.045 if e>0 else .17)*(1+.35*n)))**2)*(.22+1.25*sat(ridge3(q*2.6+v3(0,0,T*.10),17,5,.55)*(.55+.9*sat(.5+n)))); f2=ti.exp(-((r-ts*(1+.10*n))/.075)**2)*.13*(.4+1.2*sat(.5+n)); f3=(r<hp)*(r>ts)*(.08+.44*sat(n+.45*fbm3(q*5.,25,4,.55)+.1)); wall=ti.exp(-((e-.17-.05*n)/.13)**2)*ss(-.15,1.,c)*(.10+.10*n)
+                    o+=(v3(.62,.75,.98)*f1*.72+v3(.78,.76,1.0)*f2+v3(.50,.58,.92)*f3*.50)*tail*wz*(.62+.38*hit)+v3(1.05,.62,.50)*wall*wz*(.10+1.15*hit)
             s.im[y,x]=o*.105*K
     def draw(s,m,T,w,hit=1.):
         c=m.centre(T)[:2]; px=w/s.W/(100*1.495978707e11); g=float(np.clip((np.log(w)-np.log(2.6e13))/(np.log(6e13)-np.log(2.6e13)),0,1)); g=g*g*(3-2*g)*float(np.clip(1-(np.log(w)-np.log(3e14))/2.2,0,1))

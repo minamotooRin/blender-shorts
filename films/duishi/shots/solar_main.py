@@ -3,10 +3,11 @@
 import numpy as np, cv2; from numba import njit,prange; from shortkit import lens; from shortkit.lens import C
 AU=1.495978707e11; RE=6.371e6; sm=lambda a,b,x:float(lens.sm(a,b,np.float32(x)))
 lsm=lambda a,b,w:sm(np.log(a),np.log(b),np.log(w))   # 按画面宽的对数过渡
-RATE=[(140,.04),(150.2,.04),(151.5,.12),(153,.45),(154.5,.8),(157,1.),(164,1.3),(168,2.2),(172,4.),(176,9.),(180,22.),(184,38.),(186,60.),(190,365.)]   # 银幕 1 秒 = 多少天。开头与地球段的自转同速；画面宽还不够大时不能太快，否则太阳会绕着地球打转
+RATE=[(140,.04),(149.5,.04),(150.6,.12),(151.8,.45),(152.9,.8),(154.9,1.),(160.2,1.4),(162.3,2.8),(164,5.5),(166,12.),(168,24.),(172,42.),(173.6,65.),(176,365.)]   # 银幕 1 秒 = 多少天。开头与地球段的自转同速；画面宽还不够大时不能太快，否则太阳会绕着地球打转
 COL={'mercury':(1.,.9,.8),'venus':(1.,.93,.76),'earth':(.50,.76,1.28),'moon':(.9,.88,.84),'mars':(1.25,.62,.36),'jupiter':(1.05,.90,.72),'saturn':(1.08,.92,.66),'uranus':(.62,.98,1.08),'neptune':(.42,.66,1.35),'pluto':(1.,.88,.78)}
-FLX={'mercury':.55,'venus':1.25,'earth':1.35,'moon':.22,'mars':.85,'jupiter':1.7,'saturn':1.4,'uranus':1.0,'neptune':1.0,'pluto':.25}   # 光点的光通量
-BIG={'jupiter':7.1492e7*720,'saturn':6.0268e7*1180,'uranus':2.5559e7*3800,'neptune':2.4764e7*3800}   # 四颗巨行星放大后的半径（米）：倍数恒定，所以只会随画面一起缩小
+OUTER=('jupiter','saturn','uranus','neptune','pluto')
+# 行星一律按真实大小：在这样的画面宽度下都不到一个像素，所以只画光点。亮度 = 反照率 × 半径² ÷ 到太阳距离² × 相位，逐日由星历算出
+PHOT={'mercury':(.142,2440.),'venus':(.689,6052.),'earth':(.434,6371.),'moon':(.136,1737.),'mars':(.170,3390.),'jupiter':(.538,71492.),'saturn':(.95,60268.),'uranus':(.488,25559.),'neptune':(.442,24764.),'pluto':(.52,1188.)}   # 几何反照率、半径（公里）；土星连同光环
 @njit(parallel=True,fastmath=True,cache=True)
 def kepler(a,ec,inc,Om,om,M0,day,B,ox,oy,sc,W,H,X,Y):
     for i in prange(len(a)):
@@ -19,7 +20,7 @@ class Sky:
     随后恒星的收拢慢慢停下来（它们实在太远），只剩地球在缩小；等画面宽到了几光年，它们才重新跟着往里收。曝光渐渐放开，更细更密的银河系星点和它们连成的淡淡星云浮出来"""
     N=3072; SPAN=3.2      # 星云底图覆盖的范围，以 160 秒时的星空宽度为 1
     def __init__(s,W,H,K,film):
-        s.W,s.H,s.K=W,H,K; F=getattr(film,'f',film); T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,151.5,T))+.50*lens.sm(190.5,196.,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(160.)/RE
+        s.W,s.H,s.K=W,H,K; F=getattr(film,'f',film); T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.50*lens.sm(176.5,182.,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE
         r=np.random.default_rng(9); s.a=[]; g=np.random.default_rng(82); s.b=[]; s.cloud(g)
         for k in range(15): n=9000; u=r.random(n)[:,None]; s.a.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((C(1.15,.85,.60)*(1-u)+C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
         for k in range(15): # 细星：跟着星云的疏密走
@@ -44,9 +45,9 @@ class Sky:
             if a<=0: continue
             q=p*S*2; x=q[:,0]/fw*W+W/2; y=H/2-q[:,1]/fw*W; g=(np.abs(x-W/2)<W/2+4)&(np.abs(y-H/2)<H/2+4); lens.stars(im,x[g],y[g],c[g]*(a*gain),sg)
     def draw(s,T,dim=1.):
-        K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,152.,T); s.layers(im,s.a,fw,1.35*K**2*(1+.75*e)*dim,.62*max(K,.8)); im+=lens.blur(im,1.3*K)*.35
+        K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,151.,T); s.layers(im,s.a,fw,1.35*K**2*(1+.75*e)*dim,.62*max(K,.8)); im+=lens.blur(im,1.3*K)*.35
         if e>0:
-            s.layers(im,s.b,fw,K*K*2.0*e*dim,.56*max(K,.62)); z=fw/s.f0/s.SPAN*s.N/W; A=np.float32([[z,0,s.N/2-W/2*z+.5*z-.5],[0,z,s.N/2-H/2*z+.5*z-.5]]); im+=cv2.warpAffine(s.cl,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)*(.046*(1+.65*sm(147.5,150.5,T)*(1-sm(155.,160.,T)))*e*dim)
+            s.layers(im,s.b,fw,K*K*2.0*e*dim,.56*max(K,.62)); z=fw/s.f0/s.SPAN*s.N/W; A=np.float32([[z,0,s.N/2-W/2*z+.5*z-.5],[0,z,s.N/2-H/2*z+.5*z-.5]]); im+=cv2.warpAffine(s.cl,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)*(.046*(1+.65*sm(147.2,149.8,T)*(1-sm(153.3,157.1,T)))*e*dim)
         return im+C(.0016,.0021,.0040)*(1+.2*e)
 class SolarMain:
     def __init__(s,ctx):
@@ -88,7 +89,7 @@ class SolarMain:
     def sun(s,o,c,w,on=1.):
         """太阳与黄道尘。圆面按真实大小；日冕流光贴着圆面，跟它一起缩小；镜头里的柔光在太阳还没入画时就从那一侧漫进来"""
         W,H,K=s.W,s.H,s.K; px=w/W; y,x=np.mgrid[0:H,0:W].astype(np.float32); sx,sy=-c[0]/px+W/2,H/2+c[1]/px; dx,dy=(x+.5-sx),(y+.5-sy); r=np.hypot(dx,dy); far=lsm(3.5e11,2e13,w)
-        n=s.tab['pole_ecl']; X_=dx*(px/AU); Y_=-dy*(px/AU); z=-(X_*n[0]+Y_*n[1])/n[2]; R=np.sqrt(X_*X_+Y_*Y_+z*z)+.01; vd=lsm(2e10,3e11,w); dust=np.minimum(.0165*(R+.12)**-1.75,.26)*np.exp(-(R/7.)**1.5)*(vd*(1-.35*far)); q=np.clip((R-.08)/.8,0,1); o+=np.dstack([dust*(1.04-.30*q),dust*(.80-.06*q),dust*(.52+.22*q)])
+        n=s.tab['pole_ecl']; X_=dx*(px/AU); Y_=-dy*(px/AU); z=-(X_*n[0]+Y_*n[1])/n[2]; R=np.sqrt(X_*X_+Y_*Y_+z*z)+.01; vd=lsm(2e10,3e11,w); dust=np.minimum(.0185*(R+.12)**-1.65,.26)*np.exp(-(R/7.)**1.5)*(vd*(1-.35*far)); q=np.clip((R-.08)/.8,0,1); o+=np.dstack([dust*(1.04-.30*q),dust*(.80-.06*q),dust*(.52+.22*q)])
         Rs=6.957e8/px; A=on*lsm(2.0e10,1.6e11,w); u=r/W
         if A<=0: return
         cr=1.0*K+Rs; o+=(A*24./(1+far*1.3)*np.exp(-.5*(r/(cr*.80))**2))[...,None]*C(1.,.965,.90)
@@ -102,19 +103,17 @@ class SolarMain:
         a,e,i,Om,om,M0,col=s.b; n2=s.n2; n=len(a) if g2>0 else n2; kepler(a[:n],e[:n],i[:n],Om[:n],om[:n],M0[:n],d,s.B*AU,-c[0],-c[1],1/px,W,H,s.bx,s.by); b=np.zeros_like(o); q=(1.1e12/max(w,7e11))**1.62*K*K*.034*g1*(1-.55*lsm(1.4e12,4.5e12,w))*(1-.72*sm(4e12,3e13,w)); lens.stars(b,s.bx[:n2],s.by[:n2],col[:n2]*q,.60*max(K,.7)); o+=b*.34+lens.blur(b,2.4*K)*.33+lens.blur(b,7*K)*.33
         if g2>0: # 越缩越暗：面亮度不升高，免得变成像画出来的一圈线
             q=(3e13/w)**(.9 if w<3e13 else 2.35)*K*K*.030*g2*(1-.30*sm(2.5e13,9e13,w))*(1-.88*sm(4.5e13,1.4e14,w))*(1-sm(3e14,2e15,w)); b=np.zeros_like(o); lens.stars(b,s.bx[n2:n],s.by[n2:n],col[n2:n]*q,.60*max(K,.7)); o+=b*.40+lens.blur(b,2.4*K)*.30+lens.blur(b,9*K)*.30
-    def disc(s,n,w): # 巨行星还看得出圆面的程度：1 为圆面，0 为光点
-        return sm(3.6,8.5,2*BIG[n]/w*1920) if n in BIG else 0.
+    def flux(s,n,T): # 从镜头方向看的相对亮度，以满相的木星为 1；胶片把悬殊的亮度压近，先后次序不变
+        p,R=PHOT[n]; h=s.helio('earth' if n=='moon' else n,s.day(T)) if n!='pluto' else s.pluto(s.day(T)); d=np.linalg.norm(h); a=np.arccos(np.clip(-h[2]/d,-1,1)); f=(np.sin(a)+(np.pi-a)*np.cos(a))/np.pi
+        return (p*(R/71492.)**2/(d/AU)**2*max(f,.02)*27.1/.538)**.32
     def points(s,o,T,w): # 行星的光点
-        W,H,K=s.W,s.H,s.K; px=w/W
-        for n in ('earth','moon','venus','mercury','mars','jupiter','saturn','uranus','neptune','pluto'):
-            X,Y=s.at(n,T,w); f=FLX[n]*K*K*17; k=1.
+        W,H,K=s.W,s.H,s.K; px=w/W; ex=1+5.*sm(147.3,150.6,T)*(1-sm(154.3,158.5,T))      # 太阳入画以前没有更亮的东西，曝光放开一些
+        for n in PHOT:
+            X,Y=s.at(n,T,w); f=2.6*s.flux(n,T)*ex*K*K*17; k=1.
             if X<-60*K or X>W+60*K or Y<-60*K or Y>H+60*K: continue
             if n=='earth': R=RE/w*1920; f*=1-lsm(1.4,13.,R); k=1-lsm(1.3,3.4,R)                 # 地球从圆面收成一粒蓝点：先有柔光，圆面看不清了才有亮核
-            if n=='moon': R=1.7374e6/w*1920; f*=3.2*(1-lsm(.6,7.,R)); k=1-lsm(1.1,3.2,R)
-            if n in BIG: f*=1-s.disc(n,w)
-            else: f*=1-.55*lsm(2.5e12,1.5e13,w)
-            if n in BIG: f*=1-.40*lsm(1.5e13,8e13,w)
-            if n=='earth': f*=1+2.1*sm(148.,152.,T)*(1-sm(157.,164.,T))      # 蓝点独自撑住画面的那几秒，曝光放开一些
+            if n=='moon': R=1.7374e6/w*1920; f*=1-lsm(.6,7.,R); k=1-lsm(1.1,3.2,R)
+            f*=1-(.55 if n not in OUTER else .30)*(lsm(2.5e12,1.5e13,w) if n not in OUTER else lsm(1.5e13,8e13,w))   # 缩进太阳的光里
             if f>0:
                 q=np.array(COL[n],np.float32)*f; lens.stars(o,[X],[Y],[q*k],.8*max(K,.55)); lens.stars(o,[X],[Y],[q*.60],3.0*K); lens.stars(o,[X],[Y],[q*.45],8.*K)
                 if n=='earth': lens.stars(o,[X],[Y],[q*.9],19.*K); lens.spikes(o,[X],[Y],[q*k*.022/max(K*K,.05)],7*K,.8*max(K,.6))

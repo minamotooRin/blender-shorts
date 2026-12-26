@@ -68,7 +68,7 @@ class Disc:
                 p=P/10.57; a=px/10.57; g=v2(fbm2l(p*.16+v2(Tv*.004,0.),301,a*.16,5,.55),fbm2l(p*.16+v2(4.1,1.7),302,a*.16,5,.55)); n=.5+.5*fbm2l(p*.21+g*.9,303,a*.21,8,.55); f=ridge2l(p*.33+g*.8,305,a*.33,7,.56); d=ss(.40,.95,n)*(.35+1.1*f); e=ss(.55,1.05,.5+.5*fbm2l(p*.13+g*.5+v2(9.,3.),307,a*.13,6,.5))*(.4+.9*f)
                 col=col*(1-.93*cen)+(v3(.052,.030,.021)*d+v3(.014,.020,.034)*e)/1.35*cen; q2=v2(P[0],P[1]*1.45).norm()+7.*w1[1]; dens=mix(ss(42.,72.,q2),1.,1-ac)
             s.im[y,x]=col*1.35+v3(.0030,.0036,.0062); s.tr[y,x]=v4(Tr[0],Tr[1],Tr[2],(.55+ti.min(warm*2.2+blue*3.,1.6))*dens)
-    def draw(s,w,T=0.,stars=1.,gain=1.,TN=195.):
+    def draw(s,w,T=0.,stars=1.,gain=1.,TN=181.):
         """w：画面宽（米）；TN：全片时刻，只管近邻恒星的自行。返回线性光"""
         W,H,K=s.W,s.H,s.K; fw=w/LY; fk=fw/KPC; g=smx(np.log(3.0e20),np.log(5.0e20),np.log(w))
         if g>0 and s.big is None: import galaxy; s.big=galaxy.make(s.ctx,s.ctx.film.key['galaxy'])
@@ -78,7 +78,7 @@ class Disc:
         lp=s.lw/fw; L2=s.L[1]; hx,hy=(L2[0]-GCK[0]*-1)*KPC,(L2[1]-GCK[1]*-1)*KPC; sg=np.maximum(.021*L2[2]**.40*KPC,.55*K/3/lp); amp=.16*L2[2]**.42*L2[3]; ext=[]
         l=np.zeros((s.lh,s.lw,3),np.float32); put=lambda x,y,sg,a,ch:lens._stars(l,((x/fw+.5)*s.lw).astype(np.float32),(s.lh/2-y*lp).astype(np.float32),(a*2*np.pi*(sg*lp)**2)[:,None].astype(np.float32)*np.eye(3,dtype=np.float32)[ch],(sg*lp).astype(np.float32))
         put(hx,hy,sg,amp,0); n=s.neb; put(n[:,0],n[:,1],n[:,2],n[:,3]*.62,0); n=s.rf; put(n[:,0],n[:,1],n[:,2],n[:,3]*.30,1); s.l.from_numpy(l[...,:2])
-        ac=1-smx(np.log(1.2e18),np.log(6e18),np.log(w)); s._d(fw,s.qw*KPC,nw,nh,am,un,*GC,TN-190.,ac); o=s.im.to_numpy(); tr=s.tr.to_numpy(); pw=smx(np.log(6e19),np.log(2.6e20),np.log(w))
+        ac=1-smx(np.log(1.2e18),np.log(6e18),np.log(w)); s._d(fw,s.qw*KPC,nw,nh,am,un,*GC,TN-176.,ac); o=s.im.to_numpy(); tr=s.tr.to_numpy(); pw=smx(np.log(6e19),np.log(2.6e20),np.log(w))
         if stars>0:
             st=1-smx(np.log(1.4e20),np.log(3.6e20),np.log(w)); nr=1-smx(np.log(1500),np.log(9000),np.log(fw))
             if st>0: o=starfield(o,fw,tr,seed=7,gain=stars*st*(1.5+1.1*nr),K=K,dens=14,hi=.3+.7*nr,smax=.55+.35*nr,blue=.7)
@@ -103,7 +103,7 @@ class Disc:
         i=np.where(k>0)[0]
         if len(i):
             z=s.cz[(sd[i]*17).astype(int)%64]; w=z[...,2]/z[...,2].sum(1,keepdims=True); sx=(X[i,None]+z[...,0]*rc[i,None]).ravel(); sy=(Y[i,None]+z[...,1]*rc[i,None]).ravel(); fl=np.minimum((fx[i]*k[i])[:,None]*w,60*K*K).ravel(); hot=bbody(np.interp(z[...,3].ravel(),[0,.06,.10,1],[3500,4200,9000,26000])); cc=hot*np.repeat(e[i],z.shape[1],0); lens.stars(o,sx,sy,cc*(fl*.6)[:,None],.62*max(K,.6)); lens.stars(o,sx,sy,cc*(fl*.35)[:,None],2.2*K); lens.stars(o,sx,sy,cc*(fl*.30)[:,None],8*K)
-    def main(s,w,TN=195.): return s.draw(w,TN=TN)
+    def main(s,w,TN=181.): return s.draw(w,TN=TN)
 class Near:
     """太阳周围一百光年的恒星：与 nearstars.py 是同一份星表、同样的亮度，所以那一段的星空直接留在画面中央继续缩小"""
     def __init__(s,cache):
@@ -111,7 +111,7 @@ class Near:
         s.X=np.vstack([z['X'][:,:2],X[k]]); s.V=np.vstack([z['V'][:,:2],V]); s.c=bbody(np.append(z['T'],T[k])); s.f=np.minimum(10**(-.4*(np.append(z['M'],M[k])-4.83)*.74),75.)*np.append(np.ones(len(z['M'])),np.full(k.sum(),.55)); s.X=np.vstack([s.X,[0,0]]); s.V=np.vstack([s.V,[0,0]]); s.f=np.append(s.f,1.); s.c=np.vstack([s.c,bbody(np.array([5772.]))])
         q=np.hypot(s.X[:,0],s.X[:,1]*1.45); s.f*=1-lens.sm(44.,74.,q)
     def draw(s,o,w,T,K,a):
-        H,W=o.shape[:2]; u=W*LY/w; gain=K*K*9*(1.6e17/w)**.22*(1e18/max(w,1e18))**1.45; X=(s.X[:,0]+s.V[:,0]*(T-190.))*u+W/2; Y=H/2-(s.X[:,1]+s.V[:,1]*(T-190.))*u; f=s.f*a; v=(f>2e-3)&(X>-40)&(X<W+40)&(Y>-40)&(Y<H+40); X,Y,c,F=X[v],Y[v],s.c[v],f[v]; f=F*gain
+        H,W=o.shape[:2]; u=W*LY/w; gain=K*K*9*(1.6e17/w)**.22*(1e18/max(w,1e18))**1.45; X=(s.X[:,0]+s.V[:,0]*(T-176.))*u+W/2; Y=H/2-(s.X[:,1]+s.V[:,1]*(T-176.))*u; f=s.f*a; v=(f>2e-3)&(X>-40)&(X<W+40)&(Y>-40)&(Y<H+40); X,Y,c,F=X[v],Y[v],s.c[v],f[v]; f=F*gain
         for e,sg in ((.80,.78*max(K,.6)),(.55,np.clip(2.2*K*F**.16,1.,9*K)),(.30,np.clip(7*K*F**.20,1.,34*K))): lens.stars(o,X,Y,c*(f*e)[:,None],sg)
         b=np.where(F>4.)[0]
         if len(b): lens.spikes(o,X[b],Y[b],c[b]*(f[b]*.034/K)[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.5,2,W*.036)*lens.sm(4.,9.,F[b]),.85*max(K,.6))
