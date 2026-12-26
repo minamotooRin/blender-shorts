@@ -4,9 +4,11 @@
 import numpy as np, cv2, scipy.fft as sf
 from shortkit import lens; from shortkit.lens import C, blur; from shortkit.stage import Shot
 from universe import Disc; from web_core import S
-LOOK={'coda':[[0.,{'ev':.5,'contrast':1.18,'sat':1.}],[6.98,{'ev':.5,'contrast':1.18,'sat':1.}],[7.,{'ev':.9,'contrast':1.13,'sat':1.1}]]}
+LOOK={'coda':[[0.,{'ev':.5,'contrast':1.18,'sat':1.}],[6.98,{'ev':.5,'contrast':1.18,'sat':1.}],[7.,{'ev':.55,'contrast':1.15,'sat':1.05}]]}
 SIMS={'shell2160':{'script':'sims/webshell.py','args':['2160','{cache}/shell2160.npz'],'env':{'DIST':'80,130,210,330,520,850,1400','TH':'14,15,17,20,24,28,34'},'makes':'shell2160.npz'},
- 'web_disc':{'script':'sims/web_disc.py','args':['{cache}/shell2160.npz','{cache}/web_disc.npz'],'env':{'GAM':'2.75','GAS':'.30','HALO':'.45','NP':'.011','PA':'.12','GN':'.95','LW':'1.15,1.0,.72,.44,.26,.16,.09'},'makes':'web_disc.npz','needs':['shell2160']}}
+ 'web_disc':{'script':'sims/web_disc.py','args':['{cache}/shell2160.npz','{cache}/web_disc.npz'],'env':{'GAM':'2.75','GAS':'.30','HALO':'.45','NP':'.011','PA':'.12','GN':'.95','LW':'1.15,1.0,.72,.44,.26,.16,.09'},'makes':'web_disc.npz','needs':['shell2160']},
+ 'eye_layers':{'script':'sims/eye_layers.py','args':['{cache}/eye_layers.npz'],'makes':'eye_layers.npz','deps':['sims/lidsim.py']},
+ 'calf_lids':{'script':'sims/calf_lids.py','args':['{cache}/calf_lids.npz'],'makes':'calf_lids.npz','deps':['sims/eye_layers.py','sims/lidsim.py']}}
 CUT=7.; sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1)); N=1440
 class Plasma:
     """最后散射面：高斯随机场，功率谱取微波背景温度涨落（大尺度平台、约 1 度的声学峰、小尺度阻尼）；每个波数以声速振荡"""
