@@ -7,8 +7,8 @@ if __name__=='__main__': _h=os.path.dirname(os.path.abspath(__file__)); sys.path
 import numpy as np, cv2; from types import SimpleNamespace as NS
 from shortkit import lumen, lens; from shortkit.lens import C; from shortkit.stage import Shot
 from solar_main import SolarMain, AU, RE, sm, lsm
-_L={'ev':.3,'contrast':1.10,'sat':1.05}
-LOOK={'moon':[[0,{'ev':.7,'contrast':1.12,'sat':1.}],[5,{'ev':.3,'contrast':1.10,'sat':1.05}]],'bluedot':{'ev':.3,'contrast':1.10,'sat':1.05},'sun':{'ev':.3,'contrast':1.10,'sat':1.05},'giants':{'ev':.3,'contrast':1.10,'sat':1.05},'kuiper':{'ev':.3,'contrast':1.10,'sat':1.05},'heliosphere':{'ev':.3,'contrast':1.10,'sat':1.05}}
+_L={'ev':.3,'contrast':1.20,'sat':1.10}
+LOOK={'moon':[[0,{'ev':.7,'contrast':1.12,'sat':1.}],[5,{'ev':.3,'contrast':1.20,'sat':1.10}]],'bluedot':{'ev':.3,'contrast':1.20,'sat':1.10},'sun':{'ev':.3,'contrast':1.20,'sat':1.10},'giants':{'ev':.3,'contrast':1.20,'sat':1.10},'kuiper':{'ev':.3,'contrast':1.20,'sat':1.10},'heliosphere':{'ev':.3,'contrast':1.20,'sat':1.10}}
 SIMS={'solar_table':{'script':'sims/solar_table.py','args':['{cache}/solar_table.npz'],'makes':'solar_table.npz'},'solar_maps':{'script':'sims/solar_maps.py','args':['{cache}'],'makes':'solar_maps/ok','needs':['planet_maps']},'planet_maps':{'script':'tools/fetch_maps.py','args':[],'makes':'maps/ok'},'earth_spin':{'script':'shots/solar.py','args':['{cache}/earth_spin.npz'],'makes':'earth_spin.npz','deps':['shots/earth.py','shots/thunder.py','film.json'],'needs':['ocean_flow','isles']}}
 unit=lambda v:np.asarray(v,float)/np.linalg.norm(v)
 SPIN=4.7   # 自转小图的长度（秒）；再往后地球已经只剩几个像素
@@ -52,9 +52,7 @@ class Solar(Shot):
     def comet(s,o,T,w): # 彗星：尘埃尾宽而弯，离子尾直而细，都背着太阳；长度约 0.4 天文单位，真实比例
         W,H,K=s.W,s.H,s.K; k=1-lsm(3.5e12,1.2e13,w)
         if k<=0 or w<2.5e11: return
-        d=s.m.day(T)-s.m.day(157.1); r=np.random.default_rng(12); h=np.array([1.40-.010*d,-.92+.012*d]); L=np.linalg.norm(h); e=h/L; n=np.array([-e[1],e[0]]); c=s.m.centre(T)[:2]/AU; px=w/W/AU; P=lambda p:((p[:,0]-c[0])/px+W/2,H/2-(p[:,1]-c[1])/px); g=K*K*(4.5e11/w)**1.55*k*1.25
-        m=9000; a=r.random(m)**1.5; x=a*.62; ray=r.choice(7,m); u=r.uniform(-1,1,7); wav=.0022*np.sin(x*30-d*3.)*(x/.2)+.0012*np.sin(x*(47+ray*9)+ray*2.)*(x/.2); sp=(r.normal(0,1,m)*.0007*(1+x*5)+u[ray]*.0042)*(.55+x*5); p=h+e*x[:,None]+n*(sp+wav)[:,None]; X,Y=P(p); lens.stars(o,X,Y,C(.40,.68,1.30)*(np.exp(-x/.26)*np.minimum(.25+x/.05,1)*r.uniform(.4,1.6,7)[ray]*g*.085)[:,None],np.full(m,.9*K+.3))
-        m=9000; a=r.random(m)**1.4; x=a*.44; b=r.normal(0,1,m); p=h+e*x[:,None]*.93-n*(x**1.7*1.1+b*(.0012+.0145*(x/.1)**.85))[:,None]; X,Y=P(p); lens.stars(o,X,Y,C(1.15,.95,.72)*(np.exp(-x/.17)*np.minimum(.2+x/.06,1)*g*.12)[:,None],np.full(m,1.0*K+.3)); X,Y=P(h[None]); lens.stars(o,X,Y,C(.85,1.05,.95)[None]*g*16,2.4*K); lens.stars(o,X,Y,C(1.,1.,.95)[None]*g*14,.8*max(K,.6))
+        d=s.m.day(T)-s.m.day(157.1); h=np.array([1.40-.010*d,-.92+.012*d]); c=s.m.centre(T)[:2]/AU; px=w/W/AU; s.m.lt.comet(o,(h[0]-c[0])/px+W/2,H/2-(h[1]-c[1])/px,h/np.linalg.norm(h),px,k*min((4.5e11/w)**.35,1.6),d)
     def main(s,T,w):
         W,H,K=s.W,s.H,s.K; o=np.zeros((H,W,4),np.float32); a=np.ascontiguousarray(s.m.draw(T,w,pts=False))
         s.comet(a,T,w)

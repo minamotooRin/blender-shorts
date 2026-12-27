@@ -23,8 +23,9 @@ class Sky:
         s.W,s.H,s.K=W,H,K; F=getattr(film,'f',film); T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.50*lens.sm(176.5,182.,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE
         r=np.random.default_rng(9); s.a=[]; g=np.random.default_rng(82); s.b=[]; s.cloud(g)
         for k in range(15): n=9000; u=r.random(n)[:,None]; s.a.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((C(1.15,.85,.60)*(1-u)+C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
+        s.f=[(np.maximum(c.max(1),1e-3)/.45)[:,None] for _,c in s.a]
         for k in range(15): # 细星：跟着星云的疏密走
-            n=90000; p=g.uniform(-.5,.5,(n,2)); q=p*2.**(k*.8)/s.f0/s.SPAN; m=g.random(n)<.12+.88*s.den(q[:,0],q[:,1]); p=p[m]; n=len(p); f=np.minimum(g.pareto(1.5,n)*.10+.04,3.); s.b.append((p.astype(np.float32),(lens.bbody(np.clip(g.lognormal(np.log(5600),.34,n),3000,15000))*f[:,None]).astype(np.float32)))
+            n=90000; p=g.uniform(-.5,.5,(n,2)); q=p*2.**(k*.8)/s.f0/s.SPAN; m=g.random(n)<.12+.88*s.den(q[:,0],q[:,1]); p=p[m]; n=len(p); f=np.minimum(g.pareto(1.12,n)*.050+.012,26.); s.b.append((p.astype(np.float32),(lens.bbody(np.clip(g.lognormal(np.log(5600),.34,n),3000,15000))*f[:,None]).astype(np.float32)))
     def cloud(s,g):
         """未分辨的恒星连成的星云，夹着暗尘带：几层噪声互相扭曲，只作极淡的底光"""
         N=s.N
@@ -34,28 +35,33 @@ class Sky:
             return z/z.std()
         yy,xx=np.mgrid[0:N,0:N].astype(np.float32); u,v=ns(4,5,.55)*N*.030,ns(4,5,.55)*N*.030; wp=lambda q:cv2.remap(q,xx+u,yy+v,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
         big=wp(ns(3,8,.62)); lane=1-np.abs(wp(ns(5,8,.60))); t=(yy-xx*.55-N*.30)/N; band=np.exp(-(t/.30)**2)      # 一片斜斜的、较密的区域，不是一条规整的带
-        q=np.clip(.40+.30*big,0,2)*(.40+.85*band); fz=ns(40,6,.62); lane=lane+.10*fz; q=q*(1+.10*fz); dust=lens.sm(.10,1.05,lane)*np.clip(.35+.8*band,0,1); den=np.clip(q*(1-.80*dust),0,1.6); warm=lens.sm(.25,1.1,q)[...,None]; s.dn=np.clip(den,0,1); s.cl=(den[...,None]**1.35*(C(.62,.78,1.10)*(1-warm)+C(.92,.77,.63)*warm)*(1-.35*dust[...,None]*C(.3,.8,1.2))).astype(np.float32)
+        q=np.clip(.40+.30*big,0,2)*(.40+.85*band); fz=ns(40,6,.62); lane=lane+.10*fz; q=q*(1+.10*fz); dust=lens.sm(.10,1.05,lane)*np.clip(.35+.8*band,0,1); den=np.clip(q*(1-.80*dust),0,1.6); warm=lens.sm(.25,1.1,q)[...,None]; s.dn=np.clip(den,0,1); s.cl=(den[...,None]**1.75*(C(.62,.78,1.10)*(1-warm)+C(.92,.77,.63)*warm)*(1-.35*dust[...,None]*C(.3,.8,1.2))).astype(np.float32)
     def den(s,x,y): N=s.N; i=np.floor((x+.5)*N).astype(int); j=np.floor((.5-y)*N).astype(int); ok=(i>=0)&(i<N)&(j>=0)&(j<N); return np.where(ok,s.dn[np.clip(j,0,N-1),np.clip(i,0,N-1)],.35)
     def rate(s,T): return float(np.interp(T,s.T,s.g))      # 星空跟随变焦的比例：1 为完全跟随
     def width(s,T): return float(np.exp(np.interp(T,s.T,s.l)))
-    def layers(s,im,S_,fw,gain,sg):
+    def layers(s,im,S_,fw,gain,sg,wide=0.):
+        """wide：把亮暗差距再拉开多少。开头为零，与地球段逐颗相同；曝光放开以后，暗的更暗，亮的几颗带上细细的星芒"""
         W,H=s.W,s.H
         for k,(p,c) in enumerate(S_):
             S=2.**(k*.8-1); e=np.log2(S*2/fw); a=sm(0.,.45,e)*(1-sm(1.0,1.9,e))
             if a<=0: continue
-            q=p*S*2; x=q[:,0]/fw*W+W/2; y=H/2-q[:,1]/fw*W; g=(np.abs(x-W/2)<W/2+4)&(np.abs(y-H/2)<H/2+4); lens.stars(im,x[g],y[g],c[g]*(a*gain),sg)
+            q=p*S*2; x=q[:,0]/fw*W+W/2; y=H/2-q[:,1]/fw*W; g=(np.abs(x-W/2)<W/2+4)&(np.abs(y-H/2)<H/2+4); x,y,c=x[g],y[g],c[g]*(a*gain); f=c.max(1)/gain if wide else 0
+            if wide: c=c*s.f[k][g]**wide if S_ is s.a else c
+            lens.stars(im,x,y,c,sg)
+            if wide: # 亮星的光晕与星芒随亮度连续变化
+                f=c.max(1)/(s.K*s.K); b=np.where(f>26.)[0]; h=lens.sm(26.,95.,f[b])
+                if len(b): lens.stars(im,x[b],y[b],c[b]*(.42*h)[:,None],np.full(len(b),2.6*s.K)); lens.stars(im,x[b],y[b],c[b]*(.30*h)[:,None],np.full(len(b),9.*s.K)); lens.spikes(im,x[b],y[b],c[b]*(.045*h)[:,None]/max(s.K,.3),(3.+13.*h)*s.K*np.minimum(f[b]/50,3.)**.4,.62*max(s.K,.6))
     def draw(s,T,dim=1.):
-        K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,151.,T); s.layers(im,s.a,fw,1.35*K**2*(1+.75*e)*dim,.62*max(K,.8)); im+=lens.blur(im,1.3*K)*.35
+        K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,151.,T); s.layers(im,s.a,fw,1.35*K**2*(1+.35*e)*dim,.62*max(K,.8),.42*e); im+=lens.blur(im,1.3*K)*.35
         if e>0:
-            s.layers(im,s.b,fw,K*K*2.0*e*dim,.56*max(K,.62)); z=fw/s.f0/s.SPAN*s.N/W; A=np.float32([[z,0,s.N/2-W/2*z+.5*z-.5],[0,z,s.N/2-H/2*z+.5*z-.5]]); im+=cv2.warpAffine(s.cl,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)*(.046*(1+.65*sm(147.2,149.8,T)*(1-sm(153.3,157.1,T)))*e*dim)
+            s.layers(im,s.b,fw,K*K*2.3*e*dim,.56*max(K,.62),.42*e); z=fw/s.f0/s.SPAN*s.N/W; A=np.float32([[z,0,s.N/2-W/2*z+.5*z-.5],[0,z,s.N/2-H/2*z+.5*z-.5]]); im+=cv2.warpAffine(s.cl,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)*(.040*(1+.65*sm(147.2,149.8,T)*(1-sm(153.3,157.1,T)))*e*dim)
         return im+C(.0016,.0021,.0040)*(1+.2*e)
 class SolarMain:
     def __init__(s,ctx):
         s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.tab=dict(np.load(ctx.cache/'solar_table.npz')); s.film=ctx.film
         T=np.arange(140,210,.01); r=np.interp(T,[x[0] for x in RATE],[x[1] for x in RATE]); s.T=T; d=np.cumsum(r)*.01; s.D=d-np.interp(146,T,d)+.33
         eN=s.tab['pole_ecl']; a=np.cross(eN,[1.,0,0]); a/=np.linalg.norm(a); s.B=np.stack([a,np.cross(eN,a),eN]); s.belts(); s.sky=Sky(s.W,s.H,s.K,ctx.film)
-        g=np.random.default_rng(17); th=np.linspace(0,2*np.pi,4096,endpoint=False); nz=lambda m0,m1,p:sum(np.cos(m*th+g.uniform(0,6.283))*g.normal()*m**-p for m in range(m0,m1))   # 日冕流光：几道宽流，夹着细丝
-        A=nz(2,7,.5); B=nz(7,40,.55); D=nz(40,160,.5); n=lambda v:(v-v.min())/(v.max()-v.min()); s.cor=(.30+1.5*n(A+.5*B)**2.2*(.55+.9*n(B+.55*D))).astype(np.float32)
+        from sunlight import Sunlight; s.lt=Sunlight(s.W,s.H,s.tab)
     def day(s,T): return float(np.interp(T,s.T,s.D))
     def helio(s,n,d): t=s.tab; return np.array([np.interp(d,t['day'],t[n][:,k]) for k in range(3)]) if n!='sun' else np.zeros(3)
     def centre(s,T): return s.helio('earth',s.day(T))     # 画面中心永远是地球
@@ -86,21 +92,14 @@ class SolarMain:
         n=60000; a=44+r.pareto(1.5,n)*24; a=np.minimum(a,300); pe=r.normal(36.5,2.6,n); add(n,a,np.clip(1-pe/a,0,.9),r.rayleigh(14,n),P(n),((.85,.85,.9),(.7,.85,1.1)),lump=.60)
         s.b=[np.concatenate([x[k] for x in q]).astype(np.float64 if k<6 else np.float32) for k in range(7)]; s.bx=np.zeros(len(s.b[0])); s.by=np.zeros(len(s.b[0]))
     def lon(s,n): h=s.helio(n,0.); return np.arctan2(h@s.B[1],h@s.B[0])
-    def sun(s,o,c,w,on=1.):
-        """太阳与黄道尘。圆面按真实大小；日冕流光贴着圆面，跟它一起缩小；镜头里的柔光在太阳还没入画时就从那一侧漫进来"""
-        W,H,K=s.W,s.H,s.K; px=w/W; y,x=np.mgrid[0:H,0:W].astype(np.float32); sx,sy=-c[0]/px+W/2,H/2+c[1]/px; dx,dy=(x+.5-sx),(y+.5-sy); r=np.hypot(dx,dy); far=lsm(3.5e11,2e13,w)
-        n=s.tab['pole_ecl']; X_=dx*(px/AU); Y_=-dy*(px/AU); z=-(X_*n[0]+Y_*n[1])/n[2]; R=np.sqrt(X_*X_+Y_*Y_+z*z)+.01; vd=lsm(2e10,3e11,w); dust=np.minimum(.0185*(R+.12)**-1.65,.26)*np.exp(-(R/7.)**1.5)*(vd*(1-.35*far)); q=np.clip((R-.08)/.8,0,1); o+=np.dstack([dust*(1.04-.30*q),dust*(.80-.06*q),dust*(.52+.22*q)])
-        Rs=6.957e8/px; A=on*lsm(2.0e10,1.6e11,w); u=r/W
-        if A<=0: return
-        cr=1.0*K+Rs; o+=(A*24./(1+far*1.3)*np.exp(-.5*(r/(cr*.80))**2))[...,None]*C(1.,.965,.90)
-        th=(np.arctan2(dy,dx)*(4096/6.2831853)).astype(np.int32)&4095; q=r/(cr*2.); cor=s.cor[th]; k=1/(1+(q/18.)**2); cor=1+(cor-1)*np.minimum(q*.5,1.)*k   # 离得越远流光越匀
-        g=A*(1.25/(1+q*q*.55)**1.10*cor+.20/(1+(r/((30*K+Rs*2)*(1-.35*far)))**2)**1.05*(1-.45*far)*(.55+.45*cor)); o+=g[...,None]*C(1.,.87,.68)
-        o+=(A*(.050*np.exp(-u/.085)+.024*np.exp(-u/.30))*(1-.72*far))[...,None]*C(1.,.76,.50)                      # 大范围的柔光
-        lens.spikes(o,[sx],[sy],[C(1.,.9,.75)*2.6*A],.021*W*(1-.45*far),.9*max(K,.6))
+    def sun(s,o,c,w,T,on=1.):
+        """太阳与黄道尘（sunlight.py）。圆面按真实大小；日冕贴着圆面，跟它一起缩小；镜头里的柔光在太阳还没入画时就从那一侧漫进来"""
+        d=s.day(T); h=s.helio('earth',d); q=s.lt.draw(o,c,w,on,d,float(np.arctan2(h@s.B[1],h@s.B[0])),lsm)
+        if q: X,Y,A,far=q; lens.spikes(o,[X],[Y],[C(1.,.93,.82)*(.7+6.5*lsm(4.5e11,1.3e12,w)*(1-.45*far))*A],s.W*(.016+.012*lsm(4.5e11,1.3e12,w))*(1-.45*far),.75*max(s.K,.6))      # 与别的亮星同一支镜头的细芒；太阳还是圆面时很弱，收成一点以后才看得出
     def bands(s,o,d,c,w): # 小行星带、特洛伊群、柯伊伯带：几十万粒，各走各的轨道
         W,H,K=s.W,s.H,s.K; px=w/W; g1=lsm(2.2e11,4.5e11,w); g2=lsm(2.6e12,6.5e12,w)
         if g1<=0: return
-        a,e,i,Om,om,M0,col=s.b; n2=s.n2; n=len(a) if g2>0 else n2; kepler(a[:n],e[:n],i[:n],Om[:n],om[:n],M0[:n],d,s.B*AU,-c[0],-c[1],1/px,W,H,s.bx,s.by); b=np.zeros_like(o); q=(1.1e12/max(w,7e11))**1.62*K*K*.034*g1*(1-.55*lsm(1.4e12,4.5e12,w))*(1-.72*sm(4e12,3e13,w)); lens.stars(b,s.bx[:n2],s.by[:n2],col[:n2]*q,.60*max(K,.7)); o+=b*.34+lens.blur(b,2.4*K)*.33+lens.blur(b,7*K)*.33
+        a,e,i,Om,om,M0,col=s.b; n2=s.n2; n=len(a) if g2>0 else n2; kepler(a[:n],e[:n],i[:n],Om[:n],om[:n],M0[:n],d,s.B*AU,-c[0],-c[1],1/px,W,H,s.bx,s.by); b=np.zeros_like(o); q=(1.1e12/max(w,7e11))**1.62*K*K*.034*g1*(1-.55*lsm(1.4e12,4.5e12,w))*(1-.72*sm(4e12,3e13,w)); lens.stars(b,s.bx[:n2],s.by[:n2],col[:n2]*q,.60*max(K,.7)); o+=b*.16+lens.blur(b,2.4*K)*.20+lens.blur(b,9*K)*.52      # 大半收成一层弥散的光，只留零星几粒看得见，免得像撒了一地的沙
         if g2>0: # 越缩越暗：面亮度不升高，免得变成像画出来的一圈线
             q=(3e13/w)**(.9 if w<3e13 else 2.35)*K*K*.030*g2*(1-.30*sm(2.5e13,9e13,w))*(1-.88*sm(4.5e13,1.4e14,w))*(1-sm(3e14,2e15,w)); b=np.zeros_like(o); lens.stars(b,s.bx[n2:n],s.by[n2:n],col[n2:n]*q,.60*max(K,.7)); o+=b*.40+lens.blur(b,2.4*K)*.30+lens.blur(b,9*K)*.30
     def flux(s,n,T): # 从镜头方向看的相对亮度，以满相的木星为 1；胶片把悬殊的亮度压近，先后次序不变
@@ -119,7 +118,7 @@ class SolarMain:
                 if n=='earth': lens.stars(o,[X],[Y],[q*.9],19.*K); lens.spikes(o,[X],[Y],[q*k*.022/max(K*K,.05)],7*K,.8*max(K,.6))
     def draw(s,T,w,sun=1.,pts=True):
         o=np.zeros((s.H,s.W,3),np.float32); c=s.centre(T)
-        if w>5e9: s.sun(o,c,w,sun)
+        if w>5e9: s.sun(o,c,w,T,sun)
         s.bands(o,s.day(T),c,w)
         if pts: s.points(o,T,w)
         return o
