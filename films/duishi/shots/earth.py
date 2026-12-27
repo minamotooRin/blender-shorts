@@ -247,12 +247,12 @@ class Earth(Shot,Isles):
     def town(s,out,w): # 父岛岸边的灯，只在近景逐盏画出
         a=float(1-lens.sm(np.log(2.5e5),np.log(9e5),np.log(w)))
         if a<=0: return
-        W,H=s.W,s.H; px=w/W; x,y=s.lm[:,0]/px+W/2,H/2-s.lm[:,1]/px; c=s.lm[:,3:4]; c=lens.C(1.,.62,.28)*(c<.6)+lens.C(1.,.88,.66)*((c>=.6)&(c<.88))+lens.C(.74,1.,.86)*(c>=.88); A=s.lm[:,2:3]*(9./px)**.9*3.2*a; o=np.zeros_like(out); lens.stars(o,x,y,c*A,max(.6*s.K,1.6/px)); out+=o+lens.blur(o,2.2*s.K)*.35
+        W,H=s.W,s.H; px=w/W; x,y=s.lm[:,0]/px+W/2,H/2-s.lm[:,1]/px; c=s.lm[:,3:4]; c=lens.C(1.,.62,.28)*(c<.6)+lens.C(1.,.88,.66)*((c>=.6)&(c<.88))+lens.C(.74,1.,.86)*(c>=.88); A=s.lm[:,2:3]*(9./px)**.9*3.2*a; o=np.zeros_like(out); lens.stars(o,x,y,c*A,max(.6*max(s.K,1.),1.6/px)); out+=o+lens.blur(o,2.2*s.K)*.35
     def near(s,T): return 1.
     def thin(s,w): return 0.
     def seaw(s,w): return float((1-.62*lens.sm(np.log(4e4),np.log(3.2e5),np.log(w)))*(1-lens.sm(np.log(3e5),np.log(2.6e6),np.log(w))))
     def sky(s,out,fw): # 背景恒星：成对数分布的若干层，拉远时向中心收拢，新的一层从外面进来
-        if fw*s.H/s.W<1.9 and fw<1.95: return
+        if np.hypot(fw,fw*s.H/s.W)/2<1+30/6371.: return      # 四角还没露出太空；角上一露出来就要有星，等到左右边缘也露出来才画，四角的星会一齐冒出来
         W,H=s.W,s.H; r=np.hypot(*lens.grid(W,H,fw)); m=(r>1+30/6371.); im=np.zeros_like(out)
         for k,(p,c) in enumerate(s.stars):
             S=2.**(k*.8-1); e=np.log2(S*2/fw); a=float(lens.sm(0.,.45,e)*(1-lens.sm(1.0,1.9,e)))

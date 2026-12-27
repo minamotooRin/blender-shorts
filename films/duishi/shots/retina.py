@@ -85,7 +85,7 @@ def core(cache,film): # 上一段最后一刻的画面，除掉暗角：[(正中
         import cascade; g=Inner(film,'cascade'); o=[]; q=g.key['cascade']; W,H=2304,1296; S=spread(cascade.make)(Ctx(g,W,H,30),q); X,Y=lens.grid(W,H,1.)
         for c in (CW,CX): o.append((S.frame(q['seconds'],c*1e-6).mean(-1)/(1.06-.55*(X*X+Y*Y))).astype(np.float16))
         t=f.with_name(f'{f.stem}_{os.getpid()}.npz'); np.savez(t,a=o[0],b=o[1]); os.replace(t,f)
-    z=np.load(f); return [np.stack([a]+[cv2.GaussianBlur(a,(0,0),.5*2**k) for k in range(1,5)]) for a in (z['a'].astype(np.float32),z['b'].astype(np.float32))]
+    z=np.load(f); return [np.stack([a]+[cv2.GaussianBlur(a,(0,0),.5*2**k) for k in range(1,8)]) for a in (z['a'].astype(np.float32),z['b'].astype(np.float32))]
 class Glow:
     """瞳孔里的光：鲸眼定稿画面里那团蓝绿光的解析写法（反光膜经角膜放大后的样子，加上正中的视网膜反光），单位厘米，钉在世界里不动。眼底全程由它照亮，所以退到瞳孔以外时已经是那幅定稿画面"""
     P0=np.float32([.1318,.4982,.4554])      # 正中的亮度
@@ -138,7 +138,7 @@ class Fundus:
     V=380.      # 脉冲速度，微米每秒
     @ti.func
     def pick(s,f:ti.template(),p,c,px): # 在宽 c 微米的一片里取亮度；越小看得越粗
-        h=f.shape[1]; w=f.shape[2]; x=(p[0]/c+.5)*w-.5; y=(.5*h/w-p[1]/c)*w-.5; l=ti.min(ti.max(ti.log(px*w/c)/ti.log(2.)-.8,0.),3.99); m=ti.cast(l,ti.i32); i=ti.max(ti.min(ti.cast(y,ti.i32),h-2),0); j=ti.max(ti.min(ti.cast(x,ti.i32),w-2),0); a=sat(x-j); b=sat(y-i); r=0.
+        h=f.shape[1]; w=f.shape[2]; x=(p[0]/c+.5)*w-.5; y=(.5*h/w-p[1]/c)*w-.5; l=ti.min(ti.max(ti.log(px*w/c)/ti.log(2.)-.8,0.),f.shape[0]-1.01); m=ti.cast(l,ti.i32); i=ti.max(ti.min(ti.cast(y,ti.i32),h-2),0); j=ti.max(ti.min(ti.cast(x,ti.i32),w-2),0); a=sat(x-j); b=sat(y-i); r=0.
         for e in ti.static(range(2)): g=m+e; r+=((f[g,i,j]*(1-a)+f[g,i,j+1]*a)*(1-b)+(f[g,i+1,j]*(1-a)+f[g,i+1,j+1]*a)*b)*((1-l+m) if e==0 else l-m)
         return r
     @ti.func
@@ -176,8 +176,8 @@ class Fundus:
         for i,j in R.Z:
             p=R.xy(i,j); px=R.px(); A=R.A[i,j]; n=R.N[i,j]; e=A[0]; em=A[1]; lc=lod(px,1.3); fi=lod(px,.34); C=v3(0.); rp=p.norm(); rp+=ss(.20,.45,rp)*(.10*noise3(v3(p*3.1,1.7),64)+.05*noise3(v3(p*8.,1.7),65))
             kc=.50*ss(.10,2.9,ti.log(w)); m=ti.max(ti.pow(ss(.185,1.08,rp),.85),kc); m2=ti.max(ss(.19,1.10,rp),kc)      # 颜色和透上来的光：正中没有，往外渐有，边缘像水痕一样不规则。画面放宽到远大于光的波长以后，正中也慢慢带上一点
-            if lc>0.:
-                c=hexcell(p/2.,40,.30); d=v2(c[0],c[1])*2.; h=c[3]; k=ti.cast(h*9e4,ti.i32); ctr=p-d; r=d.norm(); inn=mix(ss(-.12,.12,.80-r),ss(-.001-.5*px,.002+.5*px,e),fi); co=s.tex(p,px) if w<14. else v2(0.,0.); ck=co[1]*ss(.022,.055,e); sh=R.sh[i,j]; ao=R.ao[i,j]
+            if lc>0.: # 正中那片真实分子一直留在原地，随画面放宽缩小，缩到不足一个像素自然归入平均；不能按画面宽度一刀切掉
+                c=hexcell(p/2.,40,.30); d=v2(c[0],c[1])*2.; h=c[3]; k=ti.cast(h*9e4,ti.i32); ctr=p-d; r=d.norm(); inn=mix(ss(-.12,.12,.80-r),ss(-.001-.5*px,.002+.5*px,e),fi); co=s.tex(p,px) if ti.abs(p[0])<CX*.485 and ti.abs(p[1])<CX*.273 else v2(0.,0.); ck=co[1]*ss(.022,.055,e); sh=R.sh[i,j]; ao=R.ao[i,j]
                 dif=sat((n.dot(L)+.30)/1.30); alb=mix(mix(.050,.085,m),.34,A[2])*mix(.45,1.,inn)*(.9+.2*h); irr=dif*(.05+.95*sh)*2.5+(.18+.12*n[1])*ao; deep=mix(mix(.16,.92,inn),ti.exp(ti.min(R.S[i,j],0.)/.16),fi); v=alb*irr*mix(.45,1.,deep)*.52*mix(1.22,1.,ss(.30,.85,rp)); v=mix(v,co[0]*s.cg*mix(1.,.80,m),ck); raft=mix(A[2],ss(.10,.42,co[0]),ck); n=mix(n,v3(0.,0.,1.),ck); v+=ck*.030*m*(1-raft)
                 g2=v2(noise3(v3(p*1.15+2.,T*.10),71)+.45*noise3(v3(p*2.9,T*.15),73),noise3(v3(p*1.15+9.,T*.10),72)+.45*noise3(v3(p*2.9+4.,T*.15),74)); nm=(v3(n[0]*.55+g2[0]*.42,n[1]*.55+g2[1]*.42,1.)).normalized(); ch=ti.max(nm.dot(Hv),0.)
                 t_=.232+.070*noise3(v3(p*.70+3.,T*.08),61)+.036*noise3(v3(p*1.9,T*.13),62)+.016*fbm3(v3(p*8.,T*.2),63,3)+.030*r+.24*(ch-.86)+.05*(h-.5)+.016*fi*ti.exp(-((e-.03)/.03)**2); f=v3(0.)

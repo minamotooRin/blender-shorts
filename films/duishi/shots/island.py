@@ -62,7 +62,7 @@ class Island(nightsea.NightSea,Isles):
         if s.sprite is None: s.sprite=s.whales(T0,w)
         out=s.paste(out,*s.sprite,w,1.) if w<1.2e4 else out
         x,y=s.lm[:,0]/px+W/2,H/2-s.lm[:,1]/px; k=(x>-20)&(x<W+20)&(y>-20)&(y<H+20)&(t>=s.on-1e-4)
-        if k.any(): # 灯：钠灯橙、荧光灯微绿，灯前地面映出一小片暖光
-            c=s.lm[k,3:4]; c=C(1.,.62,.28)*(c<.6)+C(1.,.88,.66)*((c>=.6)&(c<.88))+C(.74,1.,.86)*(c>=.88); A=s.lm[k,2:3]*np.minimum((9./px)**.9,7.)*3.2*(1+s.first[k]*(1.2+4.*np.exp(-np.maximum(t-s.on[k],0)/.9)))[:,None]; o=np.zeros_like(out); lens.stars(o,x[k],y[k],c*A,max(.6*s.K,1.6/px)); out+=o+lens.blur(o,14/px)*.55+lens.blur(o,45/px)*.35
+        if k.any(): # 灯：钠灯橙、荧光灯微绿，灯前地面映出一小片暖光。光斑至少 0.6 像素，低清预览时再细就会落进像素缝里，一闪一闪
+            c=s.lm[k,3:4]; c=C(1.,.62,.28)*(c<.6)+C(1.,.88,.66)*((c>=.6)&(c<.88))+C(.74,1.,.86)*(c>=.88); A=s.lm[k,2:3]*np.minimum((9./px)**.9,7.)*3.2*(1+s.first[k]*(1.2+4.*np.exp(-np.maximum(t-s.on[k],0)/.9)))[:,None]; o=np.zeros_like(out); lens.stars(o,x[k],y[k],c*A,max(.6*max(s.K,1.),1.6/px)); out+=o+lens.blur(o,14/px)*.55+lens.blur(o,45/px)*.35
         b=np.minimum(out,5); return (out+lens.blur(b,W*.006)*.06+lens.blur(b,W*.03)*.05).astype(np.float32)
 make=Island

@@ -3,10 +3,10 @@ import numpy as np, cv2
 from numba import njit, prange
 C=lambda *a:np.array(a,np.float32)
 def sm(a,b,x): t=np.clip((np.asarray(x,np.float32)-a)/(b-a),0,1); return t*t*(3-2*t)
-def blur(a,s): # 高斯模糊；大半径先缩小再放大
+def blur(a,s,edge=cv2.BORDER_REPLICATE): # 高斯模糊；大半径先缩小再放大
     if s<.3: return a
     if s<12: return cv2.GaussianBlur(a,(0,0),float(s))
-    k=2**int(np.log2(s/6)); h,w=a.shape[:2]; b=cv2.resize(a,(max(w//k,2),max(h//k,2)),interpolation=cv2.INTER_AREA); return cv2.resize(cv2.GaussianBlur(b,(0,0),float(s)/k,borderType=cv2.BORDER_REPLICATE),(w,h),interpolation=cv2.INTER_LINEAR)
+    k=2**int(np.log2(s/6)); h,w=a.shape[:2]; b=cv2.resize(a,(max(w//k,2),max(h//k,2)),interpolation=cv2.INTER_AREA); return cv2.resize(cv2.GaussianBlur(b,(0,0),float(s)/k,borderType=edge),(w,h),interpolation=cv2.INTER_LINEAR)
 def down(a,W,H): return a if a.shape[1]==W else cv2.resize(a,(W,H),interpolation=cv2.INTER_AREA)
 def grid(W,H,fw,cx=0.,cy=0.): # 像素中心坐标，右为 +x，上为 +y
     px=fw/W; return np.meshgrid(((np.arange(W)+.5)*px-fw/2+cx).astype(np.float32),(H/2*px-(np.arange(H)+.5)*px+cy).astype(np.float32))
@@ -77,7 +77,8 @@ def nest(inner,outer,R,seed=0,soft=.55,gone=1.):
     if R*(1-soft)*(1-.25)>1.16: return inner
     if R<.012: return outer
     gone=gone*float(sm(.012,.05,R))   # 缩到几个像素以后不再留痕
-    sg=max(R*.16*w/2,1.5); lb=lambda im,s: blur(im,s); lo=outer.mean(-1); d=lo-lb(lo.astype(np.float32),max(sg*.8,2.)); d=np.clip(d/(np.abs(d).mean()*3+1e-5),-1,1)
+    # 对齐明暗时，画外按镜像补，不能把最边上一行一直往外抄：一颗很亮的星刚压到画面边上时，会被抄成一整条亮带，四周一两帧里忽然亮起来
+    sg=max(R*.16*w/2,1.5); lb=lambda im,s: blur(im,s,cv2.BORDER_REFLECT); lo=outer.mean(-1); d=lo-lb(lo.astype(np.float32),max(sg*.8,2.)); d=np.clip(d/(np.abs(d).mean()*3+1e-5),-1,1)
     q=r/R*(1+wob)+.22*d*sm(.25,.6,r/R); M=(1-sm(1-soft,1.,q))*gone; M2=(1-sm(.10,1.35,r/R))*gone
     m=(r<R*1.05).astype(np.float32); k=np.maximum(lb(m,sg),.02); La=lb(inner*m[...,None],sg)/k[...,None]+1e-4; Lb=lb(outer,sg)+1e-4; Lt=np.exp(np.log(La)*M2[...,None]+np.log(Lb)*(1-M2[...,None]))
     return (inner*np.clip(Lt/La,.35,2.8)*M[...,None]+outer*np.clip(Lt/Lb,.35,2.8)*(1-M[...,None])).astype(np.float32)

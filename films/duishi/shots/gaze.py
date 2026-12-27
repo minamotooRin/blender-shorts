@@ -51,7 +51,7 @@ class Gaze:
         """眼睛和眼周在任意位置的样子（线性光）与皮肤的遮盖度。light：(瞳孔里那团光的画面, 强度)，只在退出瞳孔的头几秒用"""
         x,y=F32(x,y); q=np.exp(-((x/3.6)**2+(y/2.6)**2)**2); y1=(y*(1+.012*np.sin(t*1.53)*q)).astype(np.float32)   # 眼睑随呼吸极轻地起伏
         S=s._pile(s.sk,x,y1,px); al=np.clip(S[...,3],0,1); o=S[...,:3]*1.; m=al<.999
-        if m.any() and px<1.2:
+        if m.any(): # 眼睛小到只有几个像素时也要画：皮肤那一层在眼裂处是空的，不画眼球，画面里就忽然剩下一道死黑的缝
             i,j=np.nonzero(m.any(1))[0],np.nonzero(m.any(0))[0]; B=(slice(max(i[0]-2,0),i[-1]+3),slice(max(j[0]-2,0),j[-1]+3)); xb,yb=x[B],y[B]; g=lambda a,p_,q_:a*(np.sin(t*p_)*.6+np.sin(t*q_)*.4); jp=lambda c:float(sm((t-c)/.13)); dx=g(.022,.83,1.91)+.035*(jp(82.6)-jp(85.4)); dy=g(.015,.67,1.43)-.02*(jp(82.6)-jp(85.4))      # 注视中的眼睛也有细微的漂移和一两次小跳动
             E=s._pile(s.ey,xb-dx,yb-dy,px)
             if light is not None: G,k=light; p=1-sm((np.hypot((xb-dx)/PUP[0],(yb-dy)/PUP[1])-.965)/.05); E=E+(G[B]/GAIN-E)*(p*k)[...,None]

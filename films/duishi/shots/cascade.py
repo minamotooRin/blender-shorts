@@ -215,9 +215,9 @@ class Cascade(Shot):
             d=np.zeros_like(c) if d is None else d; k=np.flatnonzero((j>=0)&(r>0)&(r[j]>0)); u=j[k]; P.append(np.c_[c,r,c,r]); D.append(np.c_[d,d]); Q.append(q)
             if bond>.02 and len(k): P.append(np.c_[c[u],r[u]*bond,c[k],r[k]*bond]); D.append(np.c_[d[u],d[k]]); Q.append(q[k])
         act=float(lens.sm(0.,3.2,t)); idx,m,an,wx,wy,wz=s.place(T,w);  thin=.92*(1-e_(45.,110.,w))
-        if w<60: # 视黄醛
-            X,nn=s.lig.pose(s.lig.iso(tr)); d=(mol.shape(X,nn)[0]-s.C0)/10; X=X+mol.wobble(tau,len(X)); C=mol.shape(X,nn)[0]/10; s.nl=len(C);      # 颗粒跟着扭转走，不跟着热振动走：与电子云那一段一样
-            o=np.array([wx[0],wy[0],wz[0]-.42]); C[:,:3]+=o; C[:,4:7]+=o; q=np.tile([1.,.62,0.,1.],(len(C),1)); P.append(C); Q.append(q); D.append(np.c_[d[:,:3],d[:,4:7]]); c=X/10+o; r=np.full(len(c),.0038); P.append(np.c_[c,r,c,r]); D.append(np.c_[X-s.lig.X0,X-s.lig.X0]/10); Q.append(np.tile([1.,.62,0.,1.],(len(c),1)))   # 裹着原子核的 1s 云，缩成中缝里一粒粒亮点
+        # 视黄醛：一直留在口袋里，随画面缩小，直到远处的残基级表面整个接手（far=1）；不能到某个宽度就拿掉，那时它还有几十个像素长
+        X,nn=s.lig.pose(s.lig.iso(tr)); d=(mol.shape(X,nn)[0]-s.C0)/10; X=X+mol.wobble(tau,len(X)); C=mol.shape(X,nn)[0]/10; s.nl=len(C);      # 颗粒跟着扭转走，不跟着热振动走：与电子云那一段一样
+        o=np.array([wx[0],wy[0],wz[0]-.42]); C[:,:3]+=o; C[:,4:7]+=o; q=np.tile([1.,.62,0.,1.],(len(C),1)); P.append(C); Q.append(q); D.append(np.c_[d[:,:3],d[:,4:7]]); c=X/10+o; r=np.full(len(c),.0038); P.append(np.c_[c,r,c,r]); D.append(np.c_[X-s.lig.X0,X-s.lig.X0]/10); Q.append(np.tile([1.,.62,0.,1.],(len(c),1)))   # 裹着原子核的 1s 云，缩成中缝里一粒粒亮点
         c,r,j=s.U[0]; X=s.lig.pose(s.lig.iso(tr))[0]; d=rt.shake(c*10+[0,0,4.2],s.d0,X,s.lig.X0,tr,tau,s.ap)/10; h=s.H0[5]-s.H0.mean(0); d[:,:2]+=(s.hx==5)[:,None]*h/np.hypot(*h)*.50*act*lens.sm(-.9,1.2,c[:,2])[:,None]; q=np.tile([0.,s.tone[0],.35*act,1.],(len(c),1)); add(c+d+[wx[0],wy[0],wz[0]],r,j,q,d,thin)      # 第 6 根螺旋慢慢向外摆开
         for k in range(len(idx)):
             i=idx[k]
@@ -270,14 +270,14 @@ class Cascade(Shot):
     def frame(s,t,w):
         T=s.shot['t0']+t-57; nm=w*1e9; R=s.R; far=e_(45.,205.,nm); old=e_(14.,190.,nm); f2=e_(4.,120.,nm); W2=s.W*2; k=.170+.08*float(lens.sm(np.log(4.),np.log(60.),np.log(nm)))-.07*float(1-lens.sm(np.log(6.),np.log(30.),np.log(nm))); zr=4.2; R.begin(nm*s.Wp/s.W); R.own.fill(1.); mx=lambda a,b,q:float(np.exp(np.log(a)*(1-q)+np.log(b)*q))
         G=np.zeros((16,3),np.float32); G[:,:2]=s.Gp; G[:,2]=T-s.Gt; ka=.030+.01*f2
-        if far<1: s.lipids(T+3,k,zr,1.,G); R.resolve(k,zr); R.wipe(); R.pebble(1-e_(14.,60.,nm)); R.take0(); P,Q,D=s.atoms(T,nm); R.tubes(P,Q,D,ka); R.seat(ka,0.,-2.7,0)
+        if far<1: s.lipids(T+3,k,zr,1.,G); R.resolve(k,zr); R.wipe(); R.pebble(1-e_(14.,60.,nm)); R.take0(); P,Q,D=s.atoms(T,nm); lig=P[:s.nl].copy(); R.tubes(P,Q,D,ka); R.seat(ka,0.,-2.7,0)
         if far>0:
             if far<1: R._clear()
             P,Q=s.beads(T,nm); R.soft_spheres(P,Q,k,zr); s.lipids(T+3,k,zr,0.,G); R.resolve(k,zr)
             if far<1: R.seat(ka,far,-2.7,1)
         else: R.take()
         s.rough(far,e_(14.,60.,nm)); R.normals(1.); q=np.hypot(LV[0],LV[1]); u=nm/1920; R.shadow(LV[0]/q,LV[1]/q,LV[2]/q*(.85+(.72-.85)*f2),mx(.5,min(7.,nm*.35),f2),mx(.12,1.15,f2),26); R.blur(R.sh,min(mx(.010,.30,f2)/nm*W2,14.)); R.occlude(mx(max(.02,2.5*u),max(.12,2.5*u),f2),mx(.55,min(5.5,nm*.3),f2),6,1.75)
-        if nm<9: R.cast(P,s.nl,*map(float,LN))
+        if far<1: R.cast(lig,s.nl,*map(float,LN))      # 分子在画面里一天，影子就一直这样算；中途换成高度图的影子，链上几处会一帧之内暗下去。用单独留下的 lig：far>0 以后 P 已经换成残基级的球
         if old<1: R.lamp(*map(float,LN)); R.th.copy_from(R.t1); R.blur(R.th,min(.05/nm*W2,60.)); R.skin(*map(float,LN))
         if old>0: s.light(*map(float,LV),G,nm); R.th.copy_from(R.t1); R.blur(R.th,.55/nm*W2); s.shade(*map(float,LV),nm,-.8)
         if old<1: R.merge(old)

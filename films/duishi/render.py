@@ -188,7 +188,7 @@ def scan(S,out,fs): # 逐帧量亮度和相邻帧差，挑出突然的一跳：�
     m=np.array([x.mean() for x in S]); d=np.r_[0,[np.abs(b-a).mean() for a,b in zip(S,S[1:])]]; q=np.array([np.median(np.r_[d[max(i-4,1):i],d[i+1:i+5]]) if i else 0 for i in range(len(d))]); r=d/(q+.0015)
     L=[''.join(k if not j else '|'+k for j,(k,_) in enumerate(F.layers((i+.5)/FPS))) for i in fs]
     out.write_text('帧,秒,镜头,平均亮度,与上一帧之差,相对前后的倍数\n'+'\n'.join(f'{fs[i]},{(fs[i]+.5)/FPS:.2f},{L[i]},{m[i]:.4f},{d[i]:.4f},{r[i]:.1f}' for i in range(len(S))),encoding='utf-8-sig'); I=[i for i in np.argsort(-r) if r[i]>2.5 and d[i]>.008][:40]
-    print('突变最大的帧（对照画面看是不是有意的切换）：' if I else '没有发现突变的帧'); [print(f'  第 {fs[i]} 帧 {(fs[i]+.5)/FPS:.2f} 秒 {L[i]} 亮度 {m[i]:.3f} 帧差 {d[i]:.3f}，是前后的 {r[i]:.1f} 倍') for i in sorted(I)]
+    print('突变最大的帧（对照画面看是不是有意的切换）：' if I else '没有发现突变的帧'); [print(f'  第 {fs[i]} 帧 {(fs[i]+.5)/FPS:.2f} 秒 {L[i]} 亮度 {m[i]:.3f} 帧差 {d[i]:.3f}，是前后的 {r[i]:.1f} 倍') for i in sorted(I)]; print('这里只看整幅画面，局部的东西一帧之内出现或消失看不出来。另跑：python films/duishi/tools/scan_pops.py',out.with_suffix('.mp4'))
 def _enc(f): return (compose(f)*65535+.5).astype('<u2').tobytes()
 def still(i):
     s=J['stills'][i]; exr=OUT/f'{i}_{W}x{H}.exr'; png=exr.with_suffix('.png'); OUT.mkdir(exist_ok=True)

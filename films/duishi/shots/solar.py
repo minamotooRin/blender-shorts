@@ -60,7 +60,7 @@ class Solar(Shot):
         s.comet(a,T,w)
         if hasattr(s,'b'): a+=bubble(s.b,s.m,T,w,W,H)
         o[...,:3]=a; s.earth(o,T,w)
-        if s.g and w<4e9: s.g.draw(o,T,w)
+        if s.g and w<7e9: s.g.draw(o,T,w)      # 月球的圆面在 6.7e9 米处才淡到零
         b=np.zeros((H,W,3),np.float32)
         s.m.points(b,T,w); o[...,:3]+=b
         return o
