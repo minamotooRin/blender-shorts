@@ -12,8 +12,9 @@ class Layer:
     def level(s,k):
         while len(s.m)<=k: s.m.append(cv2.resize(s.m[-1],None,fx=.5,fy=.5,interpolation=cv2.INTER_AREA))
         return s.m[k]
-    def __call__(s,x,y,px):
-        n=s.m[0].shape[1]; k=px/(s.f/n); z=int(np.clip(np.floor(np.log2(max(k,1.))+.35),0,np.log2(n/24))); im=s.level(z); h,w=im.shape[:2]; c=s.f/w; return cv2.remap(im,(x/c+w/2-.5).astype(np.float32),(h/2-y/c-.5).astype(np.float32),cv2.INTER_LINEAR if k>.6 else cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
+    def at(s,z,x,y,k): im=s.level(z); h,w=im.shape[:2]; c=s.f/w; return cv2.remap(im,(x/c+w/2-.5).astype(np.float32),(h/2-y/c-.5).astype(np.float32),cv2.INTER_LINEAR if k>.6 else cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
+    def __call__(s,x,y,px): # 相邻两级按比例掺着用：只取一级的话，换级那一帧眼睑的亮边会一下子变软
+        n=s.m[0].shape[1]; k=px/(s.f/n); l=float(np.clip(np.log2(max(k,1.))-.15,0,np.log2(n/24))); z=int(l); o=s.at(z,x,y,k); return o if l-z<1e-3 else o+(s.at(z+1,x,y,k)-o)*(l-z)
     def edge(s,x,y): h,w=s.m[0].shape[:2]; e=np.minimum(s.f/2-np.abs(x),s.f*h/w/2-np.abs(y)); return sm((e-.02*s.f)/(.07*s.f)).astype(np.float32)
 def window(T,X,Y,t,px=0.):
     """角膜里映着的夜空。X、Y 就是角膜表面的倾斜，约等于画面上的位置：左上方一轮圆而柔的月亮，下面拖着被水波揉碎的月光；
