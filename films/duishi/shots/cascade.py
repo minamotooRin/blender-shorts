@@ -44,7 +44,7 @@ def crag(q,px): # 蛋白表面的起伏（纳米；q 以埃计）：几层大小
         if g>0.: n=noise3(turn(q*f,o)+3.7*o,41+o); r+=a*g*(n+.55*(.32-ti.abs(n)))
         f*=2.05; a*=.56
     return r
-GN=10; GR=.0035; FN=.0170      # 分子的外形比圆柱胖出多少（纳米）、颗粒细到画面的几分之一为止：都照着电子云那一段的末尾量
+GN=30; GR=.0035; FN=.0170      # 分子的外形比圆柱胖出多少（纳米）、颗粒细到画面的几分之一为止：都照着电子云那一段的末尾量
 PAD=1.24; LV=np.array([-.78,.50,.62]); LN=LV/np.linalg.norm(LV); lg=np.log; e_=lambda a,b,x:float(lens.sm(lg(a),lg(b),lg(x)))
 @ti.data_oriented
 class Atoms(Relief):
@@ -108,7 +108,12 @@ class Atoms(Relief):
                             q=ti.max(s.nz[I],.3); h=.0105/q; z0=za+h; v0=-1.; z=za-h
                             for m in range(GN):
                                 z1=za+h*(1-2.*(m+1)/GN); g=grain((v3(p2[0],p2[1],z1)+O)*10,GF,ti.max(px*1.2,s.fw[None]*FN),0,8); v1=(za-z1)*q/.009+g[0]*.85+g[1]*.42
-                                if v1>0: z=za+.70*(z1+(z0-z1)*v1/ti.max(v1-v0,1e-6)-za); break
+                                if v1>0: # 夹住以后再收紧几次。步子粗或只插值一次，陡处会留下一道道与轮廓平行的细波纹
+                                    for _ in range(3):
+                                        z2=z1+(z0-z1)*ti.max(ti.min(v1/ti.max(v1-v0,1e-6),.9),.1); g=grain((v3(p2[0],p2[1],z2)+O)*10,GF,ti.max(px*1.2,s.fw[None]*FN),0,8); v2_=(za-z2)*q/.009+g[0]*.85+g[1]*.42
+                                        if v2_>0: z1=z2; v1=v2_
+                                        else: z0=z2; v0=v2_
+                                    z=za+.70*(z1+(z0-z1)*v1/ti.max(v1-v0,1e-6)-za); break
                                 z0=z1; v0=v1
                         else: q=(v3(p2[0],p2[1],za)+O)*10; g=grain(q,GF,ti.max(px*1.2,s.fw[None]*.0098),0,8); z=za+.0075*(g[0]*.85+g[1]*.42)+crag(q,px)
                         A=v4(B[3],B[2],0.,B[1]); o=0.
@@ -125,7 +130,7 @@ class Atoms(Relief):
                 o=v3(s.xy(i,j),s.Z[i,j]); sh=1.
                 for m in range(n):
                     a=v3(P[m,0],P[m,1],P[m,2]); d=v3(P[m,4],P[m,5],P[m,6])-a; r=o-a; e=d.dot(d)+1e-9; f=d.dot(r); c=L.dot(r); b=L.dot(d); q=ti.max((b*f-c*e)/ti.max(e-b*b,1e-9),0.); u=sat((b*q+f)/e); q=ti.max(u*b-c,0.); R=mix(P[m,3],P[m,7],u)
-                    if q>.3*R and R>.02: g=(r+L*q-d*u).norm()/R; w=ti.min(.10+.5*q,.42); sh*=1-ss(1+.5*w,1-.9*w,g)*(1-.25*w)
+                    if q>.3*R and R>.02: k_=ss(.3,.75,q/R); g=(r+L*q-d*u).norm()/R; w=ti.min(.10+.5*q,.42); sh*=1-ss(1+.5*w,1-.9*w,g)*(1-.25*w)*k_
                 s.sh[i,j]=sh
     @ti.kernel
     def lamp(s,lx:ti.f32,ly:ti.f32,lz:ti.f32):
@@ -276,7 +281,7 @@ class Cascade(Shot):
         if old<1: R.lamp(*map(float,LN)); R.th.copy_from(R.t1); R.blur(R.th,min(.05/nm*W2,60.)); R.skin(*map(float,LN))
         if old>0: s.light(*map(float,LV),G,nm); R.th.copy_from(R.t1); R.blur(R.th,.55/nm*W2); s.shade(*map(float,LV),nm,-.8)
         if old<1: R.merge(old)
-        zf=-.30+1.30*e_(2.2,6.,nm); c1=7.*s.K*float(lens.sm(np.log(60.),np.log(5.),np.log(nm))); c0=min(.015*1.6/nm*s.W,26.*s.K); g=e_(6.,30.,nm)      # 光圈固定：景深在世界里的大小不变；焦点从分子慢慢移到蛋白顶上
-        x=R.out(zf=zf,rng=1.6+1.*g,cmax=c0*(1-g)+c1*g,free=.12+.58*g); a,b=(s.Wp-s.W)//2,(s.Hp-s.H)//2; x=x[b:b+s.H,a:a+s.W]; fl=s.lig.flash(T+10)
+        zf=-.30+1.30*e_(2.2,6.,nm); c1=7.*s.K*float(lens.sm(np.log(60.),np.log(5.),np.log(nm))); c0=min(.015*1.6/nm*s.W,26.*s.K); g=e_(6.,30.,nm)      # 光圈固定：景深在世界里的大小不变；焦点从分子慢慢移到蛋白顶上。取样数跟着弥散圆的面积走：圆大而取样少时，虚化会变成几十道错开的轮廓，黑底上看得见一圈圈细纹
+        cm=c0*(1-g)+c1*g; x=R.out(zf=zf,rng=1.6+1.*g,cmax=cm,free=.12+.58*g,n=max(56,int(2.4*cm*cm))); a,b=(s.Wp-s.W)//2,(s.Hp-s.H)//2; x=x[b:b+s.H,a:a+s.W]; fl=s.lig.flash(T+10)
         return ((x+.008*fl)*(1+.65*fl)).astype(np.float32)
 make=Cascade

@@ -106,11 +106,11 @@ class Whales(Shot):
         return a*(1-k)+b
     # ---------- 第一遍：水面高度、皮肤起伏、露出水面的部分 ----------
     @ti.kernel
-    def surface(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,am:ti.f32,thin:ti.f32): # thin：水线外多深以内（米）还只是一层清水，看得清皮肤
+    def surface(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,am:ti.f32,thin:ti.f32,rim:ti.f32): # thin：水线外多深以内（米）还只是一层清水，看得清皮肤；rim：这层清水最少有多深，身侧越陡越深，水线从哪边看都是一段渐变，不是一道边
         for y,x in s.Zf:
             X,Y=s.xy(y,x,px); Z=s.Zf[y,x]; A=s.A1[y,x]; ani=Z>-1e8 and A[3]<8; m=s.wmap(s.m1,X,Y); d=m[0]; wv=s.wrap(s.ta,X+ox,Y+oy)[0]+.05*sat(m[1]+.35)
             if d>0 and d<6: wob=s.T(X,Y,.35,2)*.9+s.T(X,Y,.9,4)*.35; wv+=.0085*am*ti.cos(6.2831853*d/.46+wob*1.6-3.1*t)*ti.exp(-d/1.1)*ti.max(ti.min(.55+.6*s.T(X,Y,.22,5),1.4),0.)*ss(0.,1.,d/.10)
-            bh=0.; Q=s.A3[y,x]; hz=0.; h4=v4(0.,1.,.25,0.)
+            bh=0.; Q=s.A3[y,x]; hz=0.; h4=v4(0.,1.,.25,0.); nz=ti.max(s.A2[y,x][2],.35); tn=ti.max(thin,(rim if A[3]<.5 else 0.)*(1+1.4*ti.sqrt(ti.max(1-nz*nz,0.))/nz))
             if ani and A[3]<.5 and s.A2[y,x][3]<.5: hz=ss(142.,95.,v2(Q[0],Q[1]*1.05).norm())*ss(.12,.40,Q[2])
             if hz>0.: h4=s.head(Q[0],Q[1],px)
             s.hd[y,x]=v4(hz,h4[1],h4[2],h4[3])
@@ -118,7 +118,8 @@ class Whales(Shot):
                 cf=s.A2[y,x][3]>.5; LL=4.9 if cf else 13.6; a=A[0]*LL+(3.7 if cf else 0.); b=A[1]*LL*.42; n2=s.rid(a*.35,b,2.0,4,.55,3); n3=s.fbm(a,b,3.2,4,.6,5); bh=.0016*n3+.0028*sat(.55-n2)+.0008*s.fbm(a,b,9.,3,.6,2)
                 if px<.004: bh+=.000035*s.fbml(a,b,40.,4,.42,1,px)*ss(.004,.0012,px); bh*=mix(1.,.62,ss(.0030,.0008,px))   # 鲸皮光滑有弹性：贴近时只剩很缓的起伏
                 bh=bh*(1-.90*hz)+h4[0]*.0100*hz*ss(.020,.006,px); bh*=1-.60*s.wmap(s.m2,X,Y)[2]*(1-hz)
-            s.W1[y,x]=v4(wv,bh,ss(-thin-1e-3,0.,Z-wv) if ani else 0.,ti.exp(-((Z-wv)/.022)**2) if ani else 0.)
+                if A[3]>1.5 and A[3]<3.5: bh*=ss(.0,.09,A[1])   # 胸鳍前缘是翻卷下去的，贴图坐标在那里几乎不动，起伏会拉成一道道横纹
+            s.W1[y,x]=v4(wv,bh,ss(-tn-1e-3,0.,Z-wv) if ani else 0.,ti.exp(-((Z-wv)/.022)**2) if ani else 0.)
     # ---------- 第二遍：水下的颜色 ----------
     @ti.kernel
     def under(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,nw:ti.f32): # nw：离得很近的程度，近处天光的色温向鲸眼一段靠拢
@@ -136,7 +137,7 @@ class Whales(Shot):
                     HD_=s.hd[y,x]; dk=dk*(1-HD_[0])+HD_[0]*(v3(.027,.040,.057)*(1+.07*n1+.05*n3)*ti.pow(HD_[1],.45)*.86+v3(.16,.17,.175)*HD_[3]*.24)
                     if cf: dk=dk*1.5+v3(.010,.013,.016)
                     pale=v3(.50,.545,.555)*(.80+.13*n1+.07*n3)*(1-(.42*sat(q_) if body else 0.)); skin=dk*(1-wt)+pale*wt; fs=(2.3 if cf else 0.)+part*3.1
-                    if fin: fm=s.fbm(s_*3.4+fs,l_*.42+fs,1.15,6,.68,2); fw=ss(0.,1.,(.40+.60*fm+.55*ti.exp(-(l_/.16)**2)+.50*ss(0.,1.,(s_-.62)/.3)-1.25*ss(0.,1.,(.30-s_)/.24)-.06)/.80); skin=dk*(1-fw)+v3(.40,.455,.48)*(.86+.12*s.fbm(s_*9+fs,l_*2,2.,3,.5,4))*fw
+                    if fin: fm=s.fbm(s_*3.4+fs,l_*.42+fs,1.15,6,.68,2); fw=ss(0.,1.,(.40+.60*fm+.55*ti.exp(-(l_/.16)**2)+.50*ss(0.,1.,(s_-.62)/.3)-1.25*ss(0.,1.,(.30-s_)/.24)-(1.6*ss(0.,1.,(.56+.10*fm-.12*l_-s_)/.24) if part>2.5 and not cf else 0.)-.06)/.80); skin=dk*(1-fw)+v3(.40,.455,.48)*(.86+.12*s.fbm(s_*9+fs,l_*2,2.,3,.5,4))*fw   # 母鲸右胸鳍的根部在身子下面，整段是深色，白斑往外才散开；根上若横着一道白，看去就像一节节叠起来的
                     if fluke: skin=dk*1.05+v3(.10,.115,.12)*(ti.max(ti.min(s.fbm(s_*4+fs,l_*1.6,1.5,5,.6,4)-.35,1.2),0.)*.40+.30*ti.exp(-((1-l_)/.05)**2)*(.6+.4*n3)+.10*ti.exp(-(l_/.10)**2))
                     if dor: skin=dk*1.1
                     if body:
@@ -165,14 +166,14 @@ class Whales(Shot):
         return o
     # ---------- 第三遍：过水面 ----------
     @ti.kernel
-    def above(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,br:ti.f32,nw:ti.f32,gk:ti.f32): # gk：水面碎光的强弱，贴近时又大又碎，收暗一些；br：翻身换气的程度，这时水线附近的高光随水膜渐隐
+    def above(s,px:ti.f32,ox:ti.f32,oy:ti.f32,t:ti.f32,br:ti.f32,nw:ti.f32,gk:ti.f32,lit:ti.f32): # lit：露出水面的皮肤向水下那一侧的明暗靠拢多少（也有天光的反光，也受同样的月光），中景里才不会成为一块深色的补丁；gk：水面碎光的强弱，贴近时又大又碎，收暗一些；br：翻身换气的程度，这时水线附近的高光随水膜渐隐
         hv=(L_+v3(0.,0.,1.)).normalized()
         for y0,x0 in s.img:
             acc=v3(0.,0.,0.)
             for sy in range(s.SS):
                 for sx in range(s.SS):
                     y=y0*s.SS+sy; x=x0*s.SS+sx; X,Y=s.xy(y,x,px); Z=s.Zf[y,x]; ani=Z>-1e8 and s.A1[y,x][3]<8; hit=Z>-1e8; W=s.W1[y,x]; wv=W[0]; wet=ani and Z>wv
-                    gx=(s.W1[y,ti.min(x+1,s.w2-1)][0]-s.W1[y,ti.max(x-1,0)][0])/(2*px); gy=(s.W1[ti.max(y-1,0),x][0]-s.W1[ti.min(y+1,s.h2-1),x][0])/(2*px); dep=ti.max(wv-(Z if hit else -60.),0.); d1=0. if wet else ti.min(dep,2.2)
+                    gx=(s.W1[y,ti.min(x+1,s.w2-1)][0]-s.W1[y,ti.max(x-1,0)][0])/(2*px); gy=(s.W1[ti.max(y-1,0),x][0]-s.W1[ti.min(y+1,s.h2-1),x][0])/(2*px); dep=ti.max(wv-(Z if hit else -60.),0.); d1=0. if wet else ti.min(dep,mix(.20,2.2,ss(0.,2.6,s.wmap(s.m1,X,Y)[0])))   # 身边一圈波纹又短又陡，按两米深去折射会把画面折叠起来，胸鳍根就成了一节节方块
                     for _ in ti.static(range(2)):   # 折射看过去若落在鲸身上，就按那里的水深算偏移：身体贴着水面，边缘不会被浪扯出一大块
                         jx=int(ti.floor(x-.25*gx*d1/px)); iy=int(ti.floor(y+.25*gy*d1/px)); Zt=-60.
                         for a_ in ti.static(range(2)):
@@ -184,8 +185,8 @@ class Whales(Shot):
                     bl=s.W2[y,x]; dry=bl[0]; m1=s.wmap(s.m1,X,Y)
                     if dry>.002:
                         N=s.nrm[y,x]; k=s.skn[y,x]; sk=v3(k[0],k[1],k[2]); H_=sat(N.dot(hv)); film=sat(.6+.5*s.T(X,Y,2.2,3)); sp=(ti.pow(H_,120.)*.55*film+ti.pow(H_,22.)*.075)*mix(1.,.36,ss(.0016,.0003,px)); hz=s.hd[y,x]; cr=.17+(hz[2]-.17)*.30; k1=2./(cr*cr); H2=sat(N.dot(v3(-.267,.119,.956))); sp=mix(sp,ti.pow(H_,380.)*.42*sat(.15+1.1*s.T(X*.7,Y*2.2,3.1,6)+.5*(k1-60.)/60.)+ti.pow(H_,k1)*.085*film+ti.pow(H_,16.)*.016+ti.pow(H2,30.)*.022,hz[0]); sp*=mix(1.,.06+.94*ss(0.,1.,(Z-wv)/.09+.35*(s.fbm(X,Y,5.,4,.55,5)-.5)),br); ao=ti.max(ti.min(1-(m1[3]-Z)*.55,1.08),.45); sky=mix(v3(.32,.60,.95),v3(.42,.55,.74),nw*hz[0])*(.50+.50*N[2])*ao
-                        dc=sk*(k[3]*(1-.88*m1[2])*v3(1.55,1.42,1.22)*.95*v3(.86,.97,1.10)+sky*.72)+sp*v3(1.35,1.42,1.45)+v3(.35,.55,.85)*(.030*(1-N[2])**2+.012); o=o*(1-dry)+dc*dry
-                    fz_=ss(.0015,.0065,px); foam=sat(bl[1]*.9)*sat(s.fbm(X,Y,1.6,4,.55,1)*.6+.25); foam*=mix(.30+.70*sat(s.fbml(X,Y,30.,6,.8,2,px)*1.6-.3),1.,fz_)*mix(1.,.10,ss(.0020,.0003,px));      # 贴着皮肤看时没有成片的泡沫
+                        dc=sk*(k[3]*(1-.88*m1[2])*v3(1.55,1.42,1.22)*mix(.95,1.30,lit)*v3(.86,.97,1.10)+sky*.72)+sp*v3(1.35,1.42,1.45)+v3(.35,.55,.85)*(.030*(1-N[2])**2+.012+.022*lit); o=o*(1-dry)+dc*dry
+                    fz_=ss(.0015,.0065,px); nz=ti.max(s.A2[y,x][2],.2); foam=sat(bl[1]*.9)*sat(s.fbm(X,Y,1.6,4,.55,1)*.6+.25); foam*=mix(mix(.30+.70*sat(s.fbml(X,Y,30.,6,.8,2,px*3.)*1.6-.3),.42,ss(.0009,.0017,px))*mix(.05,1.,ss(.15,.75,ti.sqrt(ti.max(1-nz*nz,0.))/nz)),1.,fz_)*mix(1.,.10,ss(.0020,.0003,px));      # 贴着皮肤看时没有成片的泡沫；背脊平缓处水只是漫过去，不起沫；画面宽过三四米，沫的细纹小到两三个像素，就化成一层匀的，不然成了网点
                     o=o*(1-foam*.38)+v3(.45,.66,.80)*foam*.38; acc+=o
             s.img[y0,x0]=acc/(s.SS*s.SS)
     # ---------- 一格 ----------
@@ -198,7 +199,7 @@ class Whales(Shot):
     def maps(s,M): # 以米计的整幅底图：鲸的轮廓、月影、遮蔽
         R=Raster(RW,RH,RFW,1); [R.draw(P,F,V[:,3:4]) for P,F,V,N in M]; px=RFW/RW; Z=R.Z; an=Z>-1e8; Zm=np.where(an,Z,-60.).astype(np.float32); B=lambda a,m_:lens.blur(np.asarray(a,np.float32),m_/px); near=(an&(Z>-.55)).astype(np.uint8); dist=cv2.distanceTransform(1-near,cv2.DIST_L2,5).astype(np.float32)*px if near.any() else np.full(Z.shape,99,np.float32); Zh=B(np.where(an,np.maximum(Zm,-1.2),-1.2),.18); Zf=np.where(an,Z,-9.).astype(np.float32); sh=np.zeros_like(Zf)
         for q in range(1,30): t_=q*.10; z=cv2.warpAffine(Zf,np.float32([[1,0,-LD[0]/LD[2]*t_/px],[0,1,LD[1]/LD[2]*t_/px]]),(RW,RH),flags=cv2.INTER_LINEAR,borderValue=-9.); sh=np.maximum(sh,np.clip((z-(Zf+t_)-.05)/.16,0,1)*(1-.018*q))
-        sdw=B(cv2.warpAffine(an.astype(np.float32),np.float32([[1,0,-LD[0]/LD[2]*4./px],[0,1,LD[1]/LD[2]*4./px]]),(RW,RH)),.9); s.m1.from_numpy(np.stack([dist,Zh,B(sh,.045),B(np.maximum(Zf,Zm-1.2),.32)],-1)); s.m2.from_numpy(np.stack([B(np.where(an,np.exp(np.clip(Zm,-9,0)/3.),0.),.7),sdw,B((Zm>.01)*1.,.10)],-1)); s.att=np.where(an,np.exp(-np.clip(-Zm,0,9)*.2)*.16,1.).astype(np.float32)
+        sdw=B(cv2.warpAffine(an.astype(np.float32),np.float32([[1,0,-LD[0]/LD[2]*4./px],[0,1,LD[1]/LD[2]*4./px]]),(RW,RH)),.9); s.m1.from_numpy(np.stack([B(dist,.035),Zh,B(sh,.045),B(np.maximum(Zf,Zm-1.2),.32)],-1)); s.m2.from_numpy(np.stack([B(np.where(an,np.exp(np.clip(Zm,-9,0)/3.),0.),.7),sdw,B((Zm>.01)*1.,.10)],-1)); s.att=np.where(an,np.exp(-np.clip(-Zm,0,9)*.2)*.16,1.).astype(np.float32)
     def glow(s,t,fw,ox,oy,fishes):
         W,H=s.W,s.H; px=fw/W; T0,dt,dx,cx=s.wk; q=(t-T0)/dt; q1=int(q); a=(q-s.born[:,2])*dt; m=(a>0)&(a<8.5); b=s.born[m]; a=a[m]; x,y=advance(b[:,0],b[:,1],b[:,2],s.vel,dx,cx,max(q1,0),dt,q-q1); L=b[:,3]*np.exp(-a/2.1)*np.clip(a/.12,0,1); r=np.random.default_rng(31)
         bx,by,bl,bp=s.bg; bx=(bx-ox+24)%48-24; by=(by-oy+14)%28-14; f=fishes; n_=24; u=r.random((s.nf,n_)); fx,fy,fz,fa,fl=f; g=(fz[:,None]*0+1); tx=(fx[:,None]-np.cos(fa)[:,None]*(fl[:,None]*.4+u*.7)+r.normal(0,.015,(s.nf,n_))).ravel(); ty=(fy[:,None]-np.sin(fa)[:,None]*(fl[:,None]*.4+u*.7)+r.normal(0,.015,(s.nf,n_))).ravel(); tl=(np.exp(-u*3.)*(np.exp(fz*.22)*s.f['gl'])[:,None]*r.pareto(2.,(s.nf,n_))*.22*50/n_*.8).ravel()
@@ -213,7 +214,7 @@ class Whales(Shot):
             for i,(P,F,V,N) in enumerate(A_): R.draw(P,F,np.concatenate([V,N,np.full((len(V),1),who),s.rest if who==0 and i==0 else np.zeros((len(V),3),np.float32)],-1))
         P,F,V,fi=s.fish(t); R.draw(P,F,np.concatenate([V,np.zeros((len(V),3),V.dtype)],-1)); s.Zf.from_numpy(R.Z.astype(np.float32))
         s.A1.from_numpy(R.A[...,:4].copy()); s.A2.from_numpy(R.A[...,4:8].copy()); s.A3.from_numpy(R.A[...,8:].copy()); s.tiles(d); s.glow(t,fw,ox,oy,fi)
-        s.surface(px,ox,oy,d,.45+.55*am,.20*near); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); nw=float(1-sm((w-.5)/4.)); s.under(px,ox,oy,d,nw); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1)),nw,.16+.84*float(sm((w-3.5)/6.))); out=s.img.to_numpy(); tilt=float(np.cos(np.radians(23.)*br)); out=s.paste(out,fw,tilt,s.clock(t)); out=s.bar.overlay(out,t+20.,fw,tilt); out=s.mist(out,t,fw,m)
+        mid=float(sm((w-4.5)/4.)*(1-sm((w-15)/11.))); s.surface(px,ox,oy,d,.45+.55*am,.20*near,.015+.060*mid); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); nw=float(1-sm((w-.5)/4.)); s.under(px,ox,oy,d,nw); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1)),nw,.16+.84*float(sm((w-3.5)/6.)),mid); out=s.img.to_numpy(); tilt=float(np.cos(np.radians(23.)*br)); out=s.paste(out,fw,tilt,s.clock(t)); out=s.bar.overlay(out,t+20.,fw,tilt); out=s.mist(out,t,fw,m)
         b=np.minimum(out,5); k=float(sm(np.log(w/.13)/np.log(9.))); return out+(lens.blur(b,W*.006)*.06+lens.blur(b,W*.03)*.05)*k     # 贴近眼睛时的柔光由 gaze.py 给，退远时才换成这一层
     def clock(s,t): f=s.ctx.film; T=s.shot['t0']+t; return f.real(T) if hasattr(f,'real') else T      # 全片时间（秒）
     def paste(s,out,fw,tilt,T): # 眼睛和它四周十几厘米的皮肤，与鲸眼一段是同一只（gaze.py）。边界在皮肤上固定不动、弯弯曲曲，明暗与色温先在大范围里对齐，贴图里的皱纹、疤痕两边本来就是同一条

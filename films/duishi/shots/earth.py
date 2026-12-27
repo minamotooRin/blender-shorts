@@ -7,6 +7,8 @@ from island import Isles, lamps; from thunder import Thunder; from shortkit.tix 
 LOOK={'storm':[[0,{'ev':1.05,'contrast':1.13,'sat':1.}],[8,{'ev':.95,'contrast':1.13,'sat':1.}]],'airglow':[[0,{'ev':.95,'contrast':1.13,'sat':1.}],[7,{'ev':.75,'contrast':1.12,'sat':1.}]],'earth':{'ev':.7,'contrast':1.12,'sat':1.}}
 SIMS={'ocean_flow':{'script':'sims/ocean_flow.py','args':['{cache}/ocean_flow.npz'],'makes':'ocean_flow.npz'},'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'}}
 RE=6.371e6; rad=np.radians; PREF=2*1.86/3840          # 定稿样张里一个超采样像素对应的长度（地球半径为 1）
+CLEAR=[float(np.log(x)) for x in (2.4e4,1.5e5)]      # 海的纹理一段：画面窄于前者（米）时海上没有云，宽到后者云就齐了。取对数
+WIDE=16./6371      # 画外多算多宽一圈云：影子最长 12 公里
 def vec(lat,lon): lat,lon=rad(lat),rad(lon); return np.array([np.cos(lat)*np.cos(lon),np.cos(lat)*np.sin(lon),np.sin(lat)])
 c0=vec(27.05,142.15); east=vec(0,232.15); north=np.cross(c0,east)
 def toward(az,alt): return np.cos(rad(alt))*(np.sin(rad(az))*east+np.cos(rad(az))*north)+np.sin(rad(alt))*c0
@@ -57,7 +59,7 @@ class Earth(Shot,Isles):
         else: sys.exit('缺少夜景数据：请把 NASA 的 BlackMarble_2016_3km_gray.jpg 放进 '+str(c.data)+'，见 data/README.md')
         l=cv2.imread(p,cv2.IMREAD_UNCHANGED); l=l[...,:3].max(-1) if l.ndim==3 else l; l=l.astype(np.float32)/np.iinfo(l.dtype).max; s.li=Mip(np.clip((l-.016)/.984,0,1)**1.5,6)
         s.isles_setup(c.cache); s.lm=lamps(); z=np.load(c.cache/'ocean_flow.npz'); s.of=tix.field(np.stack([z['d'][0],z['d'][1],z['w'].astype(np.float32)],-1),True)
-        s.clo=ti.field(ti.f32,(H,W)); s.cg=ti.field(ti.f32,(H,W)); s.aux1=ti.Vector.field(3,ti.f32,(H,W)); s.hz=ti.field(ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W))
+        s.clo=ti.field(ti.f32,(H,W)); s.cg=ti.field(ti.f32,(H,W)); s.cw=ti.field(ti.f32,(W//2,W//2)); s.aux1=ti.Vector.field(3,ti.f32,(H,W)); s.hz=ti.field(ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W))
         cy=[(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CYC]; s.nc=len(cy); s.cy=tix.field(np.array(cy),True); s.cl=tix.field(np.array([(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CLR]),True)
         cells=[(*vec(a_,o_),k/6371.,1.) for a_,o_,k,_ in FAR]+[(*vec(a_,o_),k/6371.,0.) for a_,o_,k in LOCAL]; s.nf=len(FAR); s.ncell=len(cells); s.cell=tix.field(np.array(cells),True)
         s.famp=np.array([x[3] for x in FAR]+[1.]*len(LOCAL),np.float32); s.fl=flashes(s.ncell,s.T3-3,s.T3+30,77); s.flash=ti.Vector.field(4,ti.f32,s.ncell)
@@ -99,13 +101,16 @@ class Earth(Shot,Isles):
         c=s.cell[i]; d=G-v3(c[0],c[1],c[2]); return d.norm()
     # ---------- 云 ----------
     @ti.kernel
-    def clouds(s,fw:ti.f32,th:ti.f32,tau:ti.f32,near:ti.f32,thin:ti.f32,tm:ti.f32):
-        px=fw/s.W; E=E_; N=N_; C0=C0_; pxd=ti.max(px,PREF*2.)
-        for y,x in s.clo:
-            X=(x+.5)*px-fw/2; Y=s.H*px/2-(y+.5)*px; r2=X*X+Y*Y; o=0.
+    def clouds(s,F:ti.template(),px:ti.f32,rim:ti.f32,th:ti.f32,tau:ti.f32,near:ti.f32,thin:ti.f32,tm:ti.f32): # F：写进哪张云图；rim>0 时只算画外一圈，画外的云要先把影子投进来
+        E=E_; N=N_; C0=C0_
+        for y,x in F:
+            X=(x+.5-F.shape[1]/2)*px; Y=(F.shape[0]/2-y-.5)*px; r2=X*X+Y*Y; o=0.
+            if rim>0. and (ti.abs(Y)>rim*s.H/s.W+WIDE or (ti.abs(X)<rim*.98 and ti.abs(Y)<rim*.98*s.H/s.W)): continue
             if r2<1.:
                 P=X*E+Y*N+ti.sqrt(1-r2)*C0; G=v3(ti.cos(th)*P[0]+ti.sin(th)*P[1],-ti.sin(th)*P[0]+ti.cos(th)*P[1],P[2]); Q0=G
                 for k in range(3): Q0=Q0-s.flow(Q0)*(tau/3); Q0/=Q0.norm()
+                tn=thin
+                if thin>0.: tn=ti.min(thin,1-ss(CLEAR[0],CLEAR[1],ti.log(ti.sqrt(X*X+(Y*s.W/s.H)**2)*2*RE*1.9+1.)))   # 越靠外的云越早成形：进画面时已经在那里，跟着变焦从边上进来，不在画面里凭空长出来
                 Q=Q0
                 for k in range(16): Q=Q-s.flow(Q)*.036; Q/=Q.norm()
                 d0=ti.asin(G[2])*57.29578; cov=.62*ti.exp(-((d0-6)/7)**2)+.80*ti.exp(-((ti.abs(d0)-50)/15)**2)-.55*ti.exp(-((ti.abs(d0)-23)/9)**2)+.10
@@ -119,11 +124,11 @@ class Earth(Shot,Isles):
                 if px<PREF*1.4:
                     lod=s.n3(Q0*1.+.0006*w2,430.,10,3,.60,px); u=v2((G-C0).dot(E),(G-C0).dot(N)); q2=u*520.+.35*v2(noise2(u*900.+tm*.03,5),noise2(u*900.-tm*.03,9)); f_=1.; a_=.5
                     for k in range(6): bil+=a_*(1-ti.abs(noise2(q2*f_+k*3.1+tm*.02*f_,30+k))*2.)*sat(1.7-px*520*f_*3); f_*=2.13; a_*=.56
-                den+=.16*lod-thin*1.6; cu+=.55*lod
-                o=sat((den-.30)/2.)**.85*ti.max(ti.min(.80+.13*cu+.17*ci+.10*lod,1.25),.12)+.40*ss(0.,1.,(cu-.35-.6*thin+.5*cov+.2*big)/1.3)*ss(0.,1.,(den+.75)/1.1)+.16*ss(0.,1.,(den+.25)/1.2)*sat(.5+.6*ci+.5*lod)
+                den+=.16*lod-tn*1.6; cu+=.55*lod
+                o=sat((den-.30)/2.)**.85*ti.max(ti.min(.80+.13*cu+.17*ci+.10*lod,1.25),.12)+.40*ss(0.,1.,(cu-.35-.6*tn+.5*cov+.2*big)/1.3)*ss(0.,1.,(den+.75)/1.1)+.16*ss(0.,1.,(den+.25)/1.2)*sat(.5+.6*ci+.5*lod)
                 if near>0.: # 近景的低云：成片的积云有清楚的花菜状边缘，云隙露出海面
                     k_=near*(1-ss(PREF*.30,PREF*1.0,px)); st=.5+.9*noise2(rot2(u,.55)*v2(120.,900.),41)*sat(1.6-px*2700.); o=mix(o,sat((o*1.18+(bil-.40)*1.05*ss(.03,.34,o)+(st-.5)*.22*ss(.03,.4,o)-.20)/.50)*(.62+.55*bil),k_)
-            s.clo[y,x]=ti.max(ti.min(o,1.),0.)
+            F[y,x]=ti.max(ti.min(o,1.),0.)
     # ---------- 城市灯光与被云挡住的部分 ----------
     @ti.kernel
     def lights(s,fw:ti.f32,th:ti.f32):
@@ -138,6 +143,11 @@ class Earth(Shot,Isles):
     @ti.func
     def cs(s,f,X,Y,px): return tex2c(f,X/(px*s.W)+.5,.5-Y/(px*s.H))
     @ti.func
+    def far(s,X,Y,px,out): # 投影子用的云量：出了画面就查画外那一圈（out 为 1 时），不把边上一行一直往外抄
+        r=s.cs(s.cg,X,Y,px)
+        if out>0. and (ti.abs(X)>px*(s.W*.5-.5) or ti.abs(Y)>px*(s.H*.5-.5)): f=1./(px*s.W+2*WIDE); r=mix(r,tex2c(s.cw,X*f+.5,.5-Y*f),out)
+        return r
+    @ti.func
     def top(s,c): return ti.max(c-.12,0.)*.00052    # 近景低云的云顶高度（地球半径为 1），最高约 3 公里
     @ti.func
     def sea_extra(s,x,y,px,tm,wid):
@@ -148,7 +158,7 @@ class Earth(Shot,Isles):
         return v4(col[0],col[1],col[2],.35*c3*ss(1.1e5,2.6e4,wid))
     # ---------- 着色 ----------
     @ti.kernel
-    def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32):
+    def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32,out:ti.f32):
         E=E_; N=N_; C0=C0_; Su=S_; Mo=M_; Mp=B_; hv=(Mo+C0).normalized(); hs=(Su+C0).normalized(); sl=v2(Su.dot(E),Su.dot(N)); ml=v2(Mo.dot(E),Mo.dot(N)); sn=sl.normalized(); mn=ml.normalized(); mt=Mo.dot(C0)/ml.norm()
         px=fw/s.W; ps=px/K1; g=mix(ti.max(px*.5,PREF*.5),ti.max(px*.8,PREF*.02),near)
         for y,x in s.img:
@@ -172,12 +182,12 @@ class Earth(Shot,Isles):
                         lsS=ti.max(ti.min(-rl.dot(sn)*4,1.),-1.); lsM=ti.max(ti.min(-rl.dot(mn)*4,1.),-1.)
                         c1=ti.max(muS,0.); red=ti.exp(-v3(.045,.115,.27)*(1/(c1+.055))*.62); land=S*v3(1.15,1.10,1.0)*1.9+v3(.004,.005,.006); oce=v3(.012,.050,.105)+S*v3(.55,.55,.22)/(1+5*S.sum()); sx_=v4(0.,0.,0.,0.)
                         if seaw>0. and dx*dx+dy*dy<1.4e13: sx_=s.sea_extra(dx,dy,ps*RE,tm,fw*RE); oce=oce*(1+sx_[3]*seaw)
-                        alb=land*(1-sea)+oce*sea; ca=v3(.92,.94,.98); off=PREF*3; cshS=sat(s.cs(s.cg,X+sl[0]*off,Y+sl[1]*off,px)); op=sat(clo*1.05)
+                        alb=land*(1-sea)+oce*sea; ca=v3(.92,.94,.98); off=PREF*3; cshS=sat(s.far(X+sl[0]*off,Y+sl[1]*off,px,out)); op=sat(clo*1.05)
                         # 近景：云的高度投下月影（云顶约 13 公里，月亮高 27 度）
                         shM=0.
                         if near>0.:
                             h0=s.top(cc)
-                            for k in range(1,13): q=k*.00007*(1+.10*k); shM=ti.max(shM,sat((s.top(s.cs(s.cg,X+mn[0]*q,Y+mn[1]*q,px))-h0-q*mt)/.00008)*(1-.05*k))
+                            for k in range(1,13): q=k*.00007*(1+.10*k); shM=ti.max(shM,sat((s.top(s.far(X+mn[0]*q,Y+mn[1]*q,px,out))-h0-q*mt)/.00008)*(1-.05*k))
                             shM*=near
                         a=alb*(1+.9*lsS*(1-sea))*c1*(1-.55*cshS); b=ca*ti.pow(c1,.75)*(.82+.80*csS); day=(a*(1-op)+b*op)*red*v3(1.25,1.16,1.05)*1.35
                         cm=ti.max(muM,0.); a=alb*(1+.9*lsM*(1-sea))*cm*(1-.55*cshS)*(1-.75*shM*(1-op)); b=ca*ti.pow(cm,.75)*(.82+.80*csM)*(1-.62*shM)*(1+1.7*seaw); night=(a*(1-op)+b*op)*v3(.60,.80,1.10)*.155
@@ -232,8 +242,8 @@ class Earth(Shot,Isles):
             m=(s.fl[:,0]==i)&(a>1e-4)
             if m.any(): j=np.argmax(np.where(m,a,0)); fx[i]=[a[m].sum(),s.fl[j,3],s.fl[j,4],0]
         fx[:s.nf,0]=s.famp[:s.nf]*(.55+1.1*np.minimum(fx[:s.nf,0],1.2)); s.flash.from_numpy(fx)
-        s.clouds(fw,th,hr/24,near,s.THIN*s.thin(w),tm); c=s.clo.to_numpy(); sg=PREF/px; s.cg.from_numpy(lens.blur(c,float(sg*(1-near)+max(sg*.03,.6)*near) if near>0 else sg)); s.lights(fw,th); q=s.aux1.to_numpy(); u=lens.blur(q[...,0],3.2*sg)*.55+lens.blur(q[...,0],8*sg)*.35; q[...,0]=u; q[...,1]=lens.blur(q[...,1],5*sg); s.aux1.from_numpy(q)
-        s.shade(fw,th,near,agw,tm,s.SS,s.seaw(w)); out=s.img.to_numpy(); ml=np.array([moon@east,moon@north]); mt=float(moon@c0/np.linalg.norm(ml)); out=s.th.draw(out,w,T,ml/np.linalg.norm(ml),mt,1+1.7*s.seaw(w),near*float(1-lens.sm(np.log(2.6e6),np.log(6.5e6),np.log(w)))); s.sky(out,fw); s.town(out,w); b=np.minimum(out,4); k=min(1.,(w/2.37e7)**0); return (out+lens.blur(b,W*.008)*.07*k+lens.blur(b,W*.04)*.05*k).astype(np.float32)
+        q=(th,hr/24,near,s.THIN*s.thin(w),tm); s.clouds(s.clo,px,0.,*q); wide=near*float(1-lens.sm(np.log(1.5e6),np.log(3e6),np.log(w))); wide>0 and s.clouds(s.cw,(fw+2*WIDE)/s.cw.shape[1],fw/2,*q); c=s.clo.to_numpy(); sg=PREF/px; s.cg.from_numpy(lens.blur(c,float(sg*(1-near)+max(sg*.03,.6)*near) if near>0 else sg)); s.lights(fw,th); q=s.aux1.to_numpy(); u=lens.blur(q[...,0],3.2*sg)*.55+lens.blur(q[...,0],8*sg)*.35; q[...,0]=u; q[...,1]=lens.blur(q[...,1],5*sg); s.aux1.from_numpy(q)
+        s.shade(fw,th,near,agw,tm,s.SS,s.seaw(w),wide); out=s.img.to_numpy(); ml=np.array([moon@east,moon@north]); mt=float(moon@c0/np.linalg.norm(ml)); out=s.th.draw(out,w,T,ml/np.linalg.norm(ml),mt,1+1.7*s.seaw(w),near*float(1-lens.sm(np.log(2.6e6),np.log(6.5e6),np.log(w)))); s.sky(out,fw); s.town(out,w); b=np.minimum(out,4); k=min(1.,(w/2.37e7)**0); return (out+lens.blur(b,W*.008)*.07*k+lens.blur(b,W*.04)*.05*k).astype(np.float32)
     def town(s,out,w): # 父岛岸边的灯，只在近景逐盏画出
         a=float(1-lens.sm(np.log(2.5e5),np.log(9e5),np.log(w)))
         if a<=0: return

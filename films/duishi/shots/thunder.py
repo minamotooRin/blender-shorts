@@ -14,6 +14,7 @@ def systems(): # (对流中心东, 北, 砧的尺度, 高空风向, 强度)。�
     for k in range(12): a=r.uniform(0,2*np.pi); d=r.uniform(330,1250); o.append((d*np.cos(a),d*.62*np.sin(a),r.uniform(14,34),WIND+r.normal(0,.1),r.uniform(.6,1.)))
     return o
 CELLS=systems()
+WIDE=40.        # 公里。月亮高 27 度，最高的云顶投影约 32 公里
 def flashes(T3,seed=77): # (单体, 全片秒, 强度, 落点东, 落点北)：大闪电一次先导加几次回击，随后附近两三处先后应和；其余的远近闪光避开对拍时刻
     r=np.random.default_rng(seed); o=[]; cue=[T3+c for c,_ in CUES]; P=np.array(CELLS)[:,:2]
     for (c,i) in CUES:
@@ -27,10 +28,12 @@ def flashes(T3,seed=77): # (单体, 全片秒, 强度, 落点东, 落点北)：�
             if min((t-c if t>c-.45 else 9.) for c in cue)>.95 or i%3==0 and min(abs(t-c) for c in cue)>.5: a=r.uniform(.14,.60); x,y=r.uniform(-.1,.5),r.uniform(-.2,.2); o+=[(i,t+j*r.uniform(.04,.08),a*r.uniform(.5,1.),x,y) for j in range(r.integers(1,4))]
             t+=r.exponential(2.6)+.3
     return np.array(o,np.float32)
+@ti.func
+def lerp2(f,x,y): i=ti.max(ti.min(ti.cast(x,ti.i32),f.shape[1]-2),0); j=ti.max(ti.min(ti.cast(y,ti.i32),f.shape[0]-2),0); a=sat(x-i); b=sat(y-j); return (f[j,i]*(1-a)+f[j,i+1]*a)*(1-b)+(f[j+1,i]*(1-a)+f[j+1,i+1]*a)*b
 @ti.data_oriented
 class Thunder:
     def __init__(s,W,H,T3):
-        s.W,s.H=W,H; s.n=len(CELLS); s.cell=tix.field(np.array(CELLS,np.float32),True); s.fl=flashes(T3); s.f=ti.Vector.field(4,ti.f32,s.n); f=lambda:ti.field(ti.f32,(H,W)); s.Z,s.A,s.B,s.D,s.zb,s.S,s.zo=[f() for _ in range(7)]; s.o=ti.Vector.field(4,ti.f32,(H,W))
+        s.W,s.H=W,H; s.n=len(CELLS); s.cell=tix.field(np.array(CELLS,np.float32),True); s.fl=flashes(T3); s.f=ti.Vector.field(4,ti.f32,s.n); f=lambda:ti.field(ti.f32,(H,W)); s.Z,s.A,s.B,s.D,s.zb,s.S,s.zo=[f() for _ in range(7)]; s.o=ti.Vector.field(4,ti.f32,(H,W)); s.zw=ti.field(ti.f32,(W//2,W//2))
     @ti.func
     def puff(s,p,L,px,sd,n): # 花菜状凸起：一层层球面叠起来，0..1
         o=0.; a=1.; f=1./L; t=0.; q0=p+.22*L*v2(noise2(p*f*.9,sd+40),noise2(p*f*.9+5.,sd+41))
@@ -38,10 +41,12 @@ class Thunder:
             w=sat(1.6-px*f*3.); F,_=worley2(rot2(q0*f,k*1.7)+k*3.1,sd+k,.92); o+=a*mix(.52,ti.sqrt(ti.max(1-(F[0]/.80)**2,0.)),w); t+=a; a*=.50; f*=2.23
         return o/t
     @ti.kernel
-    def height(s,px:ti.f32,T:ti.f32):
+    def height(s,Zo:ti.template(),px:ti.f32,T:ti.f32,rim:ti.f32): # Zo：写进哪张高度图。rim>0 时算的是画外一圈（四边各宽 WIDE 公里，粗一些），画外的云也能把影子投进来
         ca,sa=ti.cos(WIND),ti.sin(WIND); Wd=v2(ca,sa)
-        for j,i in s.Z:
-            p=v2((i+.5-s.W/2)*px,(s.H/2-j-.5)*px); wx=v2(noise2(p/52.,11),noise2(p/52.+7.,12)); wy=v2(noise2(p/15.,13),noise2(p/15.+5.,14))*sat(1.6-px/15.*3.); pw=p+wx*13.+wy*3.4; S=0.; Q=0.; G=0.; rm=8.
+        for j,i in Zo:
+            p=v2((i+.5-Zo.shape[1]/2)*px,(Zo.shape[0]/2-j-.5)*px)
+            if rim>0. and (ti.abs(p[1])>rim*s.H/s.W+WIDE or (ti.abs(p[0])<rim*.98 and ti.abs(p[1])<rim*.98*s.H/s.W)): continue
+            wx=v2(noise2(p/52.,11),noise2(p/52.+7.,12)); wy=v2(noise2(p/15.,13),noise2(p/15.+5.,14))*sat(1.6-px/15.*3.); pw=p+wx*13.+wy*3.4; S=0.; Q=0.; G=0.; rm=8.
             for c in range(s.n): # 各单体的砧叠成一片云盖；对流塔取最强的一个
                 C=s.cell[c]; d=pw-v2(C[0],C[1]); R=C[2]
                 if d.dot(d)>R*R*9.: continue
@@ -63,16 +68,21 @@ class Thunder:
                 if at>.001: z=mix(z*ss(0.,.3,a),ti.max(zt,z*ss(0.,.3,a)),at); a=ti.max(a,at); bb=mix(bb,b,at)
                 if a3*(1-a)>.001: z=mix(z3,z,ss(.15,.75,a)); bb=mix(b2,bb,ss(.15,.75,a)); a=1-(1-a)*(1-a3); D=ti.max(D,.85*a3)
                 Z=z; A=sat(a); B=sat(bb)
-            s.Z[j,i]=Z; s.zo[j,i]=Z*ss(.20,.90,A); s.A[j,i]=A; s.B[j,i]=B; s.D[j,i]=D
+            Zo[j,i]=Z*ss(.20,.90,A)
+            if rim<=0.: s.Z[j,i]=Z; s.A[j,i]=A; s.B[j,i]=B; s.D[j,i]=D
     @ti.func
-    def zat(s,x,y): i=ti.max(ti.min(ti.cast(x,ti.i32),s.W-2),0); j=ti.max(ti.min(ti.cast(y,ti.i32),s.H-2),0); a=sat(x-i); b=sat(y-j); return (s.zo[j,i]*(1-a)+s.zo[j,i+1]*a)*(1-b)+(s.zo[j+1,i]*(1-a)+s.zo[j+1,i+1]*a)*b
+    def zat(s,x,y,px): # 像素坐标处的云顶高度；出了画面就查画外那一圈，不能拿边上一列一直往外抄，否则云还没露面，影子先成了一条直边的带子
+        r=0.; k=px*s.zw.shape[1]/(px*s.W+2*WIDE)
+        if x>=0. and y>=0. and x<=s.W-1. and y<=s.H-1.: r=lerp2(s.zo,x,y)
+        else: r=lerp2(s.zw,(x+.5-s.W*.5)*k+s.zw.shape[1]*.5-.5,(y+.5-s.H*.5)*k+s.zw.shape[0]*.5-.5)
+        return r
     @ti.kernel
     def light(s,px:ti.f32,T:ti.f32,mx:ti.f32,my:ti.f32,mt:ti.f32,K:ti.f32):
         cz=1/ti.sqrt(1+mt*mt); L=v3(mx*cz,my*cz,mt*cz)
         for j,i in s.Z:
             a=s.A[j,i]; z=s.Z[j,i]*ss(0.,.10,a); occ=0.; d=ti.max(.5,px*.8)
             for k in range(20): # 朝月亮走：云顶有没有更高的东西挡着
-                x=i+.5+mx*d/px-.5; y=j+.5-my*d/px-.5; occ=ti.max(occ,sat((s.zat(x,y)-z-d*mt)/(.35+.05*d))); d*=1.22
+                x=i+.5+mx*d/px-.5; y=j+.5-my*d/px-.5; occ=ti.max(occ,sat((s.zat(x,y,px)-z-d*mt)/(.35+.05*d))); d*=1.22
                 if d>36.: break
             s.S[j,i]=occ
             i0,i1=ti.max(i-1,0),ti.min(i+1,s.W-1); j0,j1=ti.max(j-1,0),ti.min(j+1,s.H-1); ga,gb=s.Z[j,i1]-s.Z[j,i],s.Z[j,i]-s.Z[j,i0]; gc,gd=s.Z[j0,i]-s.Z[j,i],s.Z[j,i]-s.Z[j1,i]; gx=.5*(ga+gb) if ti.abs(ga)<3. and ti.abs(gb)<3. else (ga if ti.abs(ga)<ti.abs(gb) else gb); gy=.5*(gc+gd) if ti.abs(gc)<3. and ti.abs(gd)<3. else (gc if ti.abs(gc)<ti.abs(gd) else gd); g=v2(gx,gy)/px; q=g.norm(); g*=1./(1+q*.55); n=v3(-g[0],-g[1],1.).normalized()
@@ -95,4 +105,5 @@ class Thunder:
         for i in range(s.n):
             k=np.flatnonzero((s.fl[:,0]==i)&(a>2e-4))
             if len(k): j=k[np.argmax(a[k])]; f[i]=[min(a[k].sum(),1.25),s.fl[j,3],s.fl[j,4],int(j)*13%900+100]
-        s.f.from_numpy(f); s.height(px,T-150.); z=s.Z.to_numpy(); s.zb.from_numpy(lens.blur(z,3.2/px) if 3.2/px>.4 else z); s.light(px,T-150.,float(m[0]),float(m[1]),float(mt),float(K)); o=s.o.to_numpy(); sh=s.S.to_numpy(); far=s.zb.to_numpy(); al=o[...,3:]*near; out=out*(1-.55*near*sh[...,None]*(1-al)); out=out+far[...,None]*near*lens.C(.62,.78,1.05)*(.25+np.minimum(out.mean(-1,keepdims=True)*9,1.)); return out*(1-al)+o[...,:3]*al
+        # sh：落在海面上的影子。月亮有大小，云边又薄，十几公里高的云投到海上，影子边缘有一公里宽的半影
+        s.f.from_numpy(f); s.height(s.zo,px,T-150.,0.); s.height(s.zw,(w/1e3+2*WIDE)/s.zw.shape[1],T-150.,w/2e3); z=s.Z.to_numpy(); s.zb.from_numpy(lens.blur(z,3.2/px) if 3.2/px>.4 else z); s.light(px,T-150.,float(m[0]),float(m[1]),float(mt),float(K)); o=s.o.to_numpy(); sh=lens.blur(s.S.to_numpy(),.45/px); far=s.zb.to_numpy(); al=o[...,3:]*near; out=out*(1-.55*near*sh[...,None]*(1-al)); out=out+far[...,None]*near*lens.C(.62,.78,1.05)*(.25+np.minimum(out.mean(-1,keepdims=True)*9,1.)); return out*(1-al)+o[...,:3]*al
