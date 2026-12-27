@@ -9,6 +9,7 @@ E=lambda a,b,t:float(lens.sm(a,b,t))
 T1,T2=34.4,36.6      # 颗粒翻涌在这两个时刻（全片秒）之间渐渐平息
 def drift(tau): x=np.clip((tau-T1)/(T2-T1),0,1); return .55*(min(tau,T1)-33+(T2-T1)*(x-x**3+x**4/2))   # 颗粒翻涌走过的路程，平息后停在 GF
 GF=.55*(T1-33+(T2-T1)/2)
+TG=34.7,37.2,38.6      # 颗粒从第一个时刻起慢慢抚平；凝胶同时从画面边缘包进来，到第三个时刻只剩凝胶（全片秒）
 @ti.func
 def lump(P): return .060*n3(P*1.15,51)+.034*n3(P*2.7+3.,52)+.016*n3(P*6.1+7.,53)   # 分子外形的起伏（埃）：圆柱不是车出来的
 A_=lambda k:2.**(-.08*k)*(.62+.38*float(lens.sm(-1,3,k))); GA=sum(A_(k) for k in range(12))
@@ -35,7 +36,7 @@ class Cloud(Silver):
             for i in range(s.nc):
                 a=v3(s.C0[i][0],s.C0[i][1],s.C0[i][2]); b=v3(s.C1[i][0],s.C1[i][1],s.C1[i][2]); q=segd(P,a,b); d=q[0]-mix(s.C0[i][3],s.C1[i][3],q[1]); S+=ti.exp(ti.max(-d/.055,-60.))
             for i in range(s.na): c=ti.max(c,ti.exp(-(P-s.X[i]).norm()/.085))
-            G=grain(P,s.P[1],0.,0,s.k0[None]); s.F[I]=ti.Vector([-.055*ti.log(S+1e-24)-lump(P),c,G[0],G[1],G[2],G[3]])
+            G=grain(P,s.P[1],0.,0,s.k0[None]); s.F[I]=ti.Vector([-.055*ti.log(S+1e-24)-lump(P)*s.P[8]+s.P[9],c,G[0],G[1],G[2],G[3]])
     @ti.func
     def tri(s,p): # 二次 B 样条：一阶导数连续
         n=v3(s.gn[0],s.gn[1],s.gn[2]); q=(p/s.box()*.5+.5)*n; c=ti.floor(q); w=q-c-.5; I=c.cast(ti.i32); a=.5*(.5-w)**2; m=.75-w*w; z=.5*(.5+w)**2; r=ti.Vector([0.,0.,0.,0.,0.,0.]); M=ti.Vector([s.gn[0]-1,s.gn[1]-1,s.gn[2]-1])
@@ -48,7 +49,7 @@ class Cloud(Silver):
         return r
     @ti.func
     def lev(s,F,g): # 颗粒与空隙的分界：正值在颗粒里；颗粒不会脱离分子表面单独飘着。返回 (分界值, 离原子核多近)
-        c=F[1]; l=ss(.03,1.0,c*1.15); near=ss(.02,.12,c); b=ti.max(ti.max(ti.min(-F[0]/.09,1.1)-22.*ti.max(F[0]-.03,0.),-3.)-3.*ss(.008,.03,c),1.45*l-1.52-3.*(1-ss(.012,.05,c))); return v2(b+mix((F[2]+g[0])*.85+(F[3]+g[1])*.42,(F[4]+g[2])*1.1,near),near)
+        c=F[1]; l=ss(.03,1.0,c*1.15); near=ss(.02,.12,c); b=ti.max(ti.max(ti.min(-F[0]/.09,1.1)-22.*ti.max(F[0]-.03,0.),-3.)-3.*ss(.008,.03,c),1.45*l-1.52-3.*(1-ss(.012,.05,c))); return v2(b+s.P[8]*mix((F[2]+g[0])*.85+(F[3]+g[1])*.42,(F[4]+g[2])*1.1,near),near)
     @ti.func
     def rho(s,F,x,mis): # 光学厚度，每埃。1s 云比外面浓得多
         h=.08+mix(.40,1.35,ss(.008,.05,F[1]))*mis*mis; l=ss(.03,1.0,F[1]*1.15); return ss(-h,h,x)*(s.P[3]*ss(.55,-.10,F[0])+s.P[4]*(.12+.88*l*l)*ss(.02,.14,l))
@@ -90,13 +91,18 @@ def veil(film,W,H,T,w):
     if (W,H) not in _C: X,Z,B,ph,nn=mol.scene(0.); _C[W,H]=(X,nn,Cloud(len(mol.shape(X,nn)[0]),len(X),W,H,zh=.68,grid=int(np.clip(72+72*W/1920,84,144)),steps=int(np.clip(120+100*W/1920,120,220))))
     X,nn,v=_C[W,H]; f=w/1e-10; U=X+mol.wobble(T,len(X)); C,_=mol.shape(U,nn); v.C0.from_numpy(C[:,:4].astype(np.float32)); v.C1.from_numpy(C[:,4:].astype(np.float32)); v.X.from_numpy(U.astype(np.float32))
     q=1.54*(1-E(np.log(1.2),np.log(4.4),np.log(f))); breath=1+.10*np.sin(T*2.2)*(1-E(.6,2.,f)); hard=E(np.log(.45),np.log(1.6),np.log(f)); v.L=np.array([-.78,.50,.62])/1.1146; thick=(E(33.2,35.43,T)**7.6+THIN**4)**.25
-    for i,x in enumerate((f,drift(T),q,34.,330.,thick*breath,.67,float(np.clip(.95/f,.42,3.2))/.42-1)): v.P[i]=float(x)
+    for i,x in enumerate((f,drift(T),q,34.,330.,thick*breath,.67,float(np.clip(.95/f,.42,3.2))/.42-1,1-.92*E(TG[0],TG[1],T),.045*E(TG[0],TG[1],T))): v.P[i]=float(x)      # 最后两项：颗粒的起伏，交给凝胶之前先抚平；外形收紧到与凝胶一样，套合时看不见两道轮廓
     v.k0[None]=max(int(np.floor(np.log2(5./f))),0); v.k1[None]=int(np.ceil(np.log2(250./f)))      # 波长大于画面十分之一的倍频放进网格，细到画面三百分之一为止的逐点计算
     v.field(); v.bake(); v.light(*map(float,v.L),.14,.05,.05); v.shoot(1.85-.40*E(.6,2.2,f),float(1.2*E(1.,3.6,f)/f),.014*(1-.70*E(.7,3.2,f)),hard); return v.img.to_numpy()
 THIN=.012     # 云在近处的浓度：画面宽 .01 埃时还几乎透明，.1 埃时已经看不穿
 class Electrons(Shot):
     def setup(s): lumen.init()
     def frame(s,t,w):
-        T=s.ctx.film.real(s.shot['t0']+t); f=w/1e-10; im=veil(s.ctx.film,s.W,s.H,T,w); Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg)); c=im[...,0]+base*im[...,3]
-        d=2.1*max(s.K,.5)/s.W; c=c+.95*np.exp(-(Xg*Xg+Yg*Yg)/(d*d))*(1-E(.6,2.2,f)); return silver(c)
+        T=s.ctx.film.real(s.shot['t0']+t); s.t_=t
+        if T>=TG[2]: return s.gel(T,w)
+        f=w/1e-10; im=veil(s.ctx.film,s.W,s.H,T,w); Xg,Yg=np.meshgrid(np.linspace(-1,1,s.W),np.linspace(-.56,.56,s.H)); base=.012*(1.1-.45*np.hypot(Xg+.25,Yg)); c=im[...,0]+base*im[...,3]
+        d=2.1*max(s.K,.5)/s.W; c=silver(c+.95*np.exp(-(Xg*Xg+Yg*Yg)/(d*d))*(1-E(.6,2.2,f))); g=s.ctx.film.f if hasattr(s.ctx.film,'f') else s.ctx.film; R=2.9*g.width(TG[0])/w      # 与别处的套合一样：分界钉在世界里，随画面放宽往正中缩，不是叠化。两边是同一个分子、同样的轮廓
+        return lens.nest(c,s.gel(T,w),R,seed=6,gone=1-E(TG[1]+.3,TG[2],T)) if R<2.75 else c
+    def gel(s,T,w): # 就是下一段的那个场景：分子、口袋、水都在原处，只是画面还窄。所以交接处两边是同一张画面，没有东西忽然出现
+        import cascade; s.next=getattr(s,'next',None) or cascade.Cascade(s.ctx,s.shot); return s.next.frame(s.t_,w)
 make=Electrons
