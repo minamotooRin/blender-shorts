@@ -1,13 +1,9 @@
-"""宇宙全貌：透视第一次出现。此前每一层都是正交平面；从这里起，画面到中心的距离就是视线偏离光轴的角度（等距投影），两种画法在小角度上完全一致，所以没有接缝。
-拉远的画法在 web_core.Web.main 里，与“宇宙网”是同一次曝光；180 度的天球收成一个圆，第 7 秒起就是定稿样张，只剩极慢的明暗呼吸。
-圆盘底图由 web_disc.py 执行样张 s34_universe.py 得到；拉远途中底图被放大，细节由按同一密度撒下的一百六十万个星系补足，到定格前全部融进底图。"""
+"""宇宙全貌：碗壁从四面收拢，可观测宇宙合成一个完整的圆，周围只剩黑暗。与“宇宙网”是同一台往后退的镜头，画法在 cosmos.py；终点的画面宽是 cosmos.FULL。
+Disc 是先前定稿的圆盘底图（sims/web_disc.py），现在只有尾声还用它。"""
 import numpy as np, cv2
-from shortkit import lens; from shortkit.lens import C, blur; from shortkit.stage import Shot; from shortkit.paths import cache
-from web_core import Web, MPC, S
-LOOK={'universe':{'ev':.5,'contrast':1.18}}
-SIMS={'web500':{'script':'sims/nbody.py','args':['256','384','500','32','11','{cache}/web500.npz'],'makes':'web500_grid.npy'},'web_slices':{'script':'sims/web_slices.py','args':['{cache}/web500.npz','{cache}/web_slices'],'makes':'web_slices/ok','needs':['web500']},
- 'shell2160':{'script':'sims/webshell.py','args':['2160','{cache}/shell2160.npz'],'env':{'DIST':'80,130,210,330,520,850,1400','TH':'14,15,17,20,24,28,34'},'makes':'shell2160.npz'},
- 'web_disc':{'script':'sims/web_disc.py','args':['{cache}/shell2160.npz','{cache}/web_disc.npz'],'env':{'GAM':'2.75','GAS':'.30','HALO':'.45','NP':'.011','PA':'.12','GN':'.95','LW':'1.15,1.0,.72,.44,.26,.16,.09'},'makes':'web_disc.npz','needs':['shell2160']}}
+from shortkit.lens import blur; from shortkit.paths import cache; from localgroup import make
+LOOK={'universe':{'ev':.35,'contrast':1.15,'sat':1.1}}
+SIMS={'wall500':{'script':'sims/nbody.py','args':['320','480','500','30','23','{cache}/wall500.npz','wall'],'makes':'wall500.npz'},'web500':{'script':'sims/nbody.py','args':['256','384','500','32','11','{cache}/web500.npz'],'makes':'web500_grid.npy'},'cosmos_points':{'script':'sims/cosmos_points.py','args':['{cache}/wall500.npz','{cache}/web500.npz','{cache}/cosmos_points.npz'],'makes':'cosmos_points.npz','needs':['wall500','web500']}}
 FILL=.96; RC=13884.4; DIAM=np.pi*RC   # 圆直径占画面高、最后散射面距离与 180 度的弧长（兆秒差距）
 class Disc:
     """定稿的圆盘。full(): 与样张逐像素相同；at(): 任意大小"""
@@ -29,19 +25,3 @@ class Disc:
             q=(j+dj)*s.W+i+di
             for k in range(3): o[:,k]+=np.bincount(q,w*c[:,k],n)
         o=o.reshape(s.H,s.W,3); return o*.72+blur(o,1.6*max(s.W/1920,.4))*.55
-class Universe(Shot):
-    def setup(s):
-        s.web=Web(s.ctx,lists=()); s.d=s.web.disc=Disc(s.W,s.H,1600000); s.fin=None; f=s.ctx.film; t0=s.shot['t0']; s.w0=np.log(f.width(t0+.5)/MPC); s.v0=(np.log(f.width(t0+.5))-np.log(f.width(t0+.4)))/.1; s.w1=np.log(DIAM/FILL*s.W/s.H)
-    def eff(s,t): # 有效画面宽（兆秒差距）：0.5 秒前跟全片，之后平滑收到圆装满画面
-        if t<=.5: return s.ctx.film.width(s.shot['t0']+t)/MPC
-        T=6.5; x=min((t-.5)/T,1.); return float(np.exp(s.w0+(s.w1-s.w0)*(10*x**3-15*x**4+6*x**5)+s.v0*T*(x-6*x**3+8*x**4-3*x**5)))
-    def main(s,t,w):
-        W,H,K=s.W,s.H,max(s.W/1920,.4)
-        if t>=7:
-            if s.fin is None: s.fin=s.d.full()
-            return s.fin*(1+.018*np.sin(np.pi*min(t-7,5.)/2.5))
-        o=np.ascontiguousarray(s.web.main(w,t),np.float32); a=S(6.45,7.,t); return o*(1-a)+s.d.full()*a if a>0 else o
-    def shoot(s,t):
-        d=.25/s.ctx.fps; a,b=s.eff(t-d),s.eff(t+d); o=s.main(t,s.eff(t)); return (lens.zoomblur(o,b/a) if b/a>1.0002 else o).astype(np.float32)
-    def frame(s,t,w): return s.main(t,s.eff(t))
-make=Universe

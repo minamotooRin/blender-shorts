@@ -4,7 +4,7 @@
 import numpy as np, cv2, taichi as ti
 from shortkit import lens, lumen; from shortkit.lens import C, blur
 MPC=3.0857e22; HS=np.array([.62,.42,.26,.15,.09])*500/256*1.45; VOID=(76.3,80.8); THICK=34.; NBAR=256**3/500.**3; BACK=.42; HOLE=42000.; FILL_=(-600.,270.)
-C0=(3.2788,1.3893)   # 后发座星系团（网的原点）相对太阳的投影位置：画面中心始终是太阳
+C0=(1.2,1.3893)   # 后发座星系团（网的原点）相对太阳的投影位置：画面中心始终是太阳
 S=lambda a,b,x:float(np.clip((x-a)/(b-a),0,1)**2*(3-2*np.clip((x-a)/(b-a),0,1)))
 fil,mid,gold,core=C(.17,.36,.88),C(.60,.50,.88),C(1.,.58,.22),C(1.,.85,.60)
 _s=lambda g,a,b:(lambda t:t*t*(3-2*t))(np.clip((g-a)/(b-a),0,1))[...,None]

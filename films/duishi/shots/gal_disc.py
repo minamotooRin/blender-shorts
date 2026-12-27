@@ -60,7 +60,7 @@ class Disc:
         n=1900000; s.yd=[(np.sqrt(r.random(n))*16.6).astype(np.float32),th(n),np.minimum(r.pareto(1.9,n)+.35,14).astype(np.float32)]
         n=520000; s.yo=[(np.sqrt(r.random(n))*16.6).astype(np.float32),th(n),np.minimum(r.pareto(1.25,n)+.15,60).astype(np.float32),r.random(n).astype(np.float32)]
         n=90000; s.h2=[(np.sqrt(r.random(n))*16.6).astype(np.float32),th(n),np.minimum(r.pareto(1.15,n)+.22,26).astype(np.float32),r.random(n).astype(np.float32)]
-        n=34000; R=np.where(r.random(n)<.45,r.gamma(2.,12,n),np.sqrt(r.random(n))*62); s.halo=[R*np.cos(a:=th(n)),R*np.sin(a),np.minimum(r.pareto(1.35,n)+.12,90),np.clip(.5+r.normal(0,.6,n),0,1)]
+        n=34000; R=np.where(r.random(n)<.45,r.gamma(2.,12,n),np.sqrt(r.random(n))*62); s.halo=[R*np.cos(a:=th(n)),R*np.sin(a),np.minimum(r.pareto(1.35,n)+.12,90),np.clip(.5+r.normal(0,.6,n),0,1)]; q=np.clip(np.hypot(*s.halo[:2])/60.,0,1); s.hfade=((1-q*q)**2/(1+(q/.42)**2)).astype(np.float32)
     def snap(s,i): # 每张快照的几种平滑版本
         if i not in s.c:
             if len(s.c)>5: s.c.pop(next(iter(s.c)))
@@ -118,4 +118,5 @@ class Disc:
         return (rgb*1.35).astype(np.float32),tau.astype(np.float32),warm.astype(np.float32)
     nyo=.055; nh2=.030   # 点亮的比例，对应定稿样张里的星团与电离氢区个数
     def halos(s,o,X,Y,px,K,veil,g=1.):
-        x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; x=(s.halo[0]-x0)*px; y=(y0-s.halo[1])*px; f=s.halo[2]*(px/42.67/K)*g*at(veil.astype(np.float32),x.astype(np.float32),y.astype(np.float32)); t=s.halo[3][:,None]; c=(C(1.15,.80,.52)*(1-t)+C(.70,.88,1.25)*t)*f[:,None]*K*K; lens.stars(o,x,y,c*.10,.55*K); lens.stars(o,x,y,c*.055,1.35*K); lens.stars(o,x,y,c*.05,4*K); return o
+        """银晕里的恒星。越往外越稀越暗，到 60 千秒差距自然没了，没有边"""
+        x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; x=(s.halo[0]-x0)*px; y=(y0-s.halo[1])*px; f=s.halo[2]*s.hfade*(px/42.67/K)*g*at(veil.astype(np.float32),x.astype(np.float32),y.astype(np.float32)); t=s.halo[3][:,None]; c=(C(1.15,.80,.52)*(1-t)+C(.70,.88,1.25)*t)*f[:,None]*K*K; lens.stars(o,x,y,c*.10,.55*K); lens.stars(o,x,y,c*.055,1.35*K); lens.stars(o,x,y,c*.05,4*K); return o
