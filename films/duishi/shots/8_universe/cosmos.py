@@ -81,7 +81,7 @@ class Cosmos:
         o=(web*.95*(.12+.88*k1)*(.03+.97*k0**1.5))[...,None]*c+G[...,None]*(c*.6+fil*.4)*(.32*(.35+.65*k1)*(.12+.88*k0))+(p*.13*(.55+.45*k0))[...,None]*(c*.65+.35*C(1,.95,.9))+h[...,None]*gold*(.42*(.10+.90*k1)*k0); l=o.max(-1,keepdims=True)+1e-6; return o*(3.4*(1-np.exp(-l/3.4))/l)*dim,m
     def main(s,w,T=0.):
         """画面宽 w（Mpc）时的画面。T 不用：这时银幕一秒已是上亿年，动的只有镜头"""
-        w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)),.62*L(170,420,w),1.1*L(150,420,w)*(1-.5*L(900,2600,w)))
+        w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)),.72*L(170,420,w),1.9*L(150,420,w)*(1-.5*L(900,2600,w)))
         o,m=s.shade(s.acc.to_numpy(),s.st.to_numpy(),px,w,float(np.interp(np.log(w),np.log([60.,250.,900.,3500.]),[.30,.40,.70,1.02])),soft=.06+.95*(1-L(45,600,w))); b1=L(60,420,w)
         th,r,xr=s.theta(w,D); u=np.clip(th/(np.pi/2),0,1)[...,None]; old=u**2.2
         if b1>0: b,_=s.shade(s.bk.to_numpy(),s.sb.to_numpy(),px,w,1.05); b=blur(b,.7*K); o=o*(1-.12*b1)+b*(C(.46,.47,.66)*b1*(1-.45*k2))   # 更远的两层：暗一些、偏紫一些、略虚

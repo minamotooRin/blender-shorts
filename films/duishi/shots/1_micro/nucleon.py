@@ -19,19 +19,23 @@ def bez(A,B,K,o,t): a=(1-t)*(1-t); b=2*o*t*(1-t); c=t*t; return (A*a+K*b+B*c)/(a
 class Flux(Veil):
     """色场线织成的帆。沉积、自阴影和绸面的光照都用开场那一套（strings.Veil）"""
     def __init__(s,W,H):
-        super().__init__(W,H,D=40,LD=28); s.setlight(KEYL); s.F=ti.Vector.field(4,ti.f32,10); s.tab=ti.Vector.field(2,ti.f32,NR); s.tab.from_numpy(charge().astype(np.float32)); s.M=ti.Vector.field(4,ti.f32,NM); s.mg=ti.field(ti.f32,(28,96,96)); s.q=ti.field(ti.f32,8)
+        super().__init__(W,H,D=40,LD=28); s.setlight(KEYL); s.F=ti.Vector.field(4,ti.f32,10); s.tab=ti.Vector.field(2,ti.f32,NR); s.tab.from_numpy(charge().astype(np.float32)); s.M=ti.Vector.field(4,ti.f32,NM); s.mg=ti.field(ti.f32,(28,96,96)); s.ts=ti.field(ti.f32,256)
         # F：9 收细处有多圆 0 起点、束有多粗 1 终点、绷紧的程度 2 交汇点、种子 3 收细处、细到几成 4 收细的轴、收细有多宽 5 断口长出的新夸克、断开的进度 6 另一端此刻的位置、哪一半（0 没断，1 质子这一半，2 介子） 8 此刻的交汇点 7 钟、丝的浓淡、近旁转过多少、褶往尖上旋的快慢
+    @ti.kernel
+    def cut(s): # 断开那一刻，每根丝走到断口时的 t
+        A,B,J,X,U=s.F[0],s.F[1],s.F[2],s.F[3],s.F[4]; y=B[3]
+        for i in range(256):
+            v=i/255.*1.04-.02; o=1+(.6+3.2*y)*v; vv=1-(1-v)*(1-.80*y); a=0.; b=1.
+            for k in range(20):
+                m=(a+b)*.5
+                if (bez(A.xyz,B.xyz,(A.xyz+B.xyz)*.5*(1-vv*1.12)+J.xyz*vv*1.12,o,m)-X.xyz).dot(U.xyz)>0: b=m
+                else: a=m
+            s.ts[i]=(a+b)*.5
     @ti.func
     def path(s,v,t,l):
         """第 l 层绸上，第 v 根丝在 t 处的位置"""
         A,B,J,X,U,G,I,Q=s.F[0],s.F[1],s.F[2],s.F[3],s.F[4],s.F[5],s.F[6],s.F[7]; y=B[3]; o=1+(.6+3.2*y)*v; vv=1-(1-v)*(1-.80*y); P=v3(0.); T=t; half=ti.cast(I[3],ti.i32)
-        if half>0: # 已经断开：先按断开那一刻的样子走到断口
-            a=0.; b=1.
-            for k in range(14):
-                m=(a+b)*.5
-                if (bez(A.xyz,B.xyz,(A.xyz+B.xyz)*.5*(1-vv*1.12)+J.xyz*vv*1.12,o,m)-X.xyz).dot(U.xyz)>0: b=m
-                else: a=m
-            T=a*t if half==1 else a+(1-a)*t
+        if half>0: q=sat((v+.02)/1.04)*255.; k=ti.min(ti.cast(q,ti.i32),254); a=s.ts[k]*(1-q+k)+s.ts[k+1]*(q-k); T=a*t if half==1 else a+(1-a)*t      # 已经断开：先按断开那一刻的样子走到断口
         K=(A.xyz+B.xyz)*.5*(1-vv*1.12)+J.xyz*vv*1.12; P=bez(A.xyz,B.xyz,K,o,T)+s.pleat(P,A.xyz,B.xyz,J.xyz,v,T,l,A[3],J[3],K,o)
         if U[3]>0: c=(P-X.xyz).dot(U.xyz); ax=X.xyz+U.xyz*c; e=ti.min((ti.sqrt((c/U[3])**2+s.F[9][0]**2)-s.F[9][0]),1.); P=ax+(P-ax)*(X[3]+(1-X[3])*e*(2-e))
         if half>0:
@@ -45,7 +49,7 @@ class Flux(Veil):
         return v3(P[0]*c-P[1]*q,P[0]*q+P[1]*c,P[2])
     @ti.func
     def pleat(s,P0,A,B,J,v,t,l,R,sd,K,o): # 褶：离尖越近越小，正比于到尖的距离，所以每个尺度上都一样；沿丝往尖上缓缓地旋
-        P=bez(A,B,K,o,t); a=(P-A).norm()+1e-9; b=(P-B).norm()+1e-9; h=a*b/(a+b); e=R*(1-ti.exp(-.62*h/R)); n=(B-A).cross(J-(A+B)*.5+v3(0.,0.,1e-6)).normalized(); n*=ti.select(n[2]<0,-1.,1.); d=(B-A).normalized(); c=n.cross(d); g=ti.log(ti.min(a,b)*.4+1e-9)*s.F[7][3]; T=s.F[7][0]; u=1-v; q=sd*1.7+l*2.399
+        P=bez(A,B,K,o,t); a=(P-A).norm()+1e-9; b=(P-B).norm()+1e-9; h=a*b/(a+b); e=R*(1-ti.exp(-.62*h/R)); n=(B-A).cross(J-(A+B)*.5+v3(0.,0.,1e-6)).normalized(); n*=ti.select(n[2]<0,-1.,1.); d=(B-A).normalized(); c=n.cross(d); g=ti.log(h*.5+1e-9)*s.F[7][3]; T=s.F[7][0]; u=1-v; q=sd*1.7+l*2.399
         z=.58*ti.sin(5.1*u+q+.9*g+.5*T)+.34*ti.sin(11.3*u+2.1*q+1.6*g-.7*T)+.17*ti.sin(23.7*u+3.3*q-2.3*g+.9*T); x=.34*ti.sin(4.3*u+1.3*q+1.2*g-.4*T)+.20*ti.sin(13.1*u+.7*q-1.9*g+.6*T)
         return (n*(z+(l-1.)*.42)+c*x)*e
     @ti.kernel
@@ -57,12 +61,14 @@ class Flux(Veil):
             if ti.abs(p[0])<s._mx[None] and ti.abs(p[1])<s._my[None]:
                 z=ti.abs(p[2])/s._zh[None]
                 if z<.98:
-                    et=ti.max(dt*.5,1e-7); T=(s.path(v,t+et,l*1.)-s.path(v,t-et,l*1.))/(2*et); V=(s.path(v+.004,t,l*1.)-s.path(v-.004,t,l*1.))/.008; sp=V.norm()/w*s.W; A,B=s.F[0].xyz,s.F[1].xyz; H=s.F[6][3]; rc=s.F[5][3]; X0=s.F[3].xyz; e0=ti.select(H==1.,A*(1-rc)+s.F[6].xyz*rc,ti.select(H==2.,X0*(1-rc)+s.F[5].xyz*rc,A)); e1=ti.select(H==1.,X0*(1-rc)+s.F[5].xyz*rc,ti.select(H==2.,B*(1-rc)+s.F[6].xyz*rc,B)); r=ti.min((P-s.turn(e0)).norm(),(P-s.turn(e1)).norm()); rp=r/w*s.W
+                    et=ti.max(dt*.6,1e-7); T=(s.path(v,ti.min(t+et,1.),l*1.)-P)/ti.max(ti.min(et,1-t),1e-9); V=v3(1.,0.,0.); sp=0.
+                    if mode==1: V=(s.path(v+.004,t,l*1.)-P)/.004; sp=V.norm()/w*s.W
+                    A,B=s.F[0].xyz,s.F[1].xyz; H=s.F[6][3]; rc=s.F[5][3]; X0=s.F[3].xyz; e0=ti.select(H==1.,A*(1-rc)+s.F[6].xyz*rc,ti.select(H==2.,X0*(1-rc)+s.F[5].xyz*rc,A)); e1=ti.select(H==1.,X0*(1-rc)+s.F[5].xyz*rc,ti.select(H==2.,B*(1-rc)+s.F[6].xyz*rc,B)); ra=(P-s.turn(e0)).norm(); rb=(P-s.turn(e1)).norm(); rp=ti.min(ra,rb)/w*s.W; r=ra*rb/(ra+rb+1e-9)
                     a=ti.max(1+s.F[7][1]*s.weave(v,sp),.0); c=noise2(v2(v*3.1+s.F[2][3]*3.+l*7.,ti.log(r+1e-9)*1.15),17)*.75+noise2(v2(v*9.+l*3.,ti.log(r+1e-9)*2.6+s.F[2][3]),23)*.45; a*=ti.max(1+1.0*c,.10)*(.35+.65*ss(0.,.45,v))*(1-ss(.78,.98,z))
                     m=kap*w*T.norm()*dt*dv/(px*px)*a
                     if m>0:
                         if mode==0: s.putl(p,ti.min(m,2.))
-                        else: k=ti.exp(-(rp/(4.2*s.W/1920.+.7))**2)*tip; s.put(p,m*(1+2*k),s.shade(T,V,p)*(1-k)+k*(.9+2.2*ti.exp(-.25*s.getl(p)*s._ksh[None])))
+                        else: k=ti.exp(-(rp/(3.*s.W/1920.+.6))**2)*tip; s.put(p,m,s.shade(T,V,p)*(1-k)+k*(.9+2.2*ti.exp(-.25*s.getl(p)*s._ksh[None])))
     @ti.func
     def weave(s,v,sp): # 丝的疏密分级：只有在画面上隔得开的那一级看得见，拉远时疏密不变
         g=0.
@@ -125,19 +131,20 @@ class Core(Shot):
         at=lambda a,l,z:np.array([l*np.cos(np.radians(a)),l*np.sin(np.radians(a)),z*l]); d=arm(f); A=np.zeros(3); h=20*S_(1.,2.4,f); B=at(212+h+3*np.sin(.8*T),d*(1+.04*np.sin(1.1*T)),.22); D=at(-33-h+3*np.sin(.9*T+1),d,-.18); u=np.clip((T-24.1)/(SNAP-24.1),0,1); C=at(-33+27*u**1.6,d+.36*u**2.4,-.18+.10*u); return A,B,C,D
     def families(s,T,f,N):
         """这一刻的全部场线：每族 (F 的 8 行, 粗细的等级)。R 是束的粗细"""
-        A,B,C,D=s.quarks(T,f); d=arm(f); R=.30*d/.42; J=(A+B+D)/3; z=np.zeros(3); O=[]; row=lambda p,x:[*p,x]; q7=[.55*T,1.,.95,1.]
+        A,B,C,D=s.quarks(T,f); d=arm(f); R=.30*d/.42; J=(A+B+D)/3; z=np.zeros(3); O=[]; s.dots=[(A,1.),(B,1.)]; row=lambda p,x:[*p,x]; q7=[.55*T,1.,.95,1.]
         fam=lambda a,b,j,sd,y=.15,r=R,X=z,rh=1.,U=z,wd=0.,G=z,rec=0.,I=z,half=0,K=z,soft=0.:O.append(np.array([row(a,r),row(b,y),row(j,sd),row(X,rh),row(U,wd),row(G,rec),row(I,half),q7,row(K,0.),[soft,0.,0.,0.]],np.float32))
         fam(A,B,J,1.)
-        if T<=SNAP: u=np.clip((T-24.1)/(SNAP-24.1),0,1); X=J+(C-J)*.44; U=(C-J)/np.linalg.norm(C-J); L=np.linalg.norm(C-J); k=dict(y=.15+.75*u**1.3,r=R*(1-.35*u),X=X,rh=1-u**2.2,U=U,wd=.42*L,soft=.9*(1-u)); fam(A,C,J,1.,**k); fam(B,C,J,1.,**k)
+        if T<=SNAP: u=np.clip((T-24.1)/(SNAP-24.1),0,1); X=J+(C-J)*.44; U=(C-J)/np.linalg.norm(C-J); L=np.linalg.norm(C-J); k=dict(y=.15+.75*u**1.3,r=R*(1-.35*u),X=X,rh=1-u**2.2,U=U,wd=.42*L,soft=.9*(1-u)); fam(A,C,J,1.,**k); fam(B,C,J,1.,**k); s.dots+=[(C,1.),(X,u**9)]
         else:
             f0=s.f0; a,b,c,_=s.quarks(SNAP,f0); d0=arm(f0); R0=.30*d0/.42*.65; j0=(a+b+s.quarks(SNAP,f0)[3])/3; L=np.linalg.norm(c-j0); X=j0+(c-j0)*.44; U=(c-j0)/L; h=T-SNAP; rec=1-np.exp(-(h/.42)**1.25); go=N[NEAR]-c+np.array([-.1,.0,-.05]); m=E(27.0,32.,T); mv=go*m+np.array([0,.14,0])*np.sin(np.pi*m)
             D1=X+(D-X)*rec+(D-X)*.25*np.exp(-h/.5)*np.sin(h*7)*rec; Q1=c+mv; Q0=X+(c-X)*.45*rec+mv; k=dict(y=.90,X=X,rh=0.,U=U,wd=.42*L,rec=rec); rr=R0+(R-R0)*rec
-            k['K']=J; fam(a,c,j0,1.,r=rr,G=D1,I=A,half=1,**k); fam(b,c,j0,1.,r=rr,G=D1,I=B,half=1,**k)
-            if m<1: s.fade=1-E(.72,1.,m); fam(a,c,j0,1.,r=R0,G=Q0,I=Q1,half=2,**k); fam(b,c,j0,51.,r=R0,G=Q0,I=Q1,half=2,**k)
+            k['K']=J; fam(a,c,j0,1.,r=rr,G=D1,I=A,half=1,**k); fam(B,c,j0,1.,r=rr,G=D1,I=B,half=1,**k)
+            if m<1: s.fade=1-E(.72,1.,m); fam(a,c,j0,1.,r=R0,G=Q0,I=Q1,half=2,**k); fam(B,c,j0,51.,r=R0,G=Q0,I=Q1,half=2,**k)
+            s.dots+=[(X*(1-rec)+D1*rec,1.),(X*(1-rec)+Q0*rec,s.fade),(c*(1-rec)+Q1*rec,s.fade)] if m<1 else [(D1,1.)]
         s.mid=J
         if f>.9:
             for i in range(1,12):
-                q=[N[i]+turnz(.25*np.sin(.5*T+i))@v*(1+.08*np.sin(1.2*T+i*2.+k*1.9)) for k,v in enumerate(s.arm[i])]; g=sum(q)/3
+                q=[N[i]+turnz(.25*np.sin(.5*T+i))@v*(1+.08*np.sin(1.2*T+i*2.+k*1.9)) for k,v in enumerate(s.arm[i])]; g=sum(q)/3; s.dots+=[(v,1.) for v in q]
                 for k in range(3): fam(q[k],q[(k+1)%3],g,3.+i,r=.26)
         return O
     def grid(s,F,w):
@@ -152,7 +159,9 @@ class Core(Shot):
         if not T: return None,0
         x=o[:,np.r_[i,False]|np.r_[False,i]]; sz=np.clip(np.abs(x[None]-x[:,None]).max()+m,.01,1.3)*s.W; return np.concatenate(T).astype(np.float32),int(np.clip(sz/.8,24,2200))
     def frame(s,t,w):
-        T=s.shot['t0']+t; f=w/1e-15; F=min(f,20.); k=F/f; v=s.v
+        T=s.shot['t0']+t; f=w/1e-15
+        if f<.0011: return np.zeros((s.H,s.W,3),np.float32)      # 夸克入画以前：纯黑
+        F=min(f,20.); k=F/f; v=s.v
         if not hasattr(s,'f0'): s.f0=.8217
         N=s.cluster(T); s.fade=0.; fam=s.families(T,F,N); on=S_(.0011,.012,F)      # 从纯黑里进来：先是极淡的几缕
         ls=max(np.abs(N[:,2]).max()+.6,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.25*ls/F,.16,.62)) if F>1.6 else .62; e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e,kd=.75,ks=1.9,ks2=.8,amb=.016,rim=.20,ksh=1.)
@@ -161,13 +170,19 @@ class Core(Shot):
             v.clear(m)
             for q,g,nv in G:
                 if g is None: continue
-                v.F.from_numpy(q); h=1 if m else .5; g_=g if m else np.stack([g[::2,0],g[::2,1]*2],1).copy(); a=s.fade if q[6,3]==2 else 1.
+                v.F.from_numpy(q)
+                if q[6,3]: v.cut()
+                h=1 if m else .5; g_=g if m else np.stack([g[::2,0],g[::2,1]*2],1).copy(); a=s.fade if q[6,3]==2 else 1.
                 if a>0:
                     for l in range(3): v.sail(m,l,max(int(nv*h),16),len(g_),np.ascontiguousarray(g_),F,kap*a,tip)
             if m==0: v.accum()
         N=np.array(N); N[0]=s.mid; v.M.from_numpy(np.r_[np.c_[N,np.arange(12)%2],[[0,0,-99,0]]].astype(np.float32)); mk=.60*S_(.80,2.5,F)*(1+.8*S_(3.,9.,F))
         if mk>0: v.mlight(F,mk)
         ta,ra=v.tau.to_numpy(),v.rad.to_numpy(); c=np.zeros((s.H,s.W),np.float32); v.merge(c,ta,ra,F,mk,.95,.11*T); c*=1.25
+        if tip>0: # 尖：每个夸克上丝都收成一点，一两个像素大小，被侧光照亮
+            g=1.7*max(s.K,.45); y,x=np.mgrid[:s.H,:s.W]
+            for p,a in s.dots:
+                q=p[0]/F*s.W+s.W/2-.5; h=s.H/2-p[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(q-6*g),0),max(int(q+6*g)+2,0)); b=1.9*a*tip*min(on*1.3,1.)*np.exp(-((x[i,j]-q)**2+(y[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c=cv2.warpAffine(B(c),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=0.)
             a=S_(1200,4600,f); c=c*(1+3.2*S_(22,450,f))*(1-a)

@@ -95,6 +95,6 @@ if __name__=='__main__':
     for a,d,n,R in ((187.706,12.391,26000,.45),(186.45,12.95,9000,.3),(187.445,8.,18000,.5),(190.7,11.5,6000,.3)): add(lump(n,R,nearby.film(a,d,d=16.5),[1.,1.,1.6],2.3,int(a)),one,0)
     del w,pos,dens; z=ld(sys.argv[2]); B=nb(z); rot=lambda *a:Rot.from_euler('xyz',a).as_matrix(); L=z[2]; cc=lambda *a:np.array(a)*L
     for k,(M,c,g,H,off,ring,nc,est) in enumerate([(rot(.61,1.03,.37),cc(.13,.41,.27),1.5,18.,0.,(190.,245.,380.,470.),6,20e6),(rot(1.71,.43,2.1),cc(.63,.21,.77),2.4,15.,0.,(380.,470.,680.,840.),6,24e6),(rot(.31,2.03,1.2),cc(.33,.71,.47),3.4,13.,0.,(680.,840.,EDGE-9,EDGE),7,26e6),
-        (rot(2.1,.7,.9),cc(.83,.11,.37),2.0,14.,-190.,(0.,0.,600.,780.),1,8e6),(rot(.9,1.9,.2),cc(.23,.51,.87),3.2,13.,-420.,(0.,0.,950.,1100.),1,10e6),(rot(1.2,.2,1.7),cc(.43,.91,.07),3.0,14.,-200.,(600.,780.,950.,1100.),1,10e6)]):
+        (rot(2.1,.7,.9),cc(.93,.51,.67),2.0,14.,-190.,(0.,0.,600.,780.),1,8e6),(rot(.9,1.9,.2),cc(.23,.51,.87),3.2,13.,-420.,(0.,0.,950.,1100.),1,10e6),(rot(1.2,.2,1.7),cc(.43,.91,.07),3.0,14.,-200.,(600.,780.,950.,1100.),1,10e6)]):
         o=level(z,M,c,g,H,off,ring,nc,est); add(o,g*g/(B*2*H*nc),0 if k<3 else 2 if k==4 else 1)
     P=np.concatenate(P); j=np.random.default_rng(1).permutation(len(P)); np.savez(sys.argv[3],p=P[j].astype(np.float32),d=np.concatenate(D)[j],a=np.concatenate(A)[j],k=np.concatenate(K)[j],near=near.astype(np.float32),trail=trails[0],trail_w=trails[1]); print(len(P)/1e6,'百万点')
