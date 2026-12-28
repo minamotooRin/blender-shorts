@@ -102,7 +102,7 @@ class Pod: # 海豚：松散的箭头队形，三五头一伙，轮流跃出水�
     def pos(s,te,i): x,y,h=s.path(te); u=s.u[i]+1.1*np.sin(.55*te+s.q[i,0]); v=s.v[i]+.8*np.sin(.42*te+s.q[i,1])+.25*np.sin(1.3*te+s.q[i,3]); return x+np.cos(h)*u-np.sin(h)*v,y+np.sin(h)*u+np.cos(h)*v,h+.11*np.cos(.42*te+s.q[i,1])
     def leap(s,te,i): return np.sin(6.283*s.f[i]*te+s.q[i,2])      # 接近 1 时出水
     def depth(s,te,i): return s.z[i]*(1-.0*te)-(s.z[i]+.35)*sm(.45,1.,s.leap(te,i))
-class Band: # 一股小鱼：顺着水流拉成的长带，时粗时细，慢慢蜿蜒。到了节拍上从队首到队尾挨个一侧身，整条带子亮起一道波
+class Band: # 一股小鱼：顺着水流拉成的长带，时粗时细，慢慢蜿蜒。到了节拍上从队首到队尾挨个一侧身，整条带子亮起一道波；两道波之间也一直看得见，不会整条暗掉
     def __init__(s,at,Ta,h,L,w,n,seed,g):
         r=np.random.default_rng(seed+90); s.p=np.asarray(at,float)+off(Ta); s.Ta,s.h,s.L,s.w,s.g=Ta,np.radians(h),L,w,g; q=r.random((n*3,2)); c=.5+.5*np.sin(q[:,0]*r.uniform(17,23)+r.uniform(0,6))*np.sin(q[:,0]*r.uniform(7,9)+r.uniform(0,6)); q=q[c+.35*r.random(n*3)>.42][:n]; s.s=q[:,0]; n=len(q); s.lat=np.clip(r.normal(0,1,n),-2.4,2.4); s.a=r.uniform(0,6.28,(n,3)); s.b=np.minimum(r.pareto(2.,n)*.7+.3,5); s.z=np.clip(r.gamma(2.5,1.8,n),.8,16); s.f=r.uniform(.6,1.4,6); s.am=r.uniform(.5,1.,8)*np.where(np.arange(8)%2,1,-1)
     def line(s,q,T): # 带子的中线与宽度，q：从队首往后多少（0-1）
@@ -110,7 +110,7 @@ class Band: # 一股小鱼：顺着水流拉成的长带，时粗时细，慢慢
     def draw(s,T,cue):
         o=[]; cq=T-cue[:,None]-s.s*.62-.05*np.sin(s.a[:,2])
         for k in range(5): # 每条鱼身后留一小段正在熄灭的光，连成细丝
-            e=(k+(s.a[:,1]*3.7)%1)*.30/s.L; u,v,w=s.line(s.s+e,T-.05*k); v=v+w*(s.lat+.12*np.sin(2.1*T+s.a[:,0]))+(s.am[:len(cue),None]*.5*(1+np.tanh((cq-.25)/.28))).sum(0)*.55; c=np.maximum(cq-.06*k+.03,0); f=((1-np.exp(-c/.12))*np.exp(-c/.36)).max(0); o.append((s.p[0]+np.cos(s.h)*u-np.sin(s.h)*v,s.p[1]+np.sin(s.h)*u+np.cos(s.h)*v,s.b*s.g*(.030+1.30*f)*np.exp(-k*.38),s.z))
+            e=(k+(s.a[:,1]*3.7)%1)*.30/s.L; u,v,w=s.line(s.s+e,T-.05*k); v=v+w*(s.lat+.12*np.sin(2.1*T+s.a[:,0]))+(s.am[:len(cue),None]*.5*(1+np.tanh((cq-.25)/.28))).sum(0)*.55; c=np.maximum(cq-.06*k+.03,0); f=((1-np.exp(-c/.16))*np.exp(-c/.80)).max(0); o.append((s.p[0]+np.cos(s.h)*u-np.sin(s.h)*v,s.p[1]+np.sin(s.h)*u+np.cos(s.h)*v,s.b*s.g*(.26+.78*f)*np.exp(-k*.38),s.z))
         return [np.concatenate(x) for x in zip(*o)],f
 class Ball: # 饵球：几千条鱼绕着一个中心转，中间密得发黑，侧身的一面映着月光；猎手一次次穿过，鱼群让开一道口子又合上
     def __init__(s,at,Ta,R,n,seed,T0):
