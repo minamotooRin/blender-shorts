@@ -1,7 +1,7 @@
 """母与子：月夜的小笠原海面，从天顶正下看。样张 s16_whales.py 是定稿，画面宽 28.5 米那一刻与它一致；这里让鲸游动、海浪起伏、尾迹生长、母鲸换一次气。
 俯视加平行投影，每个像素只有一条竖直视线，折射、吸收、焦散和倒影都直接算出，没有随机噪点。"""
 import os, sys, numpy as np, cv2, scipy.fft as sf, taichi as ti; from numba import njit, prange
-from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import Tex, band2; from shortkit.raster import Depth, height, bary, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
+from shortkit import tix, lens, lumen; from shortkit.stage import Shot, fine; from shortkit.noise import Tex, band2; from shortkit.raster import Depth, height, bary, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
 import humpback as hb, whale_motion as wm; from humpback import ROOT; from gaze import Gaze; from barnacles import Barnacles
 LOOK={'whales':{'ev':.55,'contrast':1.15,'sat':1.}}
 SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz','deps':['shots/stills/s14_eye.py','shots/2_whale/eyeskin.py']},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/stills/s16_whales.py','shots/2_whale/humpback.py','shots/2_whale/whale_motion.py']}}
@@ -39,7 +39,7 @@ def at(a,x,y,o): # 双线性取值；x,y 为像素坐标，超出取边缘
 @ti.data_oriented
 class Whales(Shot):
     def setup(s):
-        lumen.init(); W,H=s.W,s.H; s.SS=2 if W<=1920 and s.ctx.q>=1 else 1; s.w2,s.h2=W*s.SS,H*s.SS; s.T_=Tex(1024,8,8); s.TX=tix.field(np.stack(s.T_.t)); s.tr=wm.tref(s.ctx.film)
+        lumen.init(); W,H=s.W,s.H; s.SS=2 if fine(W,1920) and s.ctx.q>=1 else 1; s.w2,s.h2=W*s.SS,H*s.SS; s.T_=Tex(1024,8,8); s.TX=tix.field(np.stack(s.T_.t)); s.tr=wm.tref(s.ctx.film)
         # 海浪：定稿样张的风浪谱，按深水色散关系各自前进；低清预览时裁掉高频
         kx,ky=np.meshgrid(np.fft.rfftfreq(3840,TW/3840)*2*np.pi,np.fft.fftfreq(2160,TW/3840)*2*np.pi); k=np.hypot(kx,ky); wa=np.arctan2(ky,kx); r3=np.random.default_rng(12); s.q=1 if W>=1500 else 2; s.nx,s.ny=3840//s.q,2160//s.q
         cut=lambda F:np.concatenate([F[:s.ny//2],F[-(s.ny//2):]])[:,:s.nx//2+1]/s.q**2

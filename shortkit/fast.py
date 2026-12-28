@@ -1,4 +1,4 @@
-"""提速用的公共小工具：大半径高斯、一遍算完的统一成像。只换算法，不换画面；与原来写法的差见 films/duishi/films/duishi/tools/bench.py --diff，远小于成片 10 比特的一级。"""
+"""提速用的公共小工具：大半径高斯、一遍算完的统一成像。只换算法，不换画面；与原来写法的差见 films/duishi/tools/bench.py --diff，远小于成片 10 比特的一级。"""
 import functools, numba, numpy as np, cv2
 from numba import njit, prange
 def _fold(i,n,edge): # 画外的行列号按镜像折回来

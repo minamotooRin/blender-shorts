@@ -1,11 +1,11 @@
 """冠鲸藤壶：成簇长在鲸的头部，从开口伸出羽状蔓足滤食。皮肤一段和母子一段共用（画面宽 9 米以内），叠在鲸的画面上。
 依据：冠鲸藤壶直径约 2 到 6 厘米，灰白的外壳由六块壳板围成，表面是一道道向外分叉的棱；开口里是灰紫色的软膜。画面单位厘米，原点在鲸眼。"""
 import numpy as np, taichi as ti
-from shortkit import lens; from shortkit.relief import *
+from shortkit import lens; from shortkit.stage import fine; from shortkit.relief import *
 @ti.data_oriented
 class Barnacles:
     def __init__(s,W,H):
-        s.W,s.H=W,H; s.R=Relief(W,H,2 if W<=2000 else 1); s.o=ti.Vector.field(4,ti.f32,(H,W)); s.g=ti.field(ti.f32,(H,W)); s.lit=ti.field(ti.f32,(H,W)); g=np.random.default_rng(41); B=[]
+        s.W,s.H=W,H; s.R=Relief(W,H,2 if fine(W,2000) else 1); s.o=ti.Vector.field(4,ti.f32,(H,W)); s.g=ti.field(ti.f32,(H,W)); s.lit=ti.field(ti.f32,(H,W)); g=np.random.default_rng(41); B=[]
         # 簇：中间几只老的挤在一起、互相压着，外围零星几只小的；大小按长尾分布，多数偏小
         for cx,cy,k,sp in ((-25.5,-10.5,11,2.3),(34.,-17.,17,4.0),(-47.,20.,6,3.2),(19.,24.,4,2.0),(61.,9.,12,4.4),(24.3,-5.9,1,.1),(-23.8,13.6,1,.1),(31.,6.,2,1.),(-35.,-25.,3,1.6),(-70.,-14.,9,3.4),(3.,-31.,5,2.0)):
             t=0; q=0; an=g.uniform(0,3.14); st=np.array([1.55,.62]) if k>3 else np.ones(2)

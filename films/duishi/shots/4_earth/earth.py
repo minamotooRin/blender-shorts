@@ -2,7 +2,7 @@
 样张 s22_earth.py 是定稿：画面宽 2.37e7 米时与它一致。贴近时云、海、陆补上更细的倍频（以地面为锚，推拉时不滑动、不闪烁）。
 陆地颜色 NASA Blue Marble，城市灯光 NASA Black Marble 2016，岛屿轮廓取自真实地形；云、雷暴和气辉波纹由程序生成。"""
 import os, sys, importlib.util, numpy as np, cv2, taichi as ti
-from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import band2
+from shortkit import tix, lens, lumen; from shortkit.stage import Shot, fine; from shortkit.noise import band2
 from island import Isles, KL, town, swell_clock; from thunder import Thunder; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, noise3, fbm2, fbm2l, fbm3, ridge2, tex2c, worley2, rot2, rnd2
 LOOK={'storm':[[0,{'ev':1.05,'contrast':1.13,'sat':1.}],[6.2,{'ev':.95,'contrast':1.13,'sat':1.}]],'airglow':[[0,{'ev':.95,'contrast':1.13,'sat':1.}],[3.8,{'ev':.75,'contrast':1.12,'sat':1.}]],'earth':{'ev':.7,'contrast':1.12,'sat':1.}}
 SIMS={'ocean_flow':{'script':'sims/ocean_flow.py','args':['{cache}/ocean_flow.npz'],'makes':'ocean_flow.npz'},'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/island_raw.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem','island_raw']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'},'island_raw':{'script':'tools/fetch_island.py','args':[],'makes':'island_raw.npz','needs':['chichijima_dem']}}
@@ -69,7 +69,7 @@ class Earth(Shot,Isles):
         cy=[(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CYC]; s.nc=len(cy); s.cy=tix.field(np.array(cy),True); s.cl=tix.field(np.array([(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CLR]),True)
         cells=[(*vec(a_,o_),k/6371.,1.) for a_,o_,k,_ in FAR]+[(*vec(a_,o_),k/6371.,0.) for a_,o_,k in LOCAL]; s.nf=len(FAR); s.ncell=len(cells); s.cell=tix.field(np.array(cells),True)
         s.famp=np.array([x[3] for x in FAR]+[1.]*len(LOCAL),np.float32); s.fl=flashes(s.ncell,s.T3-3,s.T3+30,77); s.flash=ti.Vector.field(4,ti.f32,s.ncell)
-        s.SS=2 if c.q>=1 and s.W<=2560 else 1; s.th=Thunder(W,H,s.T3)
+        s.SS=2 if c.q>=1 and fine(s.W,2560) else 1; s.th=Thunder(W,H,s.T3)
         r=np.random.default_rng(9); s.stars=[]
         for k in range(9): n=9000; u=r.random(n)[:,None]; s.stars.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((lens.C(1.15,.85,.60)*(1-u)+lens.C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
     # ---------- 与样张相同的噪声 ----------

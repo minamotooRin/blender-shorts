@@ -79,6 +79,8 @@ class Inner:
     def real(s,T): return s.c.inv(T)      # 脚本时刻 → 全片秒数
     def width(s,T): return s.f.width(s.real(T))
     def when(s,w): return s.f.when(w)      # 画面宽到 w 米的全片秒数
+def fine(W,most): # 每个像素横竖各取几个点。画幅超过 most 时默认只取一个，省时省显存；--super 时大画幅也取两个，水面高光、海浪这类细碎的东西更稳
+    return W<=most or os.environ.get('SHORTS_SUPER')=='1'
 class Ctx:
     """一次渲染的环境：画幅、帧率、缓存和数据目录、质量"""
     def __init__(s,film,W,H,fps,q=1.): s.film,s.W,s.H,s.fps,s.q=film,W,H,fps,q; s.cache=paths.cache(film.dir.name); s.data=Path(os.environ.get('SHORTS_DATA',film.dir/'data')); s.K=W/1920

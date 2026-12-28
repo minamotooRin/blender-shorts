@@ -17,4 +17,10 @@ say 进程数与总速度，1080p; $PY new/$T --repo "$D/new" --curve 8,12,16,20
 say 进程数与总速度，4K; $PY new/$T --repo "$D/new" --res 3840x2160 --fps 120 --curve 8,12,16 --secs 30
 say 一格的时间花在哪; for r in 1920x1080 3840x2160; do $PY new/$T --repo "$D/new" --prof --gpu 0,1,2,3 --res $r --n 2 --keys foam_storm,landing,skin,migration,eye,island,localgroup,coma,arms,galaxy,universe,wall_void; done
 say 4K120，改后; p=$(smi gpu_4k.csv); $PY new/$T --gpu 0,1,2,3,0,1,2,3,0,1,2,3 --res 3840x2160 --fps 120 --n 2 --limit 420 --repo "$D/new" --out bench_4k_new.json; use $p gpu_4k.csv
+say 4K 每像素四个点; SHORTS_SUPER=1 $PY new/$T --repo "$D/new" --gpu 0,1,2,3 --res 3840x2160 --fps 120 --n 2 --limit 420 --keys whales,skin,ocean,storm,airglow,moon,island,migration,earth
+say 同一时刻，1080p 对 4K; $PY new/films/duishi/tools/check_specs.py --gpu $G16 --shots "$D/specs"
+say 4K120 实渲两秒，再比两种压制; R="$PY new/films/duishi/render.py --res 3840x2160 --fps 120 --range 214-216 --out $D/enc"; FF=$($PY -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())'); rm -rf enc
+time $R --frames all --gpu 0,1,2,3,0,1,2,3,0,1,2,3 2>&1 | tail -1
+for e in "x265 4" "x265 16" "nvenc 16" "nvenc 20"; do set -- $e; t=$(date +%s%3N); $R --gpu 0 --assemble --encoder $1 --crf $2 > enc.log 2>&1 || tail -3 enc.log; f=$(ls enc/*.mp4 | grep -v _q | head -1); mv "$f" enc/$1_$2_q.mp4; echo "$1 $2：$(( ($(date +%s%3N)-t)/100 )) 个 0.1 秒，$(du -m enc/$1_$2_q.mp4 | cut -f1) MB"; done
+for e in x265_16 nvenc_16 nvenc_20; do $FF -hide_banner -i enc/${e}_q.mp4 -i enc/x265_4_q.mp4 -lavfi '[0][1]libvmaf=n_threads=16:n_subsample=4:feature=name=psnr' -f null - 2>&1 | grep -i 'vmaf score' | sed "s/^.*VMAF/$e VMAF/"; $FF -hide_banner -i enc/${e}_q.mp4 -i enc/x265_4_q.mp4 -lavfi psnr -f null - 2>&1 | grep -o 'PSNR y.*'; done
 say 完

@@ -15,7 +15,8 @@ def zoomblur(a,ratio,n=None):
     """快门打开期间画面宽度放大了 ratio 倍：对不同放大率的画面求平均。平行投影下这就是准确的变焦模糊"""
     h,w=a.shape[:2]; L=np.log(ratio); m=abs(L)*w/2
     if m<.35: return a
-    n=n or int(np.clip(np.ceil(m/1.6),2,24)); return fast.zoom(a,np.exp(((np.arange(n)+.5)/n-.5)*L))
+    n=n or int(np.clip(np.ceil(m/1.6),2,24*max(w/1920,1)));      # 大画幅的拖影按像素算更长，叠的次数跟着加
+    return fast.zoom(a,np.exp(((np.arange(n)+.5)/n-.5)*L))
 _stars=lambda img,x,y,c,s:fast.stars(img,*[np.ascontiguousarray(v,np.float32) for v in (x,y,c,s)])
 def stars(img,x,y,c,s=.62):
     """画点光源。x,y 为像素坐标（可为小数），c (n,3) 为总光通量，s 为像差圆半径（像素）。总光通量与位置无关，移动时不闪烁"""
