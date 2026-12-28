@@ -5,7 +5,7 @@
 两亿多秒差距以外是普通的随机模拟；距离按对数收短，结构画大到 1.5、2.4、3.4 倍，否则全是比像素还细的绒毛。碗壁后面还有两层更远、更暗、更红的网。
 粒子之间按初始格点插值，近看也有连续的薄片和细丝。
 用法 python cosmos_points.py 受约束模拟.npz 普通模拟.npz 输出.npz
-输出：p 列为 x、y、z（兆秒差距，太阳为原点，右、上、朝镜头）；d 为 log10 密度；a 为每个点代表多大一块面积；k 为所在层；near 为碗底中央的平面表；trail 为流痕：每段 25 个点，顺着流的方向，trail_w 为亮度、离汇聚处多近、线距"""
+输出：p 列为 x、y、z（兆秒差距，太阳为原点，右、上、朝镜头）；d 为 log10 密度；a 为每个点代表多大一块面积；k 为所在层；near 为碗底中央的平面表；flow 为本动速度流的三维表"""
 import sys,time; from pathlib import Path; sys.path.insert(0,str(Path(__file__).resolve().parent)); import numpy as np, nearby, scipy.fft as sf; from numba import njit,prange; from scipy.spatial.transform import Rotation as Rot
 RS=800.; EDGE=np.pi/2*RS
 @njit(fastmath=True)
@@ -61,62 +61,16 @@ def LK(T,x,y):
     o=np.empty(len(x),np.float32)
     for i in prange(len(x)): o[i]=look(T,x[i],y[i])
     return o
-@njit(fastmath=True)
-def bi(F,x,y): # 画面上的流向；F 每格 2.5 Mpc
-    n=F.shape[0]; u=min(max(x/2.5+n//2,0.),n-1.001); v=min(max(y/2.5+n//2,0.),n-1.001); i=int(u); j=int(v); f=u-i; g=v-j; a=(F[i,j]*(1-f)+F[i+1,j]*f)*(1-g)+(F[i,j+1]*(1-f)+F[i+1,j+1]*f)*g; return a[0],a[1]
-@njit(fastmath=True)
-def near(Q,H,NX,x,y,d,skip,n0): # 附近 d 以内有没有别的线（skip 以后的点是自己刚走过的，不算）
-    c=int(d/1.)+1; i=int(x+160); j=int(y+160)
-    for a in range(max(i-c,0),min(i+c+1,320)):
-        for b in range(max(j-c,0),min(j+c+1,320)):
-            k=H[a,b]
-            while k>=0:
-                if not (n0<=k and k>=skip) and (Q[k,0]-x)**2+(Q[k,1]-y)**2<d*d: return True
-                k=NX[k]
-    return False
-@njit
-def even(F,D,RD,seed,cap=1200000):
-    """疏密均匀的流线（Jobard、Lefer 1997 的做法）：一条线走到离别的线太近就停，所以哪里都不会挤成一片。从疏到密分几级，密的一级只填疏的一级留下的空"""
-    np.random.seed(seed); Q=np.empty((cap,2)); NX=np.empty(cap,np.int64); H=np.full((320,320),-1); m=0; S=[]; h=.4
-    for l in range(len(D)):
-        d,R=D[l],RD[l]
-        for q in range(int(60*(R/d)**2)):
-            r=R*np.sqrt(np.random.random()); a=6.2832*np.random.random(); x0,y0=r*np.cos(a),r*np.sin(a)
-            if near(Q,H,NX,x0,y0,d,cap,cap): continue
-            T=np.empty((1600,2)); n=0; B=np.empty((800,2)); nb=0; n0=m
-            for sg in (-1,1):
-                x,y=x0,y0
-                for i in range(800):
-                    u,v=bi(F,x,y); s=np.sqrt(u*u+v*v)
-                    if s<.18: break
-                    u2,v2=bi(F,x+sg*h*.5*u/s,y+sg*h*.5*v/s); s2=np.sqrt(u2*u2+v2*v2)+1e-9; x+=sg*h*u2/s2; y+=sg*h*v2/s2
-                    if x*x+y*y>158*158 or near(Q,H,NX,x,y,d*.52,cap,cap): break
-                    if sg<0: B[nb]=(x,y); nb+=1
-                    else: T[n]=(x,y); n+=1
-            if (n+nb)*h<3.2*d: continue
-            P=np.empty((n+nb+1,2)); 
-            for i in range(nb): P[i]=B[nb-1-i]
-            P[nb]=(x0,y0); P[nb+1:]=T[:n]
-            for i in range(len(P)):
-                if m>=cap: break
-                Q[m]=P[i]; a=int(P[i,0]+160); b=int(P[i,1]+160); NX[m]=H[a,b]; H[a,b]=m; m+=1
-            S.append((P,l))
-    return S
-def flows(X,dens,L,n=125,R=118.,sm=5.):
-    """本动速度流：近处物质的引力把星系往哪里带。取以我们为中心、半径 R 的球里的密度起伏，平滑后解出位移场（线性理论，与速度成正比），整片的平移另按实测定。
-    流痕是这个流场在我们这一层（深度零附近）里的流线，切成一段段彗星似的笔触：头朝着去的方向，尾渐渐没掉。拉尼亚凯亚是顺着流走、最后汇到矩尺座–半人马一带的那片区域，只由走向看出来，不画边界，也不分两种颜色。
-    返回 每段 25 个点的路径，和每段的 亮度、离汇聚处多近、所在那一级的线距"""
+def flows(X,dens,L,n=125,R=160.,sm=5.):
+    """本动速度流：近处物质的引力把星系往哪里带。取以我们为中心、半径 R 的球里的密度起伏，平滑后解出位移场（线性理论里与速度成正比），整片的平移另按实测的方向定。
+    拉尼亚凯亚是顺着流走、最后汇到矩尺座–半人马一带的那片区域，只由走向看出来，不画边界。
+    返回一张三维表：横竖各 -200 到 200、每 5 兆秒差距一格，深度 -150 到 50、每 10 一格；单位取成全场中位数为 1，约合每秒 500 公里"""
+    from scipy.ndimage import map_coordinates as mc
     c=L/n; h=np.histogramdd((X-nearby.MID+L/2)%L,bins=n,range=[[0,L]]*3)[0].astype(np.float32); h=h/h.mean()-1; g=(np.arange(n)+.5)*c-L/2; G=[g+m for m in nearby.MID]; r=np.sqrt(G[0][:,None,None]**2+G[1][None,:,None]**2+G[2][None,None,:]**2)
     k=[2*np.pi*np.fft.fftfreq(n,c),2*np.pi*np.fft.fftfreq(n,c),2*np.pi*np.fft.rfftfreq(n,c)]; k2=k[0][:,None,None]**2+k[1][None,:,None]**2+k[2][None,None,:]**2; h=sf.irfftn(sf.rfftn(h)*np.exp(-k2*sm*sm/2),s=h.shape); h=np.minimum(h,4.)*(1-np.clip((r-R+20)/40,0,1)); k2[0,0,0]=1; hk=sf.rfftn(h); hk[0,0,0]=0
-    U=np.stack([sf.irfftn(1j*q*hk/k2,s=h.shape) for q in (k[0][:,None,None],k[1][None,:,None],k[2][None,None,:])],-1); from scipy.ndimage import map_coordinates as mc; at=lambda P:np.stack([mc(U[...,a],((P-nearby.MID+L/2)/c-.5).T,order=1,mode='nearest') for a in range(3)],-1)      # 位移 ψ=ik δ/k²
-    ga=.6*nearby.P['norma']+.4*nearby.P['centaurus']; U+=ga/np.linalg.norm(ga)*3.2-at(np.zeros((1,3)))[0]      # 整片的平移由更远处的物质决定，这个小范围算不出来，按实测定：银河正朝巨引源那边走
-    q=(np.arange(131)-65)*2.5; x,y=np.meshgrid(q,q,indexing='ij'); F=sum(np.exp(-(z/9.)**2)*at(np.stack([x.ravel(),y.ravel(),np.full(x.size,-4.+z)],-1))[:,:2] for z in (-12.,-8.,-4.,0.,4.,8.,12.)).reshape(131,131,2)/sum(np.exp(-(z/9.)**2) for z in (-12.,-8.,-4.,0.,4.,8.,12.)); print('银河处的流向',at(np.zeros((1,3)))[0].round(1),'；汇聚处',ga.round(0))
-    S=even(F.astype(np.float64),np.array([9.,4.5,2.25,1.15]),np.array([155.,150.,105.,55.]),11); r=np.random.default_rng(6); T,W=[],[]
-    for P,l in S:
-        d=(9.,4.5,2.25,1.15)[l]; a=np.r_[0,np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))]; s=-r.uniform(0,3)*d; b=np.exp(r.normal(-.1,.45))
-        while s<a[-1]-d:
-            e=s+d*r.uniform(4.,9.); u=np.linspace(max(s,0),min(e,a[-1]),25); p=np.stack([np.interp(u,a,P[:,i]) for i in (0,1)],-1); T.append(np.c_[p,np.full(25,-4.)]); m=p[12]; v=np.linalg.norm(m-ga[:2]); q=np.hypot(*m); W.append((b*np.exp(r.normal(0,.35))*(1-np.clip((q-70)/85,0,1))**1.3*np.clip((np.hypot(*(m-nearby.V[0][0][:2]))-46)/30,0,1)*(.65+.5*np.exp(-(v/50)**2)),np.exp(-(v/42.)**2),d)); s=e-d*r.uniform(.3,1.6)
-    print('流线',len(S),'条，笔触',len(T),'段'); return np.array(T,np.float32),np.array(W,np.float32)
+    U=np.stack([sf.irfftn(1j*q*hk/k2,s=h.shape) for q in (k[0][:,None,None],k[1][None,:,None],k[2][None,None,:])],-1); at=lambda P:np.stack([mc(U[...,a],((P-nearby.MID+L/2)/c-.5).T,order=1,mode='nearest') for a in range(3)],-1)      # 位移 ψ=ik δ/k²
+    ga=.6*nearby.P['norma']+.4*nearby.P['centaurus']; bulk=ga/np.linalg.norm(ga)*3.2-at(np.zeros((1,3)))[0]      # 整片的平移由更远处的物质决定，这个小范围算不出来，按实测定：银河正朝巨引源那边走
+    q=np.arange(81)*5.-200; z=np.arange(21)*10.-150; F=(at(np.stack(np.meshgrid(q,q,z,indexing='ij'),-1).reshape(-1,3))+bulk).reshape(81,81,21,3); m=np.median(np.linalg.norm(F[24:57,24:57,13:17],axis=-1)); print('银河处的流向',(at(np.zeros((1,3)))[0]+bulk).round(1),'；汇聚处',ga.round(0),'；中位数',m.round(2)); return (F/m).astype(np.float32)
 if __name__=='__main__':
     ld=lambda f:(lambda z:(z['pos'],z['dens'],float(z['L'])))(np.load(f)); w=ld(sys.argv[1]); pos,dens,L=w; O=L/2-nearby.MID; P,D,A,K=[],[],[],[]      # O：太阳在盒子里的位置
     def add(o,area,k,mult=None): P.append(o[:,:3]); D.append(o[:,3].astype(np.float16)); A.append((np.full(len(o),area) if mult is None else area/mult).astype(np.float32)); K.append(np.full(len(o),k,np.int8))
@@ -128,7 +82,7 @@ if __name__=='__main__':
     Q,DQ=np.array(Q,np.float32),np.array(DQ,np.float32); print('微调平均 %.1f Mpc；模拟里没长到位、另补一团的：'%np.linalg.norm(DQ,axis=1).mean(),miss); s0=np.zeros((len(X),1),np.float32); dx=np.zeros_like(X)
     for c,d in zip(Q,DQ): i=np.where((np.abs(X-c)<27).all(1))[0]; g=np.exp(-((X[i]-c)**2).sum(1)/(2*9.**2))[:,None]; s0[i]+=g; dx[i]+=g*d
     X+=dx/np.maximum(s0,1); w=((X+O).astype(np.float32),dens,L); del dx,s0
-    trails=flows(X,dens,L)
+    flow=flows(X,dens,L)
     q=(np.hypot(X[:,0],X[:,1])<5)&(np.abs(X[:,2])<30); print('银河周围五兆秒差距内的粒子',q.sum())
     nc=5; o=level(w,np.eye(3),O,1.,22.,0.,(0.,0.,190.,245.),nc,130e6,own=True); r=np.hypot(o[:,0],o[:,1])
     m=6*np.clip((62/np.maximum(r,1))**1.58,1/6,1); x,y=o[:,0],o[:,1]; e=1-np.clip((r-80)/70,0,1); hw=LK(TAB[1],x,y); T=2*hw+64*e*e*(3-2*e); add(o,1/(nb(w)*44.*(T/44.)**.55*nc),0,m)
@@ -141,4 +95,4 @@ if __name__=='__main__':
     for k,(M,c,g,H,off,ring,nc,est) in enumerate([(rot(.61,1.03,.37),cc(.13,.41,.27),1.5,18.,0.,(190.,245.,380.,470.),6,20e6),(rot(1.71,.43,2.1),cc(.63,.21,.77),2.4,15.,0.,(380.,470.,680.,840.),6,24e6),(rot(.31,2.03,1.2),cc(.33,.71,.47),3.4,13.,0.,(680.,840.,EDGE-9,EDGE),7,26e6),
         (rot(2.1,.7,.9),cc(.93,.51,.67),2.0,14.,-190.,(0.,0.,600.,780.),1,8e6),(rot(.9,1.9,.2),cc(.23,.51,.87),3.2,13.,-420.,(0.,0.,950.,1100.),1,10e6),(rot(1.2,.2,1.7),cc(.43,.91,.07),3.0,14.,-200.,(600.,780.,950.,1100.),1,10e6)]):
         o=level(z,M,c,g,H,off,ring,nc,est); add(o,g*g/(B*2*H*nc),0 if k<3 else 2 if k==4 else 1)
-    P=np.concatenate(P); j=np.random.default_rng(1).permutation(len(P)); np.savez(sys.argv[3],p=P[j].astype(np.float32),d=np.concatenate(D)[j],a=np.concatenate(A)[j],k=np.concatenate(K)[j],near=near.astype(np.float32),trail=trails[0],trail_w=trails[1]); print(len(P)/1e6,'百万点')
+    P=np.concatenate(P); j=np.random.default_rng(1).permutation(len(P)); np.savez(sys.argv[3],p=P[j].astype(np.float32),d=np.concatenate(D)[j],a=np.concatenate(A)[j],k=np.concatenate(K)[j],near=near.astype(np.float32),flow=flow); print(len(P)/1e6,'百万点')

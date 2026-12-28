@@ -3,12 +3,13 @@
 陆地颜色 NASA Blue Marble，城市灯光 NASA Black Marble 2016，岛屿轮廓取自真实地形；云、雷暴和气辉波纹由程序生成。"""
 import os, sys, importlib.util, numpy as np, cv2, taichi as ti
 from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import band2
-from island import Isles, lamps; from thunder import Thunder; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, noise3, fbm2, fbm2l, fbm3, ridge2, tex2c, worley2, rot2, rnd2
+from island import Isles, KL, town, swell_clock; from thunder import Thunder; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, noise3, fbm2, fbm2l, fbm3, ridge2, tex2c, worley2, rot2, rnd2
 LOOK={'storm':[[0,{'ev':1.05,'contrast':1.13,'sat':1.}],[6.2,{'ev':.95,'contrast':1.13,'sat':1.}]],'airglow':[[0,{'ev':.95,'contrast':1.13,'sat':1.}],[3.8,{'ev':.75,'contrast':1.12,'sat':1.}]],'earth':{'ev':.7,'contrast':1.12,'sat':1.}}
-SIMS={'ocean_flow':{'script':'sims/ocean_flow.py','args':['{cache}/ocean_flow.npz'],'makes':'ocean_flow.npz'},'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'}}
+SIMS={'ocean_flow':{'script':'sims/ocean_flow.py','args':['{cache}/ocean_flow.npz'],'makes':'ocean_flow.npz'},'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/island_raw.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem','island_raw']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'},'island_raw':{'script':'tools/fetch_island.py','args':[],'makes':'island_raw.npz','needs':['chichijima_dem']}}
 RE=6.371e6; rad=np.radians; PREF=2*1.86/3840          # 定稿样张里一个超采样像素对应的长度（地球半径为 1）
 CLEAR=[float(np.log(x)) for x in (2.4e4,1.5e5)]      # 海的纹理一段：画面窄于前者（米）时海上没有云，宽到后者云就齐了。取对数
 WIDE=16./6371      # 画外多算多宽一圈云：影子最长 12 公里
+v3t=ti.types.vector(3,ti.f32)
 def vec(lat,lon): lat,lon=rad(lat),rad(lon); return np.array([np.cos(lat)*np.cos(lon),np.cos(lat)*np.sin(lon),np.sin(lat)])
 c0=vec(27.05,142.15); east=vec(0,232.15); north=np.cross(c0,east)
 def toward(az,alt): return np.cos(rad(alt))*(np.sin(rad(az))*east+np.cos(rad(az))*north)+np.sin(rad(alt))*c0
@@ -63,7 +64,7 @@ class Earth(Shot,Isles):
             if os.path.exists(p): break
         else: sys.exit('缺少夜景数据：请把 NASA 的 BlackMarble_2016_3km_gray.jpg 放进 '+str(c.data)+'，见 data/README.md')
         l=cv2.imread(p,cv2.IMREAD_UNCHANGED); l=l[...,:3].max(-1) if l.ndim==3 else l; l=l.astype(np.float32)/np.iinfo(l.dtype).max; s.li=Mip(np.clip((l-.016)/.984,0,1)**1.5,6)
-        s.isles_setup(c.cache); s.lm=lamps(); z=np.load(c.cache/'ocean_flow.npz'); s.of=tix.field(np.stack([z['d'][0],z['d'][1],z['w'].astype(np.float32)],-1),True)
+        s.isles_setup(c.cache,1); s.ti0=f.key['storm']['t0']-f.key['island']['t0']; z=np.load(c.cache/'ocean_flow.npz'); s.of=tix.field(np.stack([z['d'][0],z['d'][1],z['w'].astype(np.float32)],-1),True)
         s.clo=ti.field(ti.f32,(H,W)); s.cg=ti.field(ti.f32,(H,W)); s.cw=ti.field(ti.f32,(W//2,W//2)); s.aux1=ti.Vector.field(3,ti.f32,(H,W)); s.hz=ti.field(ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W)); s.chk=ti.Vector.field(4,ti.f32,(H,W) if s.CHECK else (1,1))
         cy=[(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CYC]; s.nc=len(cy); s.cy=tix.field(np.array(cy),True); s.cl=tix.field(np.array([(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CLR]),True)
         cells=[(*vec(a_,o_),k/6371.,1.) for a_,o_,k,_ in FAR]+[(*vec(a_,o_),k/6371.,0.) for a_,o_,k in LOCAL]; s.nf=len(FAR); s.ncell=len(cells); s.cell=tix.field(np.array(cells),True)
@@ -163,7 +164,7 @@ class Earth(Shot,Isles):
         return v4(col[0],col[1],col[2],.35*c3*ss(1.1e5,2.6e4,wid))
     # ---------- 着色 ----------
     @ti.kernel
-    def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32,out:ti.f32,mg:ti.f32):
+    def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32,out:ti.f32,mg:ti.f32,wt:ti.f32,nm:v3t,lk:v3t):
         E=E_; N=N_; C0=C0_; Su=S_; Mo=M_; Mp=B_; hv=(Mo+C0).normalized(); hs=(Su+C0).normalized(); sl=v2(Su.dot(E),Su.dot(N)); ml=v2(Mo.dot(E),Mo.dot(N)); sn=sl.normalized(); mn=ml.normalized(); mt=Mo.dot(C0)/ml.norm()
         px=fw/s.W; ps=px/K1; g=mix(ti.max(px*.5,PREF*.5),ti.max(px*.8,PREF*.02),near)
         for y,x in s.img:
@@ -177,8 +178,8 @@ class Earth(Shot,Isles):
                         icy=1. if (ti.min(ti.min(S[0],S[1]),S[2])>.30 and ld>64) else 0.; wat=ti.max(sea,icy)*ss(61.,63.,ld)
                         if wat>0.: q_=ld-(71.5+2.6*s.fbmT(G[0],G[1],2.2,5,.6,2,0.)); ice=ss(0.,1.,q_/1.6+.5)*(1-.75*sat(s.ridT(G[0],G[1],9.,4,.6,5)-.62)*2.2*ss(0.,1.,(78-q_-71)/4)); S=S*(1-wat)+wat*(ice*v3(.62,.68,.74)+(1-ice)*v3(.004,.012,.030)); sea=sat(sea*(1-wat)+wat*(1-ice))
                         # 小笠原诸岛：真实地形给出的轮廓与起伏
-                        dx=(G-C0).dot(E)*RE; dy=(G-C0).dot(N)*RE; Ld=v4(0.,0.,0.,0.); Sd=v4(0.,0.,0.,9999.)
-                        if ps*RE<2600. and dx*dx+dy*dy<1.1e11: Ld,Sd=s.isle(dx,dy,ps*RE,tm*18.+90.); f_=1-ss(900.,2550.,ps*RE); Ld[3]*=f_; Sd[0]*=f_; Sd[1]*=f_; S=S*(1-Ld[3])+Ld[3]*v3(.004,.004,.004); sea*=1-Ld[3]
+                        dx=(G-C0).dot(E)*RE; dy=(G-C0).dot(N)*RE; Ld=v4(0.,0.,0.,0.); Gd=v3(0.,0.,0.); Sd=v4(0.,0.,0.,0.); f_=0.
+                        if ps*RE<2600. and dx*dx+dy*dy<1.1e11: Ld,Gd,Sd=s.isle(dx,dy,ps*RE,wt,tm+s.ti0); f_=1-ss(900.,2550.,ps*RE); Ld*=f_; Gd*=f_; Sd*=f_; S=S*(1-Ld[3])+Ld[3]*v3(.004,.004,.004); sea*=1-Ld[3]
                         clo=sat(s.cs(s.clo,X,Y,px)); gx=(s.cs(s.cg,X+g,Y,px)-s.cs(s.cg,X-g,Y,px))/(2*g)*.9*PREF; gy=(s.cs(s.cg,X,Y+g,px)-s.cs(s.cg,X,Y-g,px))/(2*g)*.9*PREF
                         dr=ti.max(ps,PREF); ae=s.aux.at((lo+dr/ti.max(ti.cos(la),.1))/6.2831853+.5,V,pu)[1]-s.aux.at((lo-dr/ti.max(ti.cos(la),.1))/6.2831853+.5,V,pu)[1]; an=s.aux.at(U,V-dr/3.1415927,pu)[1]-s.aux.at(U,V+dr/3.1415927,pu)[1]; rl=v2(ae,an)*(PREF/(2*dr)); gg=v2(gx,gy)
                         csS=ti.max(ti.min(-gg.dot(sn)*2.6,1.),-1.); csM=ti.max(ti.min(-gg.dot(mn)*2.6,1.),-1.); cc=s.cs(s.cg,X,Y,px)
@@ -205,7 +206,8 @@ class Earth(Shot,Isles):
                         rgb=day+night+amb
                         cv=1-op*(.55+.45*near)
                         if seaw>0.: rgb+=v3(sx_[0],sx_[1],sx_[2])*(seaw*sea*cv*(1-.45*shM))
-                        gn=mix(.20,.52,seaw); rgb+=(v3(Ld[0],Ld[1],Ld[2])*Ld[3]+v3(.62,.72,.80)*Sd[0]*.5*(1-Ld[3])+v3(.018,.155,.175)*Sd[1]*.40*(1-Ld[3])*seaw)*gn*cv
+                        rgb*=mix(v3(1.,1.,1.),nm,sea*(1-op))
+                        gn=mix(.20,.52,seaw); rgb*=1-.38*Sd[2]*(1-Ld[3])*seaw; rgb+=(v3(Ld[0],Ld[1],Ld[2])+v3(.40,.52,.60)*(Sd[0]*KL*.62*(1-Ld[3]))+v3(.010,.088,.104)*(Sd[1]*.34*(1-Ld[3])*seaw))*lk*(gn*cv)+Gd*lk*(.55*cv)
                         L=s.lamp(P,th,ps); Td=ti.exp(-(clo/.20)**1.35); hz=s.cs(s.hz,X,Y,px)*1.; hc=s.cs2(X,Y,px,clo); warm=sat(L*3.); sa=ti.asin(ti.max(ti.min(muS,1.),-1.))*57.29578; nt=ss(0.,1.,(-9-sa)/9)
                         ct=6*(1-ti.exp(-L*Td*9.7/6))*(v3(1.,.62,.30)*(1-warm)+v3(1.,.80,.56)*warm)+1.6*(1-ti.exp(-hc*9/1.6))*v3(1.,.56,.26); rgb+=ct*nt*(.30*(1+.35*(1-mg)))
                         if ti.static(s.CHECK): lp=ct.sum()*nt; dy=day.sum(); ck[0]+=lp; ck[3]=ti.max(ck[3],sa if lp>0. else -90.)
@@ -252,11 +254,10 @@ class Earth(Shot,Isles):
             if m.any(): j=np.argmax(np.where(m,a,0)); fx[i]=[a[m].sum(),s.fl[j,3],s.fl[j,4],0]
         fx[:s.nf,0]=s.famp[:s.nf]*(.55+1.1*np.minimum(fx[:s.nf,0],1.2)); s.flash.from_numpy(fx)
         q=(th,hr/24,near,s.THIN*s.thin(w),tm); s.clouds(s.clo,px,0.,*q); wide=near*float(1-lens.sm(np.log(1.5e6),np.log(3e6),np.log(w))); wide>0 and s.clouds(s.cw,(fw+2*WIDE)/s.cw.shape[1],fw/2,*q); c=s.clo.to_numpy(); sg=PREF/px; s.cg.from_numpy(lens.blur(c,float(sg*(1-near)+max(sg*.03,.6)*near) if near>0 else sg)); s.lights(fw,th); q=s.aux1.to_numpy(); u=lens.blur(q[...,0],3.2*sg)*.55+lens.blur(q[...,0],8*sg)*.35; q[...,0]=u; q[...,1]=lens.blur(q[...,1],5*sg); s.aux1.from_numpy(q)
-        s.shade(fw,th,near,agw,tm,s.SS,s.seaw(w),wide,mg); out=s.img.to_numpy(); ml=np.array([moon@east,moon@north]); mt=float(moon@c0/np.linalg.norm(ml)); out=s.th.draw(out,w,T,ml/np.linalg.norm(ml),mt,(1+1.7*s.seaw(w))*mg,near*float(1-lens.sm(np.log(2.6e6),np.log(6.5e6),np.log(w)))); s.sky(out,fw); s.town(out,w); b=np.minimum(out,4); k=min(1.,(w/2.37e7)**0); return (out+lens.blur(b,W*.008)*.07*k+lens.blur(b,W*.04)*.05*k).astype(np.float32)
-    def town(s,out,w): # 父岛岸边的灯，只在近景逐盏画出
-        a=float(1-lens.sm(np.log(2.5e5),np.log(9e5),np.log(w)))
-        if a<=0: return
-        W,H=s.W,s.H; px=w/W; x,y=s.lm[:,0]/px+W/2,H/2-s.lm[:,1]/px; c=s.lm[:,3:4]; c=lens.C(1.,.62,.28)*(c<.6)+lens.C(1.,.88,.66)*((c>=.6)&(c<.88))+lens.C(.74,1.,.86)*(c>=.88); A=s.lm[:,2:3]*(9./px)**.9*3.2*a; o=np.zeros_like(out); lens.stars(o,x,y,c*A,max(.6*max(s.K,1.),1.6/px)); out+=o+lens.blur(o,2.2*s.K)*.35
+        s.shade(fw,th,near,agw,tm,s.SS,s.seaw(w),wide,mg,swell_clock(s.ctx.film,tm+s.ti0),*s.dusk(w)); out=s.img.to_numpy(); ml=np.array([moon@east,moon@north]); mt=float(moon@c0/np.linalg.norm(ml)); out=s.th.draw(out,w,T,ml/np.linalg.norm(ml),mt,(1+1.7*s.seaw(w))*mg,near*float(1-lens.sm(np.log(2.6e6),np.log(6.5e6),np.log(w)))); s.sky(out,fw); s.town(out,w,tm+s.ti0); b=np.minimum(out,4); k=min(1.,(w/2.37e7)**0); return (out+lens.blur(b,W*.008)*.07*k+lens.blur(b,W*.04)*.05*k).astype(np.float32)
+    def town(s,out,w,t): # 父岛的灯，只在近景逐盏画出；再远就并进夜景卫星图的光里
+        town(out,s.lm,w/s.W,s.K,t,float(1-lens.sm(np.log(2.5e5),np.log(9e5),np.log(w))))
+    def dusk(s,w): return [1.,1.,1.],[1.,1.,1.]      # 海面压暗到几成、岛提亮几倍：只有海的纹理一段用，接住父岛的月夜
     def near(s,T): return 1.
     def thin(s,w): return 0.
     def seaw(s,w): return float((1-.62*lens.sm(np.log(4e4),np.log(3.2e5),np.log(w)))*(1-lens.sm(np.log(3e5),np.log(2.6e6),np.log(w))))
