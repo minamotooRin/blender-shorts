@@ -216,28 +216,28 @@
  "shots": [
   {
    "key": "foam_storm",
-   "name": "碎裂的时空",
-   "shows": "一面布满裂纹的平面黑镜，裂纹长出纵深，碎成千万块暗色玻璃",
+   "name": "一根弦",
+   "shows": "一根弦和它走过的时间：一匹被侧光照亮的黑绸，前沿是一道 S 形的锐边；两弦相接，一弦又分成两条",
    "start": 0.0,
    "end": 8.599,
    "frames": [0, 257],
    "width_m": [1e-35, 1e-33],
-   "module": "quantum",
+   "module": "strings",
    "clock": "1e-43 秒",
-   "basis": "理论，外观转译"
+   "basis": "弦理论，尚无实验证实；形状按弦的运动方程精确求解，外观转译"
   },
   {
    "key": "foam_desert",
-   "name": "平息",
-   "shows": "碎晶越来越细，融成平滑的真空，随后空无一物",
+   "name": "织成网",
+   "shows": "长短不一的弦汇成一道 S，织成网，越缩越细，光收走，只剩真空",
    "start": 8.599,
    "end": 16.522,
    "frames": [258, 495],
    "width_m": [1e-33, 1e-18],
-   "module": "quantum",
+   "module": "strings",
    "join": "same",
    "clock": "随尺度放慢",
-   "basis": "理论；没有已知结构"
+   "basis": "理论；网状排列是构图，没有已知结构"
   },
   {
    "key": "gluon",
@@ -753,17 +753,17 @@
   {
    "key": "landing",
    "name": "落回第一帧",
-   "shows": "穿过真空，碎晶扑面而来，越来越平，停在开场那面黑镜上",
+   "shows": "穿过真空，弦网扑面而来，穿过那道 S，落回开场的那根弦",
    "start": 316.263,
    "end": 320,
    "frames": [9488, 9599],
    "width_m": [1e-21, 1e-35],
-   "module": "quantum",
+   "module": "strings",
    "back": true,
    "join": "same",
    "clock_of": "landing",
    "clock": "1e-43 秒",
-   "basis": "理论，外观转译"
+   "basis": "弦理论，尚无实验证实；外观转译"
   }
  ]
 }

@@ -2,9 +2,9 @@
 一次曝光，画面中心始终是太阳。Sky 是“本星系群”和“后发座星系团”共用的整片天空，所以两段之间没有接缝。"""
 import numpy as np, cv2; from numba import njit, prange
 from shortkit import lens; from shortkit.stage import Shot
-from gal_disc import Disc; from galaxy import clock; from gal_field import *; from gal_field import _fb; from gal_near import andromeda, cloud; from gal_coma import Coma
+from gal_disc import Disc; from galaxy import clock; from gal_field import *; from gal_field import _fb; from gal_near import andromeda, cloud; from gal_coma import Coma; from gal_virgo import Virgo
 LOOK={'localgroup':[[0,{'ev':.3,'contrast':1.13,'sat':1.2}],[9.,{'ev':.35,'contrast':1.15,'sat':1.1}]]}   # 从这里到全片最远处，成像参数不再变
-SIMS={'gal_movie':{'script':'sims/gal_movie.py','args':['1.5','960','390','745','{cache}/gal_movie','465','5'],'env':{'MD':'5.6e10','RH':'4.2','MB':'.7e10','Q':'1.1'},'makes':'gal_movie.npz'},'wall500':{'script':'sims/nbody.py','args':['320','480','500','30','23','{cache}/wall500.npz','wall'],'makes':'wall500.npz'},'web500':{'script':'sims/nbody.py','args':['256','384','500','32','11','{cache}/web500.npz'],'makes':'web500_grid.npy'},'cosmos_points':{'script':'sims/cosmos_points.py','args':['{cache}/wall500.npz','{cache}/web500.npz','{cache}/cosmos_points.npz'],'makes':'cosmos_points.npz','needs':['wall500','web500']}}
+SIMS={'gal_movie':{'script':'sims/gal_movie.py','args':['1.5','960','390','745','{cache}/gal_movie','465','5'],'env':{'MD':'5.6e10','RH':'4.2','MB':'.7e10','Q':'1.1'},'makes':'gal_movie.npz'},'near500':{'script':'sims/nbody.py','args':['320','480','500','30','23','{cache}/near500.npz','near'],'deps':['sims/nearby.py','sims/nearby_start.json'],'makes':'near500.npz'},'web500':{'script':'sims/nbody.py','args':['256','384','500','32','11','{cache}/web500.npz'],'makes':'web500_grid.npy'},'cosmos_points':{'script':'sims/cosmos_points.py','args':['{cache}/near500.npz','{cache}/web500.npz','{cache}/cosmos_points.npz'],'makes':'cosmos_points.npz','deps':['sims/nearby.py','sims/nearby_start.json'],'needs':['near500','web500']}}
 S=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 GC=(6.885,-4.452); M31=(21.1,711.4); M33=(-135.3,713.9); LMC=(-15.9,-38.5); SMC=(-.1,-44.6)   # 相对太阳的投影位置，kpc
 def _gal(l,b,d): a=np.radians(l-32.89); r=d*np.cos(np.radians(b)); return r*np.cos(a),r*np.sin(a)
@@ -47,9 +47,9 @@ class Local:
             if q and gone>0: A,B,p,sl,(a,b)=q; o[sl]+=cv2.resize(cloud(A,B,R,bar,ci,az,sd,sf)[...,:3],(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,3)*.85*g*gone
         draw(o,s.dw,fw/W); s.triang(o,W,H,fw,g*gone); s.milky(o,t,W,H,K,fw,g*(1+.8*deep))
         if m31: s.andro(o,W,H,fw,t,g*(1.45+.15*deep))
-        u=fw/4500.; a=1-S(np.log(fw/9000.)/np.log(4.))      # 缩到只有几个像素、看不清形状以后，由光点接着画。总光量接着星系自己的那个数一路往下走，中间不停也不回升：面积照真实比例减（-2 次方），曝光随画面张开慢慢放，合起来按画面宽的 -1.2 次方变暗，直到没进宇宙网
+        u=fw/4500.; a=1-S(np.log(fw/9000.)/np.log(4.))      # 缩到只有几个像素、看不清形状以后，由光点接着画。总光量接着星系自己的那个数一路往下走，中间不停也不回升：面积照真实比例减（-2 次方），曝光随画面张开慢慢放，合起来按画面宽的 -0.95 次方变暗，直到没进宇宙网
         if u>1:
-            for (x,y),c,f,k in ((GC,C(.92,.95,1.10),29.6,a),(M31,C(1.05,.90,.72),55.7,a),(M33,C(.70,.86,1.1),1.69,gone)): X,Y=[x*W/fw+W/2],[H/2-y*W/fw]; q=c*f*max(u**-1.2-u**-2*k,0.)*g*K*K; lens.stars(o,X,Y,[q*.62],.70*max(K,.6)); lens.stars(o,X,Y,[q*.38],2.0*max(K,.45))      # f：画面宽 4500 千秒差距时星系图像自己的总光量（1080p）
+            for (x,y),c,f,k in ((GC,C(.92,.95,1.10),29.6,a),(M31,C(1.05,.90,.72),55.7,a),(M33,C(.70,.86,1.1),1.69,gone)): X,Y=[x*W/fw+W/2],[H/2-y*W/fw]; q=c*f*max(u**-.95-u**-2*k,0.)*g*K*K; lens.stars(o,X,Y,[q*.62],.70*max(K,.6)); lens.stars(o,X,Y,[q*.38],2.0*max(K,.45))      # f：画面宽 4500 千秒差距时星系图像自己的总光量（1080p）
     def triang(s,o,W,H,fw,g=1.):
         q=s.crop(W,H,fw,*M33,13.,7.)
         if q and g>0: X,Y,p,sl,(a,b)=q; z=andromeda(X*2.5,Y*2.5,p/2.5,.0,ci=.34,az=-2.32,R0=5.,seed=205,ring=.35); z[...,:3]*=np.array([.62,.80,1.05],np.float32); o[sl]+=cv2.resize(z[...,:3],(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,3)*1.2*g
@@ -63,14 +63,15 @@ class Local:
         z=cv2.resize(z,(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,4)*k; o[sl]=o[sl]*(1-z[...,3:])+z[...,:3]*g
 class Sky:
     """从银河刚离开画面边缘，一直到可观测宇宙收成一个圆：深空、本星系群、星系团、宇宙网，同一次曝光"""
-    def __init__(s,ctx): s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.l=s.deep=s.c=s.web=None
+    def __init__(s,ctx): s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.l=s.deep=s.c=s.v=s.web=None
     def draw(s,t,w): # t：从“本星系群”开头起算的秒数，只管缓慢的公转与摆动；其余全由画面宽 w 决定，时间表怎么改都不会露出接缝
         W,H,K=s.W,s.H,s.K; fw=w/KPC
         if fw>9e4: return s.net(w,t)
         if s.l is None: s.l=Local(s.ctx); s.deep=deep(s.ctx.cache)
         o=np.zeros((H,W,3),np.float32); s.deep.paint(o,fw/W); k=1-S(np.log(fw/300.)/np.log(12.))   # 晕里的单颗恒星越缩越密，慢慢让位给 aura 的弥散光
         if k>0: X,Y=lens.grid(W,H,fw,-GC[0],-GC[1]); s.l.d.halos(o,X,Y,W/fw,K,np.ones((H,W),np.float32),k)
-        if fw>1200: s.c=s.c or Coma(); s.c.paint(o,fw,25.*t,K,S(np.log(fw/1200.)/np.log(5.)))   # 1200 时画面里还一个成员都没有
+        if fw>1500: # 后发座在右上，室女座在左下，银河居中；曝光与背后的深空一同放长。1500 时画面里还一个成员都没有
+            g=S(np.log(fw/1500.)/np.log(2.5))*expo(fw)/expo(3000.); s.c=s.c or Coma(); s.v=s.v or Virgo(); s.c.paint(o,fw,5.*t,K,g); s.v.paint(o,fw,g)
         s.l.paint(o,t,W,H,K,w); o+=C(.0030,.0036,.0062); u=S(np.log(fw/72.)/np.log(30.)); b=np.minimum(o,6); o=o+lens.blur(b,9*K)*(.07-.01*u)+lens.blur(b,45*K)*(.06-.015*u)
         if fw>9000: o=o*(1-S(np.log(fw/26000)/np.log(90000/26000)))+s.net(w,t)*S(np.log(fw/9000)/np.log(6.))
         return o

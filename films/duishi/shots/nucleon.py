@@ -200,6 +200,6 @@ class Core(Shot):
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c,tr=[cv2.warpAffine(B(x),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=b) for x,b in ((c,0.),(tr,1.))]
             a=E(np.log(1200),np.log(4600),np.log(f)); c=c*(1+3.2*E(np.log(22),np.log(450),np.log(f)))*(1-a); tr=tr*(1-a)+a
             if a>0: import orbitals; c=c+a*orbitals.speck(s.W,s.H,s.K,w/1e-10,np.zeros((1,3)),np.ones(1))      # 小到两三个像素才换成光点，在那之前一直是核本来的样子；画法与下一段相同
-        base=.012*(1.1-.45*np.hypot(X+.25,Y))*(1-E(np.log(8.),np.log(60.),np.log(f)))      # 核物质里的那点底光只属于核：退出核以后连续地压到零，原子的空是真正的黑
+        base=.012*(1.1-.45*np.hypot(X+.25,Y))*E(np.log(.004),np.log(.12),np.log(f))*(1-E(np.log(8.),np.log(60.),np.log(f)))      # 核物质里的那点底光只属于核：从真空进来时由零慢慢起，退出核以后连续地压到零，两头的空都是真正的黑
         return silver((c+base*tr).astype(np.float32))
 make=Core

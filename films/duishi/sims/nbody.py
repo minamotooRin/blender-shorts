@@ -1,7 +1,7 @@
 """粒子网格法 N 体模拟：从高斯随机场出发，按 ΛCDM 引力演化出今天的宇宙网。
 用法: python nbody.py [N粒子边长] [M力网格边长] [盒子边长 Mpc] [步数] [种子] [输出.npz]
 输出: pos(float32, Mpc), dens(每个粒子处的局域密度), 供第 33、34 段使用。
-第 7 个参数写 wall 时，初始密度场里再加上我们附近真实存在的几处大结构（受约束的初始条件）：正中的后发座星系团、横贯画面的长城、右上方的牧夫座空洞；其余仍是随机场，之后全靠引力自己演化。"""
+第 7 个参数写 near 时，初始密度场里再加上我们周围真实存在的大结构（受约束的初始条件，位置见 nearby.py）：约五十个星系团、连着它们的纤维、宇宙长城、牧夫座空洞等；其余仍是随机场，之后全靠引力自己演化。"""
 import sys, time, numpy as np, scipy.fft as sf
 import numba; from numba import njit, prange
 N,M,L,NS,SEED,OUT = int(sys.argv[1]),int(sys.argv[2]),float(sys.argv[3]),int(sys.argv[4]),int(sys.argv[5]),sys.argv[6]
@@ -21,15 +21,13 @@ def kgrid(n,cell):
     k=2*np.pi*np.fft.fftfreq(n,cell).astype(np.float32); kz=2*np.pi*np.fft.rfftfreq(n,cell).astype(np.float32)
     return k[:,None,None],k[None,:,None],kz[None,None,:]
 t0=time.time(); rng=np.random.default_rng(SEED)
-w=rng.standard_normal((N,N,N),dtype=np.float32); dk=sf.rfftn(w,workers=4); del w
-def wall(): # 今天的线性密度（未塌缩时的值）；坐标以盒子中心为原点，x 向右、y 向上、z 朝镜头，单位 Mpc
-    q=((np.arange(N)+.5)/N-.5)*L; x,y,z=np.meshgrid(q,q,q,indexing='ij',sparse=True); e=lambda t:np.exp(-.5*t*t)
-    d=(y-.42*z-9*np.sin(z/24.+x/57.)-(.07*x+33*np.sin(x/70.+.25)+7*np.sin(x/27.+1.2)))*.84; lump=1+.42*np.sin(x/17.+z/31.+.6)*np.sin(z/19.-x/43.)+.25*np.sin(x/9.3+2.*np.sin(z/23.)); along=1/(1+np.exp((np.abs(x+8)-205)/14)); deep=1/(1+np.exp((np.abs(z+.10*x)-62-14*np.sin(x/41.+1.))/10))   # 一道略呈 S 形的帘幕：长约 420，纵深约 130，朝镜头斜着
-    o=(3.0*lump*e(d/7.)-1.15*e((d-38)/19)-1.15*e((d+38)/19))*along*deep; r2=x*x+y*y+z*z; o=o+4.8*np.exp(-r2/(2*6.5**2)); o=o-1.9*np.exp(-((x-85)**2+(y-98)**2+(z-8)**2)/(2*34.**2))
-    return (o-o.mean()).astype(np.float32)
+near=sys.argv[7:]==['near']; N0=min(160,N) if near else N; w=rng.standard_normal((N0,)*3,dtype=np.float32); dk=sf.rfftn(w,workers=4)
+if N0<N: # 受约束的模拟：长波永远取自同一份 160 格的随机数，所以低分辨率校准过的位置，换到高分辨率仍然对得上；再细的波另取一份
+    lo=dk*np.float32((N/N0)**1.5); w=np.random.default_rng(SEED+1).standard_normal((N,N,N),dtype=np.float32); dk=sf.rfftn(w,workers=4); h=N0//2; i=np.r_[0:h,N-h+1:N]; j=np.r_[0:h,N0-h+1:N0]; dk[np.ix_(i,i,np.arange(h))]=lo[np.ix_(j,j,np.arange(h))]; del lo
+del w
 kx,ky,kz=kgrid(N,L/N); k2=kx**2+ky**2+kz**2; k2[0,0,0]=1
 k=np.sqrt(k2); dk*=np.sqrt(A*k**ns*T(k)**2*(N/L)**3).astype(np.float32); dk[0,0,0]=0
-if sys.argv[7:]==['wall']: dk+=sf.rfftn(wall(),workers=4)
+if near: import nearby; dk*=(1-.70*np.exp(-(k*10.)**2)).astype(np.float32); dk+=sf.rfftn(nearby.field(N,L),workers=4)      # 随机场里最长的那些波压低一些，大处由真实的位置说了算
 ai=1/31.; Di=D(ai); q=(np.arange(N)+.5)*L/N
 psi=[sf.irfftn(1j*kk_*dk/k2,s=(N,N,N),workers=4).astype(np.float32) for kk_ in (kx,ky,kz)]
 del dk,k,k2

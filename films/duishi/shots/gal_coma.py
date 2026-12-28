@@ -1,11 +1,12 @@
 """后发座星系团：约一千个成员在引力势里各自沿轨道运动；中间两颗巨椭圆星系，周围是被扯出来的星系团内弥散光，外围的旋涡星系掉进来，气体被迎面的热气体吹成尾巴。
-背后的星系按透镜方程弯成弧：星系团按核心软化的等温椭圆计算。爱因斯坦半径取约 220 千秒差距，是大质量星系团的上限，比后发座自己的估算大约八成，好让光弧在画面上看得清。
+背后的星系按透镜方程弯成弧：星系团按核心软化的等温椭圆计算。爱因斯坦半径约 90 千秒差距，相当于从十亿秒差距外看这样一个星系团；从地球上看它太近，只有十来千秒差距。
 单位 kpc，原点在两颗巨椭圆之间。"""
 import numpy as np, cv2
 from shortkit import lens
 from gal_field import *; from gal_field import _fb, _shade
 XY=XYC   # 相对太阳的真实投影位置
 A4889,A4874=(124.8,-3.),(-82.6,-38.)
+LK=.42      # 透镜的尺度，相对于一个质量最大的那类星系团
 class Coma:
     def __init__(s,n=2400,seed=19):
         r=np.random.default_rng(seed); rc=290.; u=r.random(n); R=np.minimum(rc*np.sqrt((1-u*.985)**(-1.15)-1),3400.); c=r.uniform(-1,1,n); p=r.uniform(0,2*np.pi,n); q=np.sqrt(1-c*c); X=np.stack([q*np.cos(p)*1.15,q*np.sin(p)*.9,c],-1)*R[:,None]; sg=1.0227*.98*(1+R/900.)**-.25; V=r.normal(0,1,(n,3))*sg[:,None]
@@ -26,17 +27,17 @@ class Coma:
         W=o.shape[1]; s.members(o,fw/W,ma,-XY[0],-XY[1],K,gain)
     def sources(s):
         """被透镜的背景星系：少数几个正落在焦散线附近，被拉成长弧；其余拉成一圈圈短弧"""
-        r=np.random.default_rng(33); n=300; G=cat(n,34,1500.,far=.45,fe=.10); q=np.sqrt(r.random(n))*640; a=r.uniform(0,2*np.pi,n); k=22; q[:k]=45+np.sqrt(r.random(k))*110; G[:,0]=-5+q*np.cos(a); G[:,1]=-18+q*np.sin(a); G[:,2]=np.exp(r.normal(np.log(4.2),.40,n)); G[:k,2]*=1.25; G[:,5]=np.maximum(G[:,5],.35); G[:,6]=.42*np.exp(r.normal(0,.55,n)); G[:k,6]=r.uniform(.8,1.7,k); b=r.random((n,1)); G[:,12:15]=np.where(b<.70,C(.30,.66,1.40),np.where(b<.90,C(1.20,.52,.22),C(.80,.90,1.1))); G[:,15:18]=G[:,12:15]*.6+G[:,15:18]*.4; G[:,18]*=.4; return G
+        r=np.random.default_rng(33); n=300; G=cat(n,34,1500.,far=.45,fe=.10); q=np.sqrt(r.random(n))*640*LK; a=r.uniform(0,2*np.pi,n); k=22; q[:k]=(45+np.sqrt(r.random(k))*110)*LK; G[:,0]=-5+q*np.cos(a); G[:,1]=-18+q*np.sin(a); G[:,2]=np.exp(r.normal(np.log(3.0),.40,n)); G[:k,2]*=1.25; G[:,5]=np.maximum(G[:,5],.35); G[:,6]=.42*np.exp(r.normal(0,.55,n)); G[:k,6]=r.uniform(.8,1.7,k); b=r.random((n,1)); G[:,12:15]=np.where(b<.70,C(.30,.66,1.40),np.where(b<.90,C(1.20,.52,.22),C(.80,.90,1.1))); G[:,15:18]=G[:,12:15]*.6+G[:,15:18]*.4; G[:,18]*=.4; return G
     def arcs(s,o,px,cx,cy,K,g):
         """逐条视线反推到背景星系所在的平面再着色：面亮度守恒，形状完全由透镜方程决定"""
-        H,W=o.shape[:2]; R=760.; k=int(np.clip(np.ceil(px/1.1),2,5)); x0,x1=[int(np.clip(v,0,W)) for v in ((-R-cx)/px+W/2,(R-cx)/px+W/2)]; y0,y1=[int(np.clip(v,0,H)) for v in (H/2-(R-cy)/px,H/2-(-R-cy)/px)]; a=S_(np.log(40./px)/np.log(2.))
+        H,W=o.shape[:2]; R=760.*LK; k=int(np.clip(np.ceil(px/1.1),2,5)); x0,x1=[int(np.clip(v,0,W)) for v in ((-R-cx)/px+W/2,(R-cx)/px+W/2)]; y0,y1=[int(np.clip(v,0,H)) for v in (H/2-(R-cy)/px,H/2-(-R-cy)/px)]; a=S_(np.log(24./px)/np.log(2.6))
         if x1<=x0 or y1<=y0 or a<=0: return
-        X=((np.arange((x1-x0)*k)+.5)/k+x0-W/2)*px+cx; Y=(H/2-(np.arange((y1-y0)*k)+.5)/k-y0)*px+cy; X,Y=np.meshgrid(X.astype(np.float32),Y.astype(np.float32)); u,v=s.lensmap(X,Y); z=_lensed(u,v,s.src,np.clip((R-np.hypot(X,Y))/160.,0,1).astype(np.float32)); o[y0:y1,x0:x1]+=cv2.resize(z,(x1-x0,y1-y0),interpolation=cv2.INTER_AREA)*(2.0*g*a)
+        X=((np.arange((x1-x0)*k)+.5)/k+x0-W/2)*px+cx; Y=(H/2-(np.arange((y1-y0)*k)+.5)/k-y0)*px+cy; X,Y=np.meshgrid(X.astype(np.float32),Y.astype(np.float32)); u,v=s.lensmap(X,Y); z=_lensed(u,v,s.src,np.clip((R-np.hypot(X,Y))/(160.*LK),0,1).astype(np.float32)); o[y0:y1,x0:x1]+=cv2.resize(z,(x1-x0,y1-y0),interpolation=cv2.INTER_AREA)*(1.25*g*a)
     def lensmap(s,X,Y):
         """透镜方程：像面坐标 → 源面坐标"""
         ax=np.zeros_like(X); ay=np.zeros_like(Y)
-        for (x,y),b,rc,q,pa in (((-5.,-18.),168.,34.,.66,.21),((205.,95.),42.,16.,.8,1.1),((-190.,-120.),38.,16.,.75,.5),((40.,-215.),20.,9.,.8,.2),(A4889,30.,6.,.8,.17),(A4874,24.,7.,.9,.35)):   # 主势井之外再有几团次一级的物质：临界线因此不规则，光弧长短不一、半径不一，不会连成一个整圆
-            c,z=np.cos(pa),np.sin(pa); u=(X-x)*c+(Y-y)*z; v=-(X-x)*z+(Y-y)*c; d=np.sqrt(q*u*u+v*v/q+rc*rc); a=b*q*u/d; e=b*v/q/d; t=1/np.sqrt(1+(u*u+v*v)/(520.*max(b,60.)/168.)**2); a=a*t; e=e*t; ax+=a*c-e*z; ay+=a*z+e*c
+        for (x,y),b,rc,q,pa in (((-5.,-18.),LK*168.,LK*34.,.66,.21),((LK*205.,LK*95.),LK*42.,LK*16.,.8,1.1),((-LK*190.,-LK*120.),LK*38.,LK*16.,.75,.5),((LK*40.,-LK*215.),LK*20.,LK*9.,.8,.2),(A4889,LK*30.,LK*6.,.8,.17),(A4874,LK*24.,LK*7.,.9,.35)):   # 主势井之外再有几团次一级的物质：临界线因此不规则，光弧长短不一、半径不一，不会连成一个整圆
+            c,z=np.cos(pa),np.sin(pa); u=(X-x)*c+(Y-y)*z; v=-(X-x)*z+(Y-y)*c; d=np.sqrt(q*u*u+v*v/q+rc*rc); a=b*q*u/d; e=b*v/q/d; t=1/np.sqrt(1+(u*u+v*v)/(520.*max(b,LK*60.)/168.)**2); a=a*t; e=e*t; ax+=a*c-e*z; ay+=a*z+e*c
         return (X-ax).astype(np.float32),(Y-ay).astype(np.float32)
 S_=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 @njit(parallel=True,fastmath=True)

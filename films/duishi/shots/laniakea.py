@@ -1,4 +1,4 @@
 """拉尼亚凯亚：我们所在的超星系团。它没有实体的边，是星系的本动速度流到同一处的那片区域；画面里只有星系和它们极淡的流痕，不画轮廓。画法在 cosmos.py。"""
 from localgroup import make
-from wall_void import SIMS
 LOOK={'laniakea':{'ev':.35,'contrast':1.15,'sat':1.1}}
+SIMS={'gal_movie':{'script':'sims/gal_movie.py','args':['1.5','960','390','745','{cache}/gal_movie','465','5'],'env':{'MD':'5.6e10','RH':'4.2','MB':'.7e10','Q':'1.1'},'makes':'gal_movie.npz'},'near500':{'script':'sims/nbody.py','args':['320','480','500','30','23','{cache}/near500.npz','near'],'deps':['sims/nearby.py','sims/nearby_start.json'],'makes':'near500.npz'},'web500':{'script':'sims/nbody.py','args':['256','384','500','32','11','{cache}/web500.npz'],'makes':'web500_grid.npy'},'cosmos_points':{'script':'sims/cosmos_points.py','args':['{cache}/near500.npz','{cache}/web500.npz','{cache}/cosmos_points.npz'],'makes':'cosmos_points.npz','deps':['sims/nearby.py','sims/nearby_start.json'],'needs':['near500','web500']}}

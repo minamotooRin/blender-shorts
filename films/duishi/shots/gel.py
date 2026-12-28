@@ -3,7 +3,7 @@
 越靠边越薄，逆光从薄处漏出来，自然就是一圈亮边；越往里越浓，看得见原子核、主链这些更密的芯。布光照暗场摄影的办法：一盏低低的侧光，一盏从背后斜射的强光，其余全是黑的。
 几何是一串圆头圆柱（一颗原子就是两端重合的圆柱），同一种材质之间柔和地融在一起；视线都是竖直的，近大远小在进来之前就乘进坐标里，所以按图块分好名单以后每个像素只看很少几个物体。
 景深：视线上的光按离焦的远近分进几层，各层按各自的弥散圆化开再归一，亮点会变成真正的光斑。没有随机采样，帧间稳定。长度单位纳米。"""
-import numpy as np, taichi as ti
+import numpy as np, taichi as ti; from shortkit import lens
 from shortkit.tix import *; from shortkit.silver import n3
 LS=np.array([-.80,.50,.36]); LS/=np.linalg.norm(LS)      # 侧光：左上方，压得很低
 LB=np.array([.46,-.40,-.80]); LB/=np.linalg.norm(LB)      # 逆光：从右下方的背后射过来
@@ -258,7 +258,7 @@ class Gel:
             a=np.clip(1-abs(l-k)/1.6,0,1); a=a*a*(3-2*a); c=2.**k
             if a<=0: continue
             g=np.random.default_rng(1000+k); n=900; p=g.uniform(-1,1,(n,3))*np.array([1.5,.9,1.15]); f=g.uniform(0,6.283,(n,6)); p=p+.012*np.sin(T*(.5+.4*f[:,:3]/6.28)+f[:,:3])+.007*np.sin(T*1.7+f[:,3:]); p=p*c*np.array([1.,1.,1.]); p[:,2]+=zf
-            m=1/(1-np.clip((p[:,2]-zf)/(kp*w),-4.,.70)); p[:,0]*=m; p[:,1]*=m; b=np.minimum(g.pareto(1.9,n)+.2,4.5); r=(1.3+1.1*np.sqrt(b))*c/w*m*s.W/1920*1.5; q=r/np.maximum(r,.62); r=np.maximum(r,.62); ok=(np.abs(p[:,0])<.56*w)&(np.abs(p[:,1])<.34*w)&(m<2.6); O.append(np.c_[p,r,A*b*a*q*q][ok])
+            m=1/(1-np.clip((p[:,2]-zf)/(kp*w),-4.,.70)); p[:,0]*=m; p[:,1]*=m; b=np.minimum(g.pareto(1.9,n)+.2,4.5); r=(1.3+1.1*np.sqrt(b))*c/w*m*s.W/1920*1.5; q=r/np.maximum(r,.62); r=np.maximum(r,.62); ok=(np.abs(p[:,0])<.56*w)&(np.abs(p[:,1])<.34*w)&(m<2.6); O.append(np.c_[p,r,A*b*a*q*q*lens.sm(2.58,1.6,m)][ok])   # 贴近镜头的微粒先淡尽再出画
         return np.ascontiguousarray(np.concatenate(O),np.float32)
     maxit=260
     def draw(s,P,Q,w,zr,look,film=None,T=0.,G=None,coc=None):
