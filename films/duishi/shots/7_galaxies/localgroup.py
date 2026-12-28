@@ -73,7 +73,7 @@ class Sky:
         if fw>1500: # 后发座在右上，室女座在左下，银河居中；曝光与背后的深空一同放长。1500 时画面里还一个成员都没有
             g=S(np.log(fw/1500.)/np.log(2.5))*expo(fw)/expo(3000.); s.c=s.c or Coma(); s.v=s.v or Virgo(); s.c.paint(o,fw,5.*t,K,g); s.v.paint(o,fw,g*(1+2.2*S(np.log(fw/5000.)/np.log(3.))))      # 室女座的成员缩到一两个像素以后，曝光再放长一些，否则压不过背景
         s.l.paint(o,t,W,H,K,w); o+=C(.0030,.0036,.0062); u=S(np.log(fw/72.)/np.log(30.)); b=np.minimum(o,6); o=o+lens.blur(b,9*K)*(.07-.01*u)+lens.blur(b,45*K)*(.06-.015*u)
-        if fw>9000: o=o*(1-S(np.log(fw/26000)/np.log(90000/26000)))+s.net(w,t)*S(np.log(fw/9000)/np.log(6.))
+        if fw>5000: o=o*(1-S(np.log(fw/26000)/np.log(90000/26000)))+s.net(w,t)*S(np.log(fw/5000)/np.log(4.2))      # 宇宙网要在后发座入画时就跟着来，后面的星系团才会亮着从四边进来，不在画面里原地变亮
         return o
     def net(s,w,t): # 宇宙网：星系小到一个像素以下以后，由它的光点和弥散光接手；两者的星系是同一批点
         if s.web is None: from cosmos import Cosmos; s.web=Cosmos(s.ctx)

@@ -6,8 +6,8 @@
 | --- | --- |
 | ![开场](docs/stills/opening.jpg) 开场，也是最后一帧 | ![质子和中子](docs/stills/nucleon.jpg) 快门刚打开的质子，亮尖是夸克 |
 | ![碳原子的电子云](docs/stills/electrons.jpg) 碳原子的电子云 | ![鲸的眼睛](docs/stills/s14.jpg) 鲸的眼睛 |
-| ![月夜里的父岛](docs/stills/island.jpg) 月夜里的父岛，灯落在真实的街道和港口旁 | ![银河外面的星系](docs/stills/galaxies.jpg) 离开银河以后，远近不同的星系 |
 | ![月夜里的鲸母子](docs/stills/s16.jpg) 月夜里的鲸母子 | ![地球](docs/stills/s22.jpg) 地球 |
+| ![月夜里的父岛](docs/stills/island.jpg) 月夜里的父岛，灯落在真实的街道和港口旁 | ![银河外面的星系](docs/stills/galaxies.jpg) 离开银河以后，远近不同的星系 |
 | ![银河系正面](docs/stills/s30.jpg) 银河系正面 | ![后发座星系团与透镜光弧](docs/stills/coma.jpg) 后发座星系团与透镜光弧 |
 | ![室女座星系团](docs/stills/virgo.jpg) 室女座星系团，下方分成几小团的那一片 | ![拉尼亚凯亚](docs/stills/laniakea.jpg) 拉尼亚凯亚，星系的光迹汇向巨引源 |
 | ![宇宙长城](docs/stills/wall.jpg) 宇宙长城，右上是牧夫座空洞 | ![可观测宇宙全貌](docs/stills/universe.jpg) 可观测宇宙全貌 |

@@ -2,11 +2,11 @@
 """《对视》的统一入口。
   python films/duishi/render.py --list                        列出全部镜头、起止时间和帧号
   python films/duishi/render.py --prepare                     生成全部模拟数据（只需一次，可断点续做）
-  python films/duishi/render.py --frames all --gpu 1,2,3      渲染全片；每块显卡一个进程，自动分帧
+  python films/duishi/render.py --frames all --gpu auto       渲染全片；看这台机器有几块显卡、多少内存和核，自动决定开几个进程
   python films/duishi/render.py --frames moon,sun --res 960x540 --fps 15   只渲染某几段，先看低清
   python films/duishi/render.py --peek jupiter@3.5            渲染某段第 3.5 秒的一张 PNG
-  python films/duishi/render.py --checks --gpu 1,2,3          每段各渲三张检查图，并拼成小样
-  python films/duishi/render.py --assemble                    交接、统一成像、编码成片，混入 score.wav 与 sfx.wav（有就混），并列出突变的帧
+  python films/duishi/render.py --checks --gpu auto           每段各渲三张检查图，并拼成小样
+  python films/duishi/render.py --assemble                    交接、统一成像、编码成片，切成小段并行，断了可以接着合；混入 score.wav 与 sfx.wav（有就混），并列出突变的帧
   python films/duishi/render.py --still eye                   渲染已定稿的样张
 分帧靠占位文件：同时开多少个进程、开在几台共享磁盘的机器上都可以，不会重复渲染；中断后重跑同一条命令即可续渲。"""
 import argparse, ast, functools, importlib, json, os, subprocess, sys, time, socket
@@ -15,9 +15,24 @@ HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str
 from shortkit.paths import shots; sys.path[1:1]=shots(HERE)
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
 ap.add_argument('--list',action='store_true'); ap.add_argument('--prepare',action='store_true'); ap.add_argument('--adopt',metavar='数据名',help='认领已有的缓存，不再重算；名字用逗号隔开'); ap.add_argument('--frames',metavar='镜头'); ap.add_argument('--peek',nargs='*',metavar='镜头@秒'); ap.add_argument('--assemble',action='store_true'); ap.add_argument('--checks',nargs='?',const='all',metavar='镜头'); ap.add_argument('--still',nargs='*')
-ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；cpu 表示只用处理器'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16')
+ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；auto 自动决定；cpu 表示只用处理器'); ap.add_argument('--jobs',type=int,help='最多开几个进程；合成时是同时压几小段'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16')
 a=ap.parse_args()
+def memory(): # 还空着多少内存（GB）
+    try: return next(int(l.split()[1]) for l in open('/proc/meminfo') if l.startswith('MemAvailable'))/1048576
+    except OSError: return 32.
+CORES=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count() or 4
+def cards(vram=6.,ram=8.,cores=2.5): # 每个进程要多少显存、内存（GB）和几个核。别人占着的显存不算在内，所以共用的机器上也不会挤到别人
+    try: L=[[float(x) for x in l.split(',')] for l in subprocess.run(['nvidia-smi','--query-gpu=index,memory.free','--format=csv,noheader,nounits'],capture_output=True,text=True,check=True).stdout.split('\n') if l.strip()]
+    except (OSError,subprocess.CalledProcessError): sys.exit('找不到可用的显卡（nvidia-smi 没有回应）。只用处理器时写 --gpu cpu')
+    v=os.environ.get('CUDA_VISIBLE_DEVICES'); L=[(int(i),m/1024) for i,m in L if not v or str(int(i)) in v.split(',')]; n={i:int(m//vram) for i,m in L}; top=int(min(a.jobs or 99,memory()//ram,CORES//cores)); o=[]
+    for k in range(max(n.values(),default=0)): o+=[str(i) for i,c in n.items() if c>k]      # 先每块卡一个，再轮着加
+    o=o[:max(top,1)]
+    if not o: sys.exit('显卡都没有空出 6 GB 显存，稍后再试，或用 --gpu 指明')
+    print(f'显卡 {len(L)} 块，空着的显存 '+'、'.join(f'{m:.0f}' for _,m in L)+f' GB；{CORES} 核，空着的内存 {memory():.0f} GB；开 {len(o)} 个进程：'+','.join(o),flush=True); return ','.join(o)
+if a.gpu=='auto': a.gpu=cards()
 GPUS=a.gpu.split(',') if a.gpu else [None]
+if len(GPUS)>1: # 几个进程同时跑时平分处理器，免得互相抢
+    for v in ('NUMBA_NUM_THREADS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','OPENCV_FOR_THREADS_NUM'): os.environ.setdefault(v,str(max(CORES//len(GPUS),2)))
 os.environ.setdefault('TI_SKIP_VERSION_CHECK','ON')
 if a.gpu is not None: os.environ['SHORTS_GPU']='cpu' if a.gpu=='cpu' else 'gpu'; os.environ['CUDA_VISIBLE_DEVICES']='' if a.gpu=='cpu' else a.gpu
 from shortkit.stage import Film, Ctx, Inner
@@ -88,11 +103,20 @@ def child(args,gpu=None): # 每个镜头单独开一个进程：显存用完即�
     r=subprocess.run([sys.executable,str(HERE/'render.py'),*args]+sum([[k,str(v)] for k,v in (('--res',f'{W}x{H}'),('--fps',f'{FPS:g}'),('--gpu',gpu),('--part',a.part),('--out',a.out),('--stale',a.stale),('--range',a.range)) if v is not None],[])+(['--force'] if a.force else [])); return r.returncode
 def missing(sel,part=(0,1)): return {k:len(left(k,*part)) for k in keys(sel) if left(k,*part)}
 def frames(sel):
-    if len(GPUS)>1: # 每块显卡一个进程，靠占位文件自动分帧；有进程中途退出就再补一轮
-        from concurrent.futures import ThreadPoolExecutor
-        for q in range(2):
-            if not missing(sel): return
-            with ThreadPoolExecutor(len(GPUS)) as ex: list(ex.map(lambda g:child(['--frames',sel],g),GPUS))
+    if len(GPUS)>1: # 一个进程一次领一段；哪一段剩得最多就去帮哪一段，靠占位文件分帧。某一段连着出错三次就先放下，最后再报
+        from concurrent.futures import ThreadPoolExecutor; import threading
+        lock=threading.Lock(); busy={k:0 for k in keys(sel)}; bad=dict(busy); t0=time.time(); N=sum(missing(sel).values())
+        def seat(g):
+            while True:
+                with lock:
+                    m={k:n for k,n in missing(sel).items() if bad[k]<3}; q={k:n/(1+busy[k]) for k,n in m.items() if not busy[k] or n/(1+busy[k])>12}      # 快渲完的一段不再加人：光是装载就比剩下的几帧还久
+                    if q: k=max(q,key=q.get); busy[k]+=1; print(f'{(time.time()-t0)/60:.0f} 分钟，还剩 {sum(missing(sel).values())}/{N} 帧，显卡 {g} 去渲 {k}',flush=True)
+                if not q:
+                    if not m: return
+                    time.sleep(5); continue
+                c=child(['--frames',k],g)
+                with lock: busy[k]-=1; bad[k]+=c!=0
+        with ThreadPoolExecutor(len(GPUS)) as ex: list(ex.map(seat,GPUS))
         if missing(sel): sys.exit('还缺这些帧：'+'，'.join(f'{k} {n} 帧' for k,n in missing(sel).items())+'。重跑同一条命令即可续渲')
         return
     i,n=map(int,a.part.split('/')) if a.part else (0,1); ks=[k for k in keys(sel)]
@@ -186,27 +210,44 @@ def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一�
     if shutil.which('ffmpeg'): return 'ffmpeg'
     try: import imageio_ffmpeg; return imageio_ffmpeg.get_ffmpeg_exe()
     except ImportError: sys.exit('找不到 ffmpeg：请安装它，或运行 python -m pip install imageio-ffmpeg')
-def assemble():
-    from concurrent.futures import ProcessPoolExecutor; fs=[f for f in range(int(round(F.seconds*FPS))) if inside(f)]; N=len(fs); mp=OUT/f"{a.name}_{W}x{H}_{FPS:g}fps{'_'+a.range+'s' if a.range else ''}.mp4"; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists() and RG is None]
-    cmd=[ffmpeg(),'-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb48le','-s',f'{W}x{H}','-r',f'{FPS:g}','-i','-']
-    for x in aud: cmd+=['-i',str(x)]
-    if aud: cmd+=['-filter_complex',''.join(f'[{i+1}:a]' for i in range(len(aud)))+f'amix=inputs={len(aud)}:normalize=0[a]','-map','0:v','-map','[a]','-c:a','aac','-b:a','320k']
-    cmd+=['-c:v','libx265','-tag:v','hvc1','-pix_fmt','yuv420p10le','-crf',a.crf,'-preset','medium','-x265-params','log-level=error','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart',str(mp)]
+X265=['-c:v','libx265','-tag:v','hvc1','-pix_fmt','yuv420p10le','-crf',a.crf,'-preset','medium','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709']
+def piece(p,fs):
+    """合成并压一小段：每个进程自己管自己的编码器，核多就同时压更多段。返回缩小的绿色通道，留给突变扫描"""
+    q=p.with_suffix('.npy')
+    if p.exists() and q.exists(): return np.load(q)
+    import cv2; cv2.setNumThreads(1); t=p.with_suffix('.tmp.mp4'); small=[]; h,w=H//8*8,W//8*8
+    c=subprocess.Popen([ffmpeg(),'-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb48le','-s',f'{W}x{H}','-r',f'{FPS:g}','-i','-',*X265,'-x265-params','log-level=error:pools=4:frame-threads=2',str(t)],stdin=subprocess.PIPE)
+    for f in fs: v=(compose(f)*65535+.5).astype('<u2'); c.stdin.write(v.tobytes()); small.append((v[:h,:w,1].reshape(h//8,8,w//8,8).mean((1,3))/65535).astype(np.float32))
+    c.stdin.close()
+    if c.wait(): raise RuntimeError(f'{p.name} 没有压成')
+    small=np.array(small); np.save(q,small); os.replace(t,p); return small
+def assemble(secs=5.):
+    """每 5 秒切一小段，几段同时合成、同时压，最后原样接起来。压好的小段留着，断了重跑只补没压完的；画面或代码改过，旧的小段作废"""
+    import hashlib; from concurrent.futures import ProcessPoolExecutor, as_completed; from multiprocessing import get_context
+    fs=[f for f in range(int(round(F.seconds*FPS))) if inside(f)]; mp=OUT/f"{a.name}_{W}x{H}_{FPS:g}fps{'_'+a.range+'s' if a.range else ''}.mp4"; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists() and RG is None]
     m=missing('all')
     if m: print('注意：缺这些帧，用黑场占位：'+'，'.join(f'{k} {n}' for k,n in m.items()),flush=True)
-    p=subprocess.Popen(cmd,stdin=subprocess.PIPE); t0=time.time(); small=[]
-    with ProcessPoolExecutor(max(1,min(os.cpu_count()-1,16))) as ex:
-        for i,b in enumerate(ex.map(_enc,fs,chunksize=4)):
-            p.stdin.write(b); v=np.frombuffer(b,'<u2').reshape(H,W,3)[...,1]; h,w=H//8*8,W//8*8; small.append((v[:h,:w].reshape(h//8,8,w//8,8).mean((1,3))/65535).astype(np.float32))
-            if i%300==0: print(f'合成 {i}/{N}  {time.time()-t0:.0f} 秒',flush=True)
-    p.stdin.close(); p.wait(); print('完成',mp,'音轨',[x.name for x in aud] or '无')
-    scan(small,mp.with_suffix('.csv'),fs)
+    T={f:(FR/k/f'{f:06d}.exr') for f in range(int(round(F.seconds*FPS))) for k,_ in F.layers((f+.5)/FPS)}; age={f:(p.stat().st_mtime_ns if p.exists() else 0) for f,p in T.items()}; code=b''.join(x.read_bytes() for x in (Path(__file__),HERE/'film.json',ROOT/'shortkit/grade.py',ROOT/'shortkit/lens.py',ROOT/'shortkit/stage.py'))+repr((a.crf,[meta(q['module'])['LOOK'] for q in F.shots])).encode()
+    n=max(int(round(secs*FPS)),1); D=OUT/'pieces'/mp.stem; D.mkdir(parents=True,exist_ok=True); P=[]
+    for i in range(0,len(fs),n):
+        q=fs[i:i+n]; back=any((f+.5)/FPS>=F.turn for f in q); h=hashlib.sha1(code+repr([age[f] for f in (age if back else q)]).encode()).hexdigest()[:12]; P.append((D/f'{q[0]:06d}_{h}.mp4',q))
+    keep={p.stem for p,_ in P}; [x.unlink() for x in D.iterdir() if x.name.split('.')[0] not in keep]      # 只清掉自己以前压的、已经作废的小段
+    J_=max(1,min(a.jobs or 999,CORES//2,int(memory()//3),len(P))); t0=time.time(); S={}; print(f'{len(P)} 小段，已有 {sum(p.exists() for p,_ in P)} 段，同时压 {J_} 段',flush=True)
+    for v in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMBA_NUM_THREADS'): os.environ[v]='1'
+    with ProcessPoolExecutor(J_,mp_context=get_context('spawn'),initializer=_argv,initargs=(sys.argv,)) as ex:
+        R={ex.submit(piece,p,q):p for p,q in P}
+        for i,r in enumerate(as_completed(R)): S[R[r]]=r.result(); print(f'合成 {i+1}/{len(P)} 段  {time.time()-t0:.0f} 秒',flush=True)
+    l=D/'list.txt'; l.write_text(''.join(f"file '{p.name}'\n" for p,_ in P)); cmd=[ffmpeg(),'-y','-loglevel','error','-f','concat','-safe','0','-i',str(l)]
+    for x in aud: cmd+=['-i',str(x)]
+    if aud: cmd+=['-filter_complex',''.join(f'[{i+1}:a]' for i in range(len(aud)))+f'amix=inputs={len(aud)}:normalize=0[a]','-map','0:v','-map','[a]','-c:a','aac','-b:a','320k']
+    subprocess.run(cmd+['-c:v','copy','-tag:v','hvc1','-movflags','+faststart',str(mp)],check=True); print('完成',mp,'音轨',[x.name for x in aud] or '无')
+    scan(np.concatenate([S[p] for p,_ in P]),mp.with_suffix('.csv'),fs)
+def _argv(v): sys.argv=v
 def scan(S,out,fs): # 逐帧量亮度和相邻帧差，挑出突然的一跳：可能是闪烁、断帧或没接好的交接
     m=np.array([x.mean() for x in S]); d=np.r_[0,[np.abs(b-a).mean() for a,b in zip(S,S[1:])]]; q=np.array([np.median(np.r_[d[max(i-4,1):i],d[i+1:i+5]]) if i else 0 for i in range(len(d))]); r=d/(q+.0015)
     L=[''.join(k if not j else '|'+k for j,(k,_) in enumerate(F.layers((i+.5)/FPS))) for i in fs]
     out.write_text('帧,秒,镜头,平均亮度,与上一帧之差,相对前后的倍数\n'+'\n'.join(f'{fs[i]},{(fs[i]+.5)/FPS:.2f},{L[i]},{m[i]:.4f},{d[i]:.4f},{r[i]:.1f}' for i in range(len(S))),encoding='utf-8-sig'); I=[i for i in np.argsort(-r) if r[i]>2.5 and d[i]>.008][:40]
     print('突变最大的帧（对照画面看是不是有意的切换）：' if I else '没有发现突变的帧'); [print(f'  第 {fs[i]} 帧 {(fs[i]+.5)/FPS:.2f} 秒 {L[i]} 亮度 {m[i]:.3f} 帧差 {d[i]:.3f}，是前后的 {r[i]:.1f} 倍') for i in sorted(I)]; print('这里只看整幅画面，局部的东西一帧之内出现或消失看不出来。另跑：python films/duishi/tools/scan_pops.py',out.with_suffix('.mp4'))
-def _enc(f): return (compose(f)*65535+.5).astype('<u2').tobytes()
 def still(i):
     s=J['stills'][i]; exr=OUT/f'{i}_{W}x{H}.exr'; png=exr.with_suffix('.png'); OUT.mkdir(exist_ok=True)
     if png.exists() and not a.force: return print('已有',png.name)
