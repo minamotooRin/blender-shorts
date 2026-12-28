@@ -1,0 +1,5 @@
+{
+ "说明": "各段在 1080p 下每帧大约多少秒（tools/bench.py 实测），只用来决定先渲哪段、派几个进程，不影响画面；solo 是独占显卡的段，一块卡上同时只放一个",
+ "solo": [],
+ "seconds": {"emptiness": 0.1, "gluon": 0.1, "retinal": 0.3, "electrons": 0.2, "nucleus": 0.6, "foam_desert": 0.4, "cascade": 0.8, "colour": 0.6, "rods": 0.5, "neurons": 0.8, "capillaries": 0.9, "foam_storm": 2.0, "whales": 6.2, "eye": 4.9, "skin": 7.9, "ocean": 0.4, "storm": 0.5, "airglow": 0.3, "moon": 0.3, "earth": 0.2, "bluedot": 0.3, "island": 2.7, "sun": 0.4, "giants": 0.5, "migration": 6.3, "kuiper": 0.6, "heliosphere": 0.6, "nearstars": 0.4, "oort": 0.5, "nursery": 0.5, "web": 1.3, "wall_void": 1.3, "arms": 1.2, "laniakea": 1.1, "universe": 1.3, "galaxy": 2.5, "localgroup": 2.0, "coma": 2.0, "landing": 2.0}
+}

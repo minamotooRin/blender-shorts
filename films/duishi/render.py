@@ -23,7 +23,7 @@ def memory(): # 还空着多少内存（GB）
     try: return next(int(l.split()[1]) for l in open('/proc/meminfo') if l.startswith('MemAvailable'))/1048576
     except OSError: return 32.
 CORES=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count() or 4
-def cards(cores=2.5): # 每个进程要多少显存、内存（GB）和几个核。别人占着的显存不算在内，所以共用的机器上也不会挤到别人
+def cards(cores=1.25): # 每个进程要多少显存、内存（GB）和几个核。别人占着的显存不算在内，所以共用的机器上也不会挤到别人
     k=(lambda w,h:w*h/2073600)(*map(int,(a.res or '1920x1080').split('x'))); vram,ram=5.2+.8*k,6.5+1.5*k      # 画幅越大，每个进程占得越多：1080p 按 6 GB 显存、8 GB 内存算，4K 按 8.4 和 12.5
     try: L=[[float(x) for x in l.split(',')] for l in subprocess.run(['nvidia-smi','--query-gpu=index,memory.free','--format=csv,noheader,nounits'],capture_output=True,text=True,check=True).stdout.split('\n') if l.strip()]
     except (OSError,subprocess.CalledProcessError): sys.exit('找不到可用的显卡（nvidia-smi 没有回应）。只用处理器时写 --gpu cpu')
@@ -103,25 +103,29 @@ def claim(p):
     if l.exists() and not alive(l): l.unlink(missing_ok=True)
     try: fd=os.open(l,os.O_CREAT|os.O_EXCL|os.O_WRONLY); os.write(fd,f'{socket.gethostname()} {os.getpid()}'.encode()); os.close(fd); return True
     except FileExistsError: return False
-def left(key,i=0,n=1): d=FR/key; return [f for f in F.frames(key,FPS) if f%n==i and inside(f) and (a.force or not (d/f'{f:06d}.exr').exists())]
+def left(key,i=0,n=1): # 一次列出整个目录，不逐帧去问网络盘
+    d=FR/key; have=set() if a.force or not d.exists() else set(os.listdir(d)); return [f for f in F.frames(key,FPS) if f%n==i and inside(f) and f'{f:06d}.exr' not in have]
 def child(args,gpu=None): # 每个镜头单独开一个进程：显存用完即还，某一段崩溃也不连累后面
     gpu=a.gpu if gpu is None else gpu
     r=subprocess.run([sys.executable,str(HERE/'render.py'),*args]+sum([[k,str(v)] for k,v in (('--res',f'{W}x{H}'),('--fps',f'{FPS:g}'),('--gpu',gpu),('--part',a.part),('--out',a.out),('--stale',a.stale),('--range',a.range),('--shutter',a.shutter)) if v is not None],[])+(['--force'] if a.force else [])); return r.returncode
 def missing(sel,part=(0,1)): return {k:len(left(k,*part)) for k in keys(sel) if left(k,*part)}
 def frames(sel):
-    if len(GPUS)>1: # 一个进程一次领一段；哪一段剩得最多就去帮哪一段，靠占位文件分帧。某一段连着出错三次就先放下，最后再报
+    if len(GPUS)>1: # 一个进程一次领一段；哪一段剩下的活（帧数乘每帧用时）最多就去帮哪一段，靠占位文件分帧。某一段连着出错三次就先放下，最后再报
         from concurrent.futures import ThreadPoolExecutor; import threading
-        lock=threading.Lock(); busy={k:0 for k in keys(sel)}; bad=dict(busy); t0=time.time(); N=sum(missing(sel).values())
+        lock=threading.Lock(); busy={k:0 for k in keys(sel)}; bad=dict(busy); t0=time.time(); N=sum(missing(sel).values()); on=[]      # on：独占显卡的段正在哪些卡上
+        try: C=json.loads((HERE/'cost.json').read_text(encoding='utf-8'))
+        except OSError: C={}
+        cost=lambda k:C.get('seconds',{}).get(k,1.)+.1; solo=set(C.get('solo',[]))
         def seat(g):
             while True:
                 with lock:
-                    m={k:n for k,n in missing(sel).items() if bad[k]<3}; q={k:n/(1+busy[k]) for k,n in m.items() if not busy[k] or n/(1+busy[k])>12}      # 快渲完的一段不再加人：光是装载就比剩下的几帧还久
-                    if q: k=max(q,key=q.get); busy[k]+=1; print(f'{(time.time()-t0)/60:.0f} 分钟，还剩 {sum(missing(sel).values())}/{N} 帧，显卡 {g} 去渲 {k}',flush=True)
+                    m={k:n for k,n in missing(sel).items() if bad[k]<3}; q={k:n*cost(k)/(1+busy[k]) for k,n in m.items() if (not busy[k] or n*cost(k)/(1+busy[k])>30) and not (k in solo and g in on)}      # 快渲完的一段不再加人：光是装载就比剩下的几帧还久
+                    if q: k=max(q,key=q.get); busy[k]+=1; k in solo and on.append(g); print(f'{(time.time()-t0)/60:.0f} 分钟，还剩 {sum(missing(sel).values())}/{N} 帧，显卡 {g} 去渲 {k}',flush=True)
                 if not q:
                     if not m: return
                     time.sleep(5); continue
                 c=child(['--frames',k],g)
-                with lock: busy[k]-=1; bad[k]+=c!=0
+                with lock: busy[k]-=1; bad[k]+=c!=0; k in solo and on.remove(g)
         with ThreadPoolExecutor(len(GPUS)) as ex: list(ex.map(seat,GPUS))
         if missing(sel): sys.exit('还缺这些帧：'+'，'.join(f'{k} {n} 帧' for k,n in missing(sel).items())+'。重跑同一条命令即可续渲')
         return
