@@ -204,6 +204,8 @@ def rewind(T,shutter=.6,step=.03):
         l=a-d*(j+.5)/n; f=min(int(np.ceil(F.when(10**l)*FPS-.5)),int(round(F.turn*FPS))-1); q,k=plate(f); z=F.width((f+.5)/FPS)/10**l      # 取刚好宽一点点的那一张，再放大到位，四边不会露空
         if z>1.0002: q=cv2.warpAffine(q,np.float32([[z,0,(1-z)*(W-1)/2],[0,z,(1-z)*(H-1)/2]]),(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
         e=10**(d/n); im=im+lens.zoomblur(q,e,max(2,int(np.ceil(np.log(e)*W/2/1.4))) if np.log(e)*W/2>=.35 else None)/n; g={x:g.get(x,0.)+v/n for x,v in k.items()}
+    k=F.j['curve']['back'].get('dark')      # 反向进真空：画面宽从 k[1] 缩到 k[0] 之间把光收走，正好在配乐收声的那一刻全暗
+    if k: x=float(np.clip((((a+b)/2-np.log10(k[0]))/np.log10(k[1]/k[0])),0,1)); im=im*(x*x*(3-2*x))
     return im.astype(np.float32),g
 def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一份
     import shutil

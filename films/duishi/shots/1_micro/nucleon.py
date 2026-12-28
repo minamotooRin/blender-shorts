@@ -91,7 +91,7 @@ class Mist:
         for k in range(5):
             q=s.Q[k]
             if q[3]>0.:
-                d=P-q.xyz; r=d.norm()+1e-9; W=ti.exp(-(r/q[3])**2)*w
+                d=P-q.xyz; r=d.norm()+1e-12; W=ti.exp(-(r/q[3])**2)*w
                 if W>.01: L=ti.log(r/SG); u=rot2(v2(d[0],d[1])/r,.85*L+.07*T+k*2.); e=v3(u[0],u[1],d[2]/r)*1.35+v3(.31,.52,.80)*(L*.62+.05*T+k*9.); o+=W*(n3(e,31)+.62*n3(turn(e*2.1,1)+v3(3.,0.,L*.5),32)+.40*n3(turn(e*4.3,2)+v3(0.,L*1.1,5.),33)+.22*n3(turn(e*8.7,3)+v3(L*2.,1.,9.),34)); w-=W
         if w>.01:
             q=P/.24+v3(.03*T,0.,.05*T); q+=.55*v3(n3(q*.8,41),n3(q*.8+5.,42),n3(q*.8-7.,43)); a=1.; f=1.
@@ -199,8 +199,8 @@ class Core(Shot):
         return C,L
     def frame(s,t,w):
         T=s.shot['t0']+t; f=w/1e-15
-        if f<6e-5: return np.zeros((s.H,s.W,3),np.float32)      # 夸克入画以前：纯黑
-        F=min(f,20.); k=F/f; v=s.v; p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); N=s.cluster(T)
+        if f<6e-6: return np.zeros((s.H,s.W,3),np.float32)      # 夸克亮起以前：纯黑
+        F=min(f,20.); k=F/f; v=s.v; p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); on=(on**4+(.20*S_(8e-6,1e-4,F))**4)**.25; lit=S_(6.3e-6,1.6e-5,F); N=s.cluster(T)      # 真空里先亮起一个尖（lit，半亮时正是片中 13.23 秒的低音），雾随后才在它四周显出来
         X,Q,J,y,xc=s.stage(T); seg=[]; dots=[]; mes=.42      # 介子的质量：两个夸克的一小团，比核子淡
         if T<=SNAP:
             o=.30*(1-y)**1.5; seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],xc,1,-1-y,0,o,0,1),(xc,J,1,1+y,o,0,1,0)]; dots=[(X[0],1),(X[1],1),(X[2],1),(xc,y**9)]; tips=[*X,xc,xc]; tw=[1,1,1,y**5,y**5]
@@ -237,7 +237,7 @@ class Core(Shot):
         if tip>0 and dots: # 尖：雾在那里收成一点，一两个像素大小，被侧光照亮
             g=1.7*max(s.K,.45); y_,x_=np.mgrid[:s.H,:s.W]
             for q,a in dots:
-                X_=q[0]/F*s.W+s.W/2-.5; h=s.H/2-q[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(X_-6*g),0),max(int(X_+6*g)+2,0)); b=1.9*a*tip*min(on*4.,1.)*np.exp(-((x_[i,j]-X_)**2+(y_[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
+                X_=q[0]/F*s.W+s.W/2-.5; h=s.H/2-q[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(X_-6*g),0),max(int(X_+6*g)+2,0)); b=1.9*a*tip*lit*np.exp(-((x_[i,j]-X_)**2+(y_[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
         c=c*np.clip(c,1e-6,None)**.38*1.45*(1+.30*S_(2.,7.,F))      # 压一压灰，暗处回到纯黑
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c=cv2.warpAffine(B(c),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=0.)
