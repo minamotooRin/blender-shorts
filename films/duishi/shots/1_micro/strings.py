@@ -27,7 +27,7 @@ class Veil:
         s.A=ti.Vector.field(3,ti.f32,(NK,NT)); s.B=ti.Vector.field(3,ti.f32,(NK,NT)); s.L=ti.field(ti.f32,NK)
         s.tau=ti.field(ti.f32,(D,H,W)); s.rad=ti.field(ti.f32,(D,H,W)); s.sh=ti.field(ti.f32,(LD,s.LH,s.LW))
         s.l=ti.Vector.field(3,ti.f32,3); s.pars(); s.setlight((-.80,.42,.42))
-    PAR=dict(zh=.6,ls=1.6,ksh=1.,kd=.5,ks=2.2,ks2=.6,amb=.012,rim=.12,lm=.3,th=1.,mx=.75,my=.5)
+    PAR=dict(zh=.6,zs=.78,ls=1.6,ksh=1.,kd=.5,ks=2.2,ks2=.6,amb=.012,rim=.12,lm=.3,th=1.,mx=.75,my=.5)
     def pars(s):
         for n,v in s.PAR.items(): f=ti.field(ti.f32,()); f[None]=v; s.__dict__['_'+n]=f
     def set(s,**k):
@@ -94,7 +94,7 @@ class Veil:
     def drop(s,mode,k,sg,ta,now,E,on,kap,core,cw,w,px,ds,dt,C,D,R,sc,fade,lit):
         X,T,V=s.pt(k,sg,ta); X+=D*ta; V+=D; p=(R@X*sc+C)/w; age=now-ta
         if ti.abs(p[0])<s._mx[None] and ti.abs(p[1])<s._my[None] and age>0:
-            z=ti.abs(p[2])/s._zh[None]; tr=s._th[None]*ti.exp(-age/E)*(1-ss(3.,4.,age/E))*kap*ti.max(1+s._lm[None]*s.silk(ta,V.norm()*sc/w*s.W),0.); W=(tr+core*ti.exp(-(age/cw)**2)/cw)*ss(0.,on,age)*(1-ss(.78,.98,z))*fade
+            z=ti.abs(p[2])/s._zh[None]; tr=s._th[None]*ti.exp(-age/E)*(1-ss(3.,4.,age/E))*kap*ti.max(1+s._lm[None]*s.silk(ta,V.norm()*sc/w*s.W),0.); W=(tr+core*ti.exp(-(age/cw)**2)/cw)*ss(0.,on,age)*(1-ss(s._zs[None],.98,z))*fade
             if W>0:
                 m=ds*dt*sc*sc/(px*px)*W
                 if mode==0: s.putl(p,m)
@@ -221,6 +221,7 @@ class Strings(Shot):
         if s.key(w)<.006: return np.zeros((s.H,s.W,3),np.float32)
         q1,q2=s.shutter(t-s.T1,1.5,.30,t>0),s.shutter(t-s.T2,1.0,.24,t>0); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
         v.set(kd=.55*K,ks=2.4*K,ks2=.75*K,amb=(.010+.05*(1-q1)**2)*K,ksh=.9*q1+.4*(1-q1),rim=(.12+.40*(1-q1)**2)*K)
+        v.set(zs=.78-(.68*sm(.55,.85,l)*(1-sm(1.4,1.9,l)) if t<0 else 0.))      # 纵深的两端各有一段淡没。片尾落得极快，这一段放宽，身后的长绸才是慢慢沉下去，不是一两帧里断掉
         px=w/s.W; pl=w*v._ls[None]/v.LW; core=.0045*(1+.9*sm(0.,.3,l)); cw=max(.004,1.1*px); C=s.cells(t,w); O=(0.,0.,0.); P2=tuple(s.P2)
         def sheet(m,k,t0,t1,E,q,C=O,D=O,now=now): # 一张世界面，只画曝光还够得着的那一段
             t0=max(t0,now-4*E); p=(px if m else pl)*.62; L=s.tab[k][2]

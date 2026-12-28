@@ -66,19 +66,26 @@ class Disc:
             if len(s.c)>5: s.c.pop(next(iter(s.c)))
             l=s.D[i]; n=l.shape[0]; ns=s.S.shape[1]; g=1/(s.LS/ns)**2/1e3; st=s.S[i].astype(np.float32)*g; s.c[i]=dict(l=l,l0=gaussian_filter(l,1.3*n/s.L),age=s.A[i].astype(np.float32),st=gaussian_filter(st,.10*ns/s.LS),far=gaussian_filter(st,.42*ns/s.LS)); f=s.c[i]['far']; x=((np.arange(ns)+.5)/ns-.5)*s.LS; R=np.hypot(*np.meshgrid(x,x)); b=(R*4).astype(int).ravel(); pr=np.bincount(b,f.ravel())/np.maximum(np.bincount(b),1); s.c[i]['prof']=pr[:80].astype(np.float32)
         return s.c[i]
-    def raw(s,tm,X,Y):
-        """tm：百万年；X,Y：盘面坐标（kpc，银心为原点）。只由所在处决定的场：与画面取多大、多密无关"""
+    def flow(s,tm,X,Y):
+        """tm 时刻气体流到了哪里：花纹参考系的坐标、湍流的位移、前后两张快照之间的插值"""
         h,w=X.shape; T=s.T; r=np.hypot(X,Y)+1e-3; i=int(np.clip(np.searchsorted(s.t,tm)-1,0,len(s.t)-2)); dt=s.t[i+1]-s.t[i]; f=float((tm-s.t[i])/dt); fa=float(np.clip(f,0,1)); a,b=s.snap(i),s.snap(i+1); ph=(tm-T610)*-W0; c_,s_=np.cos(ph),np.sin(ph)
         Xn=(c_*X+s_*Y).astype(np.float32); Yn=(-s_*X+c_*Y).astype(np.float32)   # 花纹参考系：湍流的细节固定在这里
         tx,ty=-Y/r,X/r; wa=.10*T(Xn,Yn,1.1,1)+.050*T(Xn,Yn,3.0,2)+.020*T(Xn,Yn,8.,3); wb=.055*T(Xn,Yn,1.1,4)+.030*T(Xn,Yn,3.0,5)+.014*T(Xn,Yn,8.,6); am=.45+.045*r; U,V=(X+(tx*wa+X/r*wb)*am).astype(np.float32),(Y+(ty*wa+Y/r*wb)*am).astype(np.float32)
         wa_=s.w*f*dt; wb_=-s.w*(1-f)*dt; Ua,Va=turned(U,V,wa_,s.r1); Ub,Vb=turned(U,V,wb_,s.r1); S=lambda k,L,cv=np.log(2e-3),o=1.:bil(a[k],Va*o,Ua*o,L,cv)*(1-fa)+bil(b[k],Vb*o,Ub*o,L,cv)*fa
-        g=np.exp(S('l',s.L)); g0=np.exp(S('l0',s.L)); con=g/np.maximum(g0,3e-3); out_=1/(1+np.exp((r-14.6-1.3*T(Xn,Yn,.10,2))/1.0)); fine=ridged(T,Xn+wa*2,Yn+wb*2,2.0,5,.6,i0=2); fine2=ridged(T,Xn+wa*3,Yn+wb*3,5.5,4,.6,i0=5)
+        return r,Xn,Yn,wa,wb,U,V,a,b,wa_,wb_,fa,S
+    def birth(s,tm,r,Xn,Yn,S,U,V):
+        """恒星的诞生率、团块的疏密、被星光吹开的空洞"""
+        T=s.T; out_=1/(1+np.exp((r-14.6-1.3*T(Xn,Yn,.10,2))/1.0)); off=(1-.013*np.clip(6/r,.4,1.2)).astype(np.float32); gs=np.exp(S('l',s.L,np.log(2e-3),off)); cs=gs/np.maximum(np.exp(S('l0',s.L,np.log(2e-3),off)),3e-3)
+        sf=np.clip(cs-1.05,0,3.5)**1.25*np.minimum(gs*2.6,1.6)*out_*sig((r-1.5)/.4); clump=np.exp(.85*T(Xn,Yn,.75,3)+.70*T(Xn,Yn,2.3,4)+.45*T(Xn,Yn,6.5,5)-.95); return out_,sf,clump,np.clip(S('age',s.L,0.),0,1)
+    def raw(s,tm,X,Y):
+        """tm：百万年；X,Y：盘面坐标（kpc，银心为原点）。只由所在处决定的场：与画面取多大、多密无关"""
+        T=s.T; r,Xn,Yn,wa,wb,U,V,a,b,wa_,wb_,fa,S=s.flow(tm,X,Y); out_,sf,clump,cav=s.birth(tm,r,Xn,Yn,S,U,V)
+        g=np.exp(S('l',s.L)); g0=np.exp(S('l0',s.L)); con=g/np.maximum(g0,3e-3); fine=ridged(T,Xn+wa*2,Yn+wb*2,2.0,5,.6,i0=2); fine2=ridged(T,Xn+wa*3,Yn+wb*3,5.5,4,.6,i0=5)
         Pa,Qa=turned(X,Y,wa_,s.r1); Pb,Qb=turned(X,Y,wb_,s.r1); S1=lambda k:bil(a[k],Qa,Pa,s.LS,0.)*(1-fa)+bil(b[k],Qb,Pb,s.LS,0.)*fa
         st=S1('st'); far=S1('far'); mix=sig((r-6.5)/1.5); st=st*(1-mix)+far*mix; prof=np.interp(r,(np.arange(80)+.5)/4,a['prof']*(1-fa)+b['prof']*fa); ac=np.clip(far/np.maximum(prof,1e-3),.2,3)
         warm=.125*st**.82*np.clip(ac,.3,2.2)**(1.3*mix)+2.2*np.exp(-(r/.33)**.75)+.55*np.exp(-r/.9)+.010*np.exp(-r/7.)
-        off=(1-.013*np.clip(6/r,.4,1.2)).astype(np.float32); gs=np.exp(S('l',s.L,np.log(2e-3),off)); cs=gs/np.maximum(np.exp(S('l0',s.L,np.log(2e-3),off)),3e-3)
-        sf=np.clip(cs-1.05,0,3.5)**1.25*np.minimum(gs*2.6,1.6)*out_*sig((r-1.5)/.4); clump=np.exp(.85*T(Xn,Yn,.75,3)+.70*T(Xn,Yn,2.3,4)+.45*T(Xn,Yn,6.5,5)-.95); blue=.185*sf*clump*(.15+1.25*fine)
-        pt=np.exp(1.05*T(Xn,Yn,.30,6)+.80*T(Xn,Yn,.85,1)+.55*T(Xn,Yn,2.4,3)-1.0); bs=(blue*pt).astype(np.float32); cav=np.clip(S('age',s.L,0.),0,1)
+        blue=.185*sf*clump*(.15+1.25*fine)
+        pt=np.exp(1.05*T(Xn,Yn,.30,6)+.80*T(Xn,Yn,.85,1)+.55*T(Xn,Yn,2.4,3)-1.0); bs=(blue*pt).astype(np.float32)
         return dict(r=r,Xn=Xn,Yn=Yn,g=g,g0=g0,con=con,out=out_,fine=fine,fine2=fine2,warm=warm,far=far,ac=ac,sf=sf,clump=clump,blue=blue,bs=bs,cav=cav)
     def whole(s,tm):
         """整个盘面固定网格上的一份：弥散蓝光的三级柔化，与被点亮的星团、电离氢区。
@@ -96,11 +103,18 @@ class Disc:
     def go(s,P,tm): # 粒子在 tm 时刻的盘面坐标（kpc）
         an=P[1]+np.interp(P[0],s.rr,s.om).astype(np.float32)*(tm-T610); return (P[0]*np.cos(an)).astype(np.float32),(P[0]*np.sin(an)).astype(np.float32)
     def lit(s,tm): return s.whole(tm)['lit']
+    @staticmethod
+    def shine(p,n,P): return np.clip((p*n/np.maximum(P[3],1e-4)-1)*1.5,0,1)
     def _lit(s,tm,X,Y,px,q):
-        """画面里被点亮的星团与电离氢区：所在处的诞生率超过自己的门槛就点亮。返回两组 (x,y,光度,亮起程度)，坐标为 kpc"""
-        x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; o=[]
-        for P,f,n in ((s.yo,q['sf']**1.25*q['clump']+1e-7,s.nyo),(s.h2,q['sf']**1.7*(.35+q['cav']+.6*q['clump'])*np.exp(-q['r']/14),s.nh2)):
-            x,y=s.go(P,tm); p=at(f.astype(np.float32),(x-x0)*px,(y0-y)*px); on=np.clip((p*n/np.maximum(P[3],1e-4)-1)*1.5,0,1); m=on>0; o.append((x[m],y[m],P[2][m]*(np.maximum(p*n,1)[m] if P is s.yo else 1.),on[m],P[3][m]))
+        """画面里被点亮的星团与电离氢区：所在处的诞生率超过自己的门槛就点亮。返回两组 (x,y,光度,亮起程度)，坐标为 kpc。
+        盘转起来以后，亮起程度取前后各一百二十万年的平均：星团穿过细碎的气体丝，照单帧算会忽明忽灭，照平均算是慢慢亮、慢慢暗，总光量不变"""
+        x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; o=[]; u=float(np.clip((tm-600)/2.,0,1)); u=u*u*(3-2*u); h=1.2*(np.arange(9)-4)/5; W=np.cos(np.pi/2*h/1.2)**2; W/=W.sum()
+        rate=((lambda sf,cav,clump,r:sf**1.25*clump+1e-7,s.nyo),(lambda sf,cav,clump,r:sf**1.7*(.35+cav+.6*clump)*np.exp(-r/14),s.nh2)); lum=lambda k,p,n,P:s.shine(p,n,P)*(np.maximum(p*n,1) if k==0 else 1.); L=[]
+        for k,(P,(f,n)) in enumerate(zip((s.yo,s.h2),rate)): x,y=s.go(P,tm); L.append([x,y,(1-u)*lum(k,at(f(q['sf'],q['cav'],q['clump'],q['r']).astype(np.float32),(x-x0)*px,(y0-y)*px),n,P)])
+        for d,w in zip(h,W) if u>0 else ():
+            Z=[np.concatenate(z)[None] for z in zip(s.go(s.yo,tm+d),s.go(s.h2,tm+d))]; r,Xn,Yn,_,_,U,V,*_,S=s.flow(tm+d,*Z); _,sf,clump,cav=s.birth(tm+d,r,Xn,Yn,S,U,V); m=len(s.yo[0])
+            for k,(P,(f,n),c) in enumerate(zip((s.yo,s.h2),rate,(slice(0,m),slice(m,None)))): L[k][2]=L[k][2]+u*w*lum(k,f(sf[0,c],cav[0,c],clump[0,c],r[0,c]),n,P)
+        for P,(x,y,on) in zip((s.yo,s.h2),L): m=on>0; o.append((x[m],y[m],P[2][m],on[m].astype(np.float32),P[3][m]))
         return o
     def grains(s,tm,X,Y,px,K,q):
         """老年与年轻恒星的颗粒：随物质转动，亮度取自所在处的光"""

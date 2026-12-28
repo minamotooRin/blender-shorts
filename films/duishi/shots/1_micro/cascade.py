@@ -69,7 +69,7 @@ def look(w): # 随画面宽度平滑变化的成像参数。同一种材质，�
        (mix(.012,.03,b),0.,mix(5.,1.9,b),mix(.020,.03,b),4.,mix(.012,.03,b),1.25,1.),
        (mix(.018,.055,e_(2.4,7.,w)),0.,mix(1.6,.55,e_(2.4,7.,w)),mix(.025,.09,e_(2.4,7.,w)),4.,mix(.014,.03,b),.55,1.),
        (mix(.10,.15,b),0.,mix(.08,up(.45,1.7,c),b),mix(.20,.30,b),mix(2.5,2.0,b),mix(.07,.10,b)+.35*px,mix(.55,.62,b),mix(.80,.70,b))]      # 每行：相融的半径、（空）、浓度、从边缘到变浓的深度、表层比里面浓多少、步长、反照率、透光。表层略浓，侧着看过去光路长，轮廓就亮
-    return dict(mat=M,cell=mix(.05,.55,b)*(1+1.2*c),margin=.02+.06*a+.12*b,side=mix(.56,.95,b)*up(1.,.40,c),back=mix(3.7,3.4,b)*up(1.,.40,c),amb=.010,spec=mix(.70,.36,b),rim=up(2.2,1.3,c),ds=.006+.03*b,coc=.024,cmax=.026,sigcore=110.,alcore=1.7,fr=up(24.,2.6,e_(1.,40.,w)),ruf=mix(.10,.18,b),fog=.012,ms=.16,ra=.045,pool=.24,dust=.13,splat=e_(60.,240.,w))
+    return dict(mat=M,cell=mix(.05,.55,b)*(1+1.2*c),margin=.02+.06*a+.12*b,side=mix(.56,.95,b)*up(1.,.40,c),back=mix(3.7,3.4,b)*up(1.,.40,c),amb=.010,spec=mix(.70,.36,b),rim=up(2.2,1.3,c),ds=.006+.03*b,coc=.024,cmax=.026,sigcore=110.,alcore=1.7,fr=up(24.,2.6,e_(1.,40.,w)),ruf=mix(.10,.18,b),fog=.012,ms=.16,ra=.045,pool=.24,dust=.13*(1-e_(230.,390.,w)),splat=e_(60.,240.,w))
 mix=lambda a,b,t:a+(b-a)*t
 wane=lambda a,b,w:float(np.exp(-5.7*np.clip(np.log(w/a)/np.log(b/a),0.,1.)**2))      # 东西收细退场时，权重也一路降到零：同一种材质会柔和地融成一片，半径缩到零仍留着一团光；只收半径、到头再删，那团光就在一格里没了。画面宽从 a 到 b，外形匀匀地往里退
 class Cascade(Shot):

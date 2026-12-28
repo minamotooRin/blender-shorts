@@ -206,6 +206,8 @@ def rewind(T,shutter=.6,step=.03):
         e=10**(d/n); im=im+lens.zoomblur(q,e,max(2,int(np.ceil(np.log(e)*W/2/1.4))) if np.log(e)*W/2>=.35 else None)/n; g={x:g.get(x,0.)+v/n for x,v in k.items()}
     k=F.j['curve']['back'].get('dark')      # 反向进真空：画面宽从 k[1] 缩到 k[0] 之间把光收走，正好在配乐收声的那一刻全暗
     if k: x=float(np.clip((((a+b)/2-np.log10(k[0]))/np.log10(k[1]/k[0])),0,1)); im=im*(x*x*(3-2*x))
+    d=F.j['curve']['back'].get('dive')      # 从夜里的海面扎进荧光照亮的水里只有三帧，按 [画面宽, 倍数] 压住曝光，让水在八九帧里慢慢亮起来
+    if d: from scipy.interpolate import PchipInterpolator; x,y=np.array(d).T; im=im*float(PchipInterpolator(np.log10(x),y)(np.clip((a+b)/2,np.log10(x[0]),np.log10(x[-1]))))
     return im.astype(np.float32),g
 def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一份
     import shutil

@@ -270,7 +270,7 @@ class Fundus:
     def look(s,u): # 各尺度的布光。往后退到能看见整个眼底时，回到瞳孔里那团光原来的样子
         l=lg(u); far=sm(lg(1500.),lg(6000.),l); near=1-sm(lg(18.),lg(70.),l); mid=1-far
         K=np.array([1.,.74,.46])*(.90*mid+.30*far); B=np.array([.16,.60,.56])*(1.35*mid+.65*far); A=np.array([.010,.026,.030])*(1+far)
-        return dict(mat=[(.12,0.,.0125,.45,9.,1.6),(.10,0.,.0042,.35,9.,1.5),(.5,0.,.0022,.9,12.,3.)],light=(K,B,A),cell=float(np.clip(u/40.,2.,60.)),fr=float(np.clip(60./u,.03,.5)),coc=mix_(.017,.046,sm(lg(30.),lg(130.),l))*mid+.010*far,cmax=.040,zf=mix_(0.,34.,sm(lg(45.),lg(110.),l))*mid,shade=.10,spark=.55,blood=1-.90*sm(lg(2600.),lg(5900.),l),dust=.10*mid)
+        return dict(mat=[(.12,0.,.0125,.45,9.,1.6),(.10,0.,.0042,.35,9.,1.5),(.5,0.,.0022,.9,12.,3.)],light=(K,B,A),cell=float(np.clip(u/40.,2.,60.)),fr=float(np.clip(60./u,.03,.5)),coc=mix_(.017,.046,sm(lg(30.),lg(130.),l))*mid+.010*far,cmax=.040,zf=mix_(0.,34.,sm(lg(45.),lg(110.),l))*mid,shade=.10,spark=.55,blood=1-.90*sm(lg(2600.),lg(5900.),l),dust=.10*mid*sm(lg(.40),lg(.75),l))      # 微粒从零慢慢显出来：接过来的那一格里已经有上一段的微粒
     def view(s,T,w,back=0.): # back: 眼睛退出焦外的程度，弥散圆半径占画面宽的比例
         u=w*1e6; W=s.W; l=lg(u); k=s.look(u)
         if u>32: (P,Q),v,F=s.nerve(T,u)
