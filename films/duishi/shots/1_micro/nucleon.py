@@ -33,7 +33,7 @@ class Mist:
     """体积：dep 是落进格子的曝光，den 是加上此刻的场和纹理以后的雾；sh 沿着光的方向累加，给出自己挡住的光；fx 是比格子细的光迹，按虚实分四层"""
     def __init__(s,W,H):
         s.W,s.H=W,H; q=max(2,int(round(W/640))); s.w,s.h,s.d=W//q,H//q,56; s.LN,s.LD=128,40; f=lambda *a:ti.field(ti.f32,a); s.ew,s.eh,s.ed=s.w//2,s.h//2,s.d//2; e=(s.ed,s.eh,s.ew); s.dep=f(*e); s.tmp=f(*e); s.tm2=f(*e); s.den=f(s.d,s.h,s.w); s.sh=f(s.LD,s.LN,s.LN); s.sd=f(s.LD,s.LN,s.LN); s.img=ti.Vector.field(2,ti.f32,(s.h,s.w)); s.tz=f(s.d,s.h,s.w); s.fx=f(4,H,W)
-        s.A=ti.Vector.field(4,ti.f32,NS); s.B=ti.Vector.field(4,ti.f32,NS); s.Q=ti.Vector.field(4,ti.f32,8); s.M=ti.Vector.field(4,ti.f32,NM); s.tab=ti.field(ti.f32,(2,NR)); s.l=ti.Vector.field(3,ti.f32,3); l=np.array(KEYL); l/=np.linalg.norm(l); u=np.cross([0,0,1.],l); u/=np.linalg.norm(u)
+        s.A=ti.Vector.field(4,ti.f32,NS); s.B=ti.Vector.field(4,ti.f32,NS); s.C=ti.Vector.field(4,ti.f32,NS); s.Q=ti.Vector.field(4,ti.f32,8); s.M=ti.Vector.field(4,ti.f32,NM); s.tab=ti.field(ti.f32,(2,NR)); s.l=ti.Vector.field(3,ti.f32,3); l=np.array(KEYL); l/=np.linalg.norm(l); u=np.cross([0,0,1.],l); u/=np.linalg.norm(u)
         for i,x in enumerate((u,np.cross(l,u),l)): s.l[i]=x.tolist()
     @ti.kernel
     def drop(s,P:ti.types.ndarray(),zh:ti.f32,ls:ti.f32):
@@ -72,17 +72,20 @@ class Mist:
     def field(s,P): # 此刻的场：每一段管子粗细一定，只在尖上收拢；收拢处雾按截面变浓
         o=0.
         for k in range(NS):
-            a,b=s.A[k],s.B[k]
+            a,b,j=s.A[k],s.B[k],s.C[k]      # a、b：两端位置，强度，绷紧的程度（负数：两头都是夸克）；j：两端还差多少才收成一点，两端是不是接着另一段
             if a[3]>0.:
-                d=b.xyz-a.xyz; L=d.norm()+1e-9; e=d/L; r0=(P-a.xyz).norm(); r1=(P-b.xyz).norm(); u=ti.max(ti.min((P-a.xyz).dot(e),L),0.); r=(P-a.xyz-e*u).norm(); y=ti.max(ti.abs(b[3])-1.,0.); g=SG*(1-.45*y); c=1.15
+                d=b.xyz-a.xyz; L=d.norm()+1e-9; e=d/L; r0=(P-a.xyz).norm()+j[0]; r1=(P-b.xyz).norm()+j[1]; h=(P-a.xyz).dot(e); u=ti.max(ti.min(h,L),0.); g=SG*(1-.45*ti.max(ti.abs(b[3])-1.,0.)); c=1.15
                 R=g*(1-ti.exp(-c*r0/g))
-                if b[3]<0.: R=ti.min(R,g*(1-ti.exp(-c*r1/g)))      # 两头都是夸克的一段
-                R=ti.max(R,1e-7); o+=a[3]*(1-.45*(u/L)**2*ti.select(b[3]>0.,1.,0.))*ti.exp(-(r/R)**2)*(g/R)
+                if b[3]<0.: R=ti.min(R,g*(1-ti.exp(-c*r1/g)))
+                R=ti.max(R,1e-7); q=ti.exp(-((P-a.xyz-e*u).norm()/R)**2)
+                if j[2]>0.: q=mix(q,ti.exp(-((P-a.xyz-e*ti.min(h,L)).norm()/R)**2)*ss(-R,R,h),j[2])      # 与另一段相接的那一头不收口，两段各占一半，合起来正好是一根
+                if j[3]>0.: q=mix(q,ti.exp(-((P-a.xyz-e*ti.max(h,0.)).norm()/R)**2)*ss(-R,R,L-h),j[3])
+                o+=a[3]*(1-.45*(u/L)**2*ti.select(b[3]>0.,1.,0.))*q*(g/R)
         return o
     @ti.func
     def grain(s,P,px,T): # 雾的起伏。尖的近旁，起伏随到尖的距离按比例缩小，绕着尖慢慢旋开，每个尺度上都一样；离开尖就是平常的烟
         o=0.; w=1.
-        for k in range(4):
+        for k in range(5):
             q=s.Q[k]
             if q[3]>0.:
                 d=P-q.xyz; r=d.norm()+1e-9; W=ti.exp(-(r/q[3])**2)*w
@@ -186,7 +189,7 @@ class Core(Shot):
             x=np.log2(max(old,.6)/700); l=np.floor(x); h=2.**l; fr=x-l; k0=int(np.ceil((p-old)/h)); k1=int(np.floor((p-age1)/h)); k=np.arange(k0,k1+1)
             if len(k): t=k*h; ww=np.where(k%2==0,1+fr,1-fr)*h/p*m; X=s.quarks(i,t,N); a=p-t; J=64; g=s.G[((k[:,None]*J+np.arange(J))*13+i*7717)%len(s.G)]; C+=[np.c_[(X[:,q][:,None]+np.roll(g,q,1)*sig(a)[:,None,None]).reshape(-1,3),np.repeat(ww*s.BETA/n3_/J,J)] for q in range(n3_)]
         # 场：同一批时刻，落在三条臂上
-        a0=min(p,.05); n=int(np.clip((old-a0)*120,0,900))
+        a0=min(p,.08); n=int(np.clip((old-a0)*120,0,900))
         if n>4:
             x=np.log2(old/700); h=2.**np.floor(x); fr=x-np.floor(x); k=np.arange(int(np.ceil((p-old)/h)),int(np.floor((p-a0)/h))+1); t=k*h; ww=np.where(k%2==0,1+fr,1-fr)*h/p*m*(1-s.BETA); X=s.quarks(i,t,N); c=X.mean(1); J=64; ix=((k[:,None]*J+np.arange(J))*17+i*3511)%len(s.G); g=s.G[ix]; u=np.sqrt(s.U[ix]); a=p-t
             for q in range(n3_): b=X[:,q][:,None]; z=u[...,:1]; R=SG*(1-np.exp(-1.15*(1-z)*np.linalg.norm(X[:,q]-c,axis=1)[:,None,None]/SG)); C.append(np.c_[(c[:,None]*(1-z)+b*z+np.roll(g,q,1)*np.sqrt((R*.7071)**2+sig(a)[:,None,None]**2)).reshape(-1,3),np.repeat(ww/n3_/J,J)])
@@ -197,22 +200,20 @@ class Core(Shot):
         F=min(f,20.); k=F/f; v=s.v; p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); N=s.cluster(T)
         X,Q,J,y,xc=s.stage(T); seg=[]; dots=[]; mes=.42      # 介子的质量：两个夸克的一小团，比核子淡
         if T<=SNAP:
-            seg=[(X[0],J,1,1),(X[1],J,1,1)]; s1=SG*(1-np.exp(-1.15*np.linalg.norm(xc-J)*2.2*(1-y**2.4)/SG)) ; U=y
-            seg.append((X[2],xc,1,-1-U)); seg.append((xc,J,1,1+U)); dots=[(X[0],1),(X[1],1),(X[2],1),(xc,y**9)]; pinch=1-y**2.2
-        else: seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],J,1,1+y)]; pinch=0.; dots=[(q,1) for q in X]
+            o=.30*(1-y)**1.5; seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],xc,1,-1-y,0,o,0,1),(xc,J,1,1+y,o,0,1,0)]; dots=[(X[0],1),(X[1],1),(X[2],1),(xc,y**9)]; tips=[*X,xc,xc]; tw=[1,1,1,y**5,y**5]
+        else: jn=np.exp(-(T-SNAP)/.10); seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],J,1,1+y,0,0,jn,0)]; dots=[(q,1) for q in X]; tips=[X[0],X[1],Q[0],X[2],Q[1]]; tw=[1]*5
         if Q is not None:
             cm=Q.mean(0); mv=E(26.9,29.7,T); tgt=N[NEAR]; go=cm+(tgt-cm)*mv+np.array([0,.16,0])*np.sin(np.pi*mv); N=np.r_[N,[go]]; mes*=1-E(28.5,29.9,T); Q=Q+(go-cm)
-            if mes>0 and p<=0: seg.append((Q[0],Q[1],.55,-1-y)); dots+=[(q,.75) for q in Q]
+            if p<=0: seg.append((Q[0],Q[1],mes+(1-mes)*np.exp(-(T-SNAP)/.22),-1-y,0,0,0,jn)); dots+=[(q,.75+.25*jn) for q in Q]; tips[2],tips[4]=Q
         else: N=np.r_[N,[[0,0,-99]]]; mes=0.
-        inst=min(1.,.05/p) if p>0 else 1.; W=34.; Zm=np.abs(N[:12,2]).max()+1.; ls_=max(Zm,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.15*ls_/F,.20,.60)) if F>1.6 else .60; zh=zh+(.60-zh)*(1-S_(1.6,2.6,F)); ls=2*np.sqrt(.60**2+.38**2+zh**2)
+        inst=min(1.,.08/p) if p>0 else 1.; W=34.; Zm=np.abs(N[:12,2]).max()+1.; ls_=max(Zm,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.15*ls_/F,.20,.60)) if F>1.6 else .60; zh=zh+(.60-zh)*(1-S_(1.6,2.6,F)); ls=2*np.sqrt(.60**2+.38**2+zh**2)
         if p>0: # 快门打开以后，此刻的场只占最近的一小份
-            X=s.quarks(0,p,N)[0]; J=X.mean(0); seg=[(x,J,1,1) for x in X]; o=np.exp(-p/.03); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
+            X=s.quarks(0,p,N)[0]; J=X.mean(0); tips=[X[0],X[1],J,X[2],J]; tw=[1,1,0,1,0]; seg=[(x,J,1,1) for x in X]; o=np.exp(-p/.06); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
             if mes>0: q=s.quarks(MES,p,N)[0]; seg.append((q[0],q[1],mes,-1.)); dots+=[(x,.75*o) for x in q] if o>.004 else []
-        A=np.zeros((NS,4),np.float32); B=A.copy()
-        for i,(a,b,g,c) in enumerate(seg): A[i]=[*a,g]; B[i]=[*b,c]
-        v.A.from_numpy(A); v.B.from_numpy(B); s.pin=(pinch,xc)
-        q=np.zeros((8,4),np.float32); z=.55*max(arm(min(F,1.5)),.02)*inst; tips=[x for x,_ in dots[:3]] if p<=0 else list(X)
-        for i,x in enumerate(tips): q[i]=[*x,z if z>.004 else 0.]
+        A=np.zeros((NS,4),np.float32); B=A.copy(); G=A.copy()
+        for i,(a,b,g,c,*j) in enumerate(seg): A[i]=[*a,g]; B[i]=[*b,c]; G[i]=j or 0
+        v.A.from_numpy(A); v.B.from_numpy(B); v.C.from_numpy(G); q=np.zeros((8,4),np.float32); z=.55*max(arm(min(F,1.5)),.02)*inst
+        for i,(x,a) in enumerate(zip(tips,tw)): q[i]=[*x,z*a if z*a>.004*min(F,1.) else 0.]
         v.Q.from_numpy(q)
         M0=.0060      # 三条臂在平常长度时的总质量：场的截面积分
         M=np.zeros((NM,4),np.float32); M[:,:3]=N; M[:12,3]=1.; M[12,3]=mes; v.M.from_numpy(M); vis=lambda c:abs(c[0])<F*.5+1. and abs(c[1])<F*.28+1.
@@ -222,19 +223,19 @@ class Core(Shot):
             if ww>.02:
                 for i in range(NM):
                     if M[i,3]>0 and vis(N[i]): c,l=s.expose(i,p,N,F,M0*M[i,3],W); C+=c; L+=l
-        kap=(.95+1.0*S_(.25,.9,F))*on*20.**(1-1/(1+p/.45))*(1+.6*S_(3.,9.,F))
+        kap=(1.45+.50*S_(.25,.9,F))*on*20.**(1-1/(1+p/.45))*(1+S_(3.,9.,F))
         v.dep.fill(0.); v.sd.fill(0.)
         if C:
             c=np.concatenate(C).astype(np.float32); c[:,:3]/=F; c[:,3]/=F**3; v.drop(np.ascontiguousarray(c),zh,ls); v.soft()
-        am=2.3*inst**.5+1.0*(1-inst**.5)*(1-.45*S_(3.,9.,F)); ks=.85+.55*(1-inst**.5); v.fill(F,zh,ls,inst,wa*M0,am,T,kap); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
+        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst,wa*M0,am,T,kap); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
         if L:
-            l=np.concatenate(L).astype(np.float32); l[:,3]*=kap/(F/s.W)**2; v.fx.fill(0.); v.trail(np.ascontiguousarray(l),zh,ls,ks); b=v.fx.to_numpy(); K=max(s.K,.33); e=sum(cv2.GaussianBlur(b[i],(0,0),q*K) for i,q in enumerate((1.2,3.4,9.6,27.))); c=c+(1-np.exp(-1.2*(1-np.exp(-p/.05))*e))*1.0
+            l=np.concatenate(L).astype(np.float32); l[:,3]*=kap/(F/s.W)**2; v.fx.fill(0.); v.trail(np.ascontiguousarray(l),zh,ls,ks); b=v.fx.to_numpy(); K=max(s.K,.33); e=sum(cv2.GaussianBlur(b[i],(0,0),q*K) for i,q in enumerate((1.2,3.4,9.6,27.))); c=c+(1-np.exp(-1.2*(1-np.exp(-p/.13))*e))*1.0
         tip=1-S_(6.,17.,F)
         if tip>0 and dots: # 尖：雾在那里收成一点，一两个像素大小，被侧光照亮
             g=1.7*max(s.K,.45); y_,x_=np.mgrid[:s.H,:s.W]
             for q,a in dots:
                 X_=q[0]/F*s.W+s.W/2-.5; h=s.H/2-q[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(X_-6*g),0),max(int(X_+6*g)+2,0)); b=1.9*a*tip*min(on*4.,1.)*np.exp(-((x_[i,j]-X_)**2+(y_[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
-        c=c*np.clip(c,1e-6,None)**.22*1.12      # 压一压灰，暗处回到纯黑
+        c=c*np.clip(c,1e-6,None)**.38*1.45*(1+.30*S_(2.,7.,F))      # 压一压灰，暗处回到纯黑
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c=cv2.warpAffine(B(c),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=0.)
             a=S_(1200,4600,f); c=c*(1+3.2*S_(22,450,f))*(1-a)

@@ -78,7 +78,13 @@ def cat(n,seed,L,pos=None,size=1.,far=1.,fe=.24,blue=1.):
 def near_by(n,seed,L,R):
     """视线上离得较近的少数星系：看得清旋臂、尘埃带和星系核；倾角、大小、颜色各不相同，有几对正在相互靠近"""
     r=np.random.default_rng(seed); G=cat(n,seed,L,far=0.,fe=.10); G[:,2]=np.clip(R*np.exp(r.normal(0,.60,n)),R*.30,R*3.2)*np.where(G[:,7]==1,.55,np.where(G[:,7]==2,.55,1.)); sp=G[:,7]==0; G[:,6]=np.where(sp,r.uniform(.26,.62,n),G[:,6]*.8); G[sp,18]=r.uniform(.8,1.6,sp.sum()); G[sp,8]=np.clip(r.gamma(2.2,.13,sp.sum()),.05,.7); g=np.arange(10); a=r.uniform(0,2*np.pi,10); d=(G[g,2]*2.6)[:,None]; G[g+10,:2]=G[g,:2]+d*np.stack([np.cos(a),np.sin(a)],-1); G[g+10,2]=G[g,2]*r.uniform(.3,.8,10); return G
-NEAR=lambda k:{-2:.80,-1:.62,0:.42,1:.45,2:.7}.get(k,1.)   # 本星系群那一段，背后看得清旋臂的星系都画小一些：它们远得多，主角只有银河与仙女座。仙女座入画以前空旷，留得大一点
+def true_size(n,seed,L):
+    """照真实大小画的星系，标长几千秒差距，与银河同样算法、同样比例：平行投影下，几百万光年宽的画面背后就有几十到几百个银河这样大的星系。
+    离得越远，面亮度越低、颜色越暖（红移），所以前后分得出层次；一半成群"""
+    r=np.random.default_rng(seed); G=cat(n,seed+5,L,far=0.,fe=.27); ng=max(n//9,2); c=np.stack([r.uniform(-L/2,L/2,ng),r.uniform(-L*.29,L*.29,ng)],-1); i=r.integers(0,ng,n); g=r.random(n)<.60; z=r.random(n)**(1/2.4); z[g]=np.clip(r.random(ng)[i][g]**(1/2.4)+r.normal(0,.03,g.sum()),0,1); G[g,:2]=c[i][g]+r.normal(0,1,(g.sum(),2))*r.uniform(60,260,ng)[i][g][:,None]
+    ty=G[:,7]; sp=ty==0; G[:,2]=np.clip(3.2*np.exp(r.normal(0,.58,n)),.9,13.)*np.where(ty==1,.62,np.where(ty==2,.60,1.)); G[:,6]=np.where(sp,r.uniform(.34,.70,n),np.where(ty==1,r.uniform(.45,.80,n),r.uniform(.26,.45,n)))*2.7/(1+.85*z)**2.5; G[sp,18]=r.uniform(.8,1.6,sp.sum()); G[sp,8]=np.clip(r.gamma(2.2,.13,sp.sum()),.05,.7)
+    k=z[:,None]; G[:,12:15]*=1-k*C(-.02,.07,.20); G[:,15:18]*=1-k*C(-.02,.08,.24); sat=1.35; m=G[:,12:15].mean(1,keepdims=True); G[:,12:15]=np.maximum(m+(G[:,12:15]-m)*sat,.02); m=G[:,15:18].mean(1,keepdims=True); G[:,15:18]=np.maximum(m+(G[:,15:18]-m)*sat,.02); return G
+DENS=60.      # 每平方百万秒差距里有几个照真实大小画的星系。各级都一样，一级传给下一级时个数才对得上
 _s01=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 class Deep:
     """跨很多倍变焦的深空背景：每个倍频一张星表，越大的一级收进越亮越大的星系；画面张开时一级级接替，个数大致不变。
@@ -89,19 +95,21 @@ class Deep:
         for k,L in zip(range(k0,k1),s.L):
             if k==-6: G=cat(4600,303,86.,size=.0125,far=.6); G[:,6]*=.42; s.G.append(G); continue   # 与“银河”定稿里的背景相同
             if k<0:
-                r=np.random.default_rng(seed*31-k*7); m=5200; pos=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1); c=pos[r.integers(0,m//30,m)]; g=r.random(m)<.22; pos[g]=c[g]+r.normal(0,L*.010,(g.sum(),2)); G=cat(m,seed-k*17,L,pos,size=size*2.**k*1.05,far=.8); G[:,2]*=np.where(G[:,7]==3,1.,np.exp(np.maximum(r.normal(-.6,.75,m),0))); G[:,6]*=.42+.58*(k+6)/6; s.G.append(np.vstack([G,near_by(26,seed-k*13+800,L,13.*2.**k*NEAR(k))])); continue
+                r=np.random.default_rng(seed*31-k*7); m=5200; pos=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1); c=pos[r.integers(0,m//30,m)]; g=r.random(m)<.22; pos[g]=c[g]+r.normal(0,L*.010,(g.sum(),2)); G=cat(m,seed-k*17,L,pos,size=size*2.**k*1.05,far=.8); G[:,2]*=np.where(G[:,7]==3,1.,np.exp(np.maximum(r.normal(-.6,.75,m),0))); G[:,6]*=.42+.58*(k+6)/6; s.G.append(np.vstack([G,near_by(26,seed-k*13+800,L,13.*2.**k)]) if k<-2 else G); continue
             r=np.random.default_rng(seed*31+k*7+5); m=n if k==0 else int(n*.82); pos=None
             if web is not None and L>7000: pos=web(L,m,r)
             elif k==0: # 一部分成对、成群
                 pos=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1); c=pos[r.integers(0,m//30,m)]; g=r.random(m)<.30; pos[g]=c[g]+r.normal(0,55*2**k,(g.sum(),2))
             G=cat(m,seed+k*13,L,pos,size=size*(1+.22*k),far=1. if k==0 else .75)
             if pos is not None and L>7000: e=r.random(m)<np.clip(.40*web.ld-.12,0,.85); G[e,7]=1; G[e,15:18]=C(1.05,.74,.42)*r.uniform(.88,1.1,(e.sum(),3)); G[e,5]=np.maximum(G[e,5],.6); G[e,2]*=1.25   # 密处多是金色的椭圆星系
-            G[:,2]*=np.where(G[:,7]==3,1.,np.exp(np.maximum(r.normal(-.6,.75,m),0))); f=int(m*1.3); D=cat(f,seed+k*13+400,L,web(L,f,r) if web is not None and L>7000 else None,size=size*(1+.22*k)*.46,far=1.,fe=.12); D[:,6]*=.80; s.G.append(np.vstack([G,D]+([near_by(70,seed+k*13+800,L,(13.,17.,20.)[k]*NEAR(k))] if k<3 else [])));    # 主体、更暗更小的底层、几十个较近而看得清旋臂的
+            G[:,2]*=np.where(G[:,7]==3,1.,np.exp(np.maximum(r.normal(-.6,.75,m),0))); f=int(m*1.3); D=cat(f,seed+k*13+400,L,web(L,f,r) if web is not None and L>7000 else None,size=size*(1+.22*k)*.46,far=1.,fe=.12); D[:,6]*=.80; s.G.append(np.vstack([G,D]))      # 主体、更暗更小的底层
         for k,G in zip(range(k0,k1),s.G):
             if k>1: e=G[:,7]==1; G[e,2]=np.minimum(G[e,2],2.**k*1.7)   # 不让哪颗背景里的椭圆星系抢了星系团的风头
             if -2<=k<=1: q=k<0; G[:,2]=np.minimum(G[:,2]*(.95 if q else .80),2.**k*((2.6 if q else 1.8)+(.42 if q else .22)*np.minimum(G[:,2]/2.**k,12))); G[:,2]=np.where(G[:,7]==1,np.minimum(G[:,2],2.**k*2.4),G[:,2]); G[:,6]*=np.where(G[:,7]==1,.80,1.) if q else np.where(G[:,7]==1,.62,.78)   # 本星系群背后的都在更远处：更小、更暗、更多
+        for i,k in enumerate(range(k0,k1)): # 主体和底层都在很远处，只是小点；看得出形状的，另按真实大小撒
+            if -3<=k<=2: s.G[i][:,6]*=1. if k==-3 else .46; s.G[i]=np.vstack([s.G[i],true_size(int(DENS*(s.L[i]/1e3)**2*.58),seed+k*13+1600,s.L[i])])
         for k,G in zip(range(k0,k1),s.G): # 给银河、仙女座和三角座星系让出位置：它们附近不放大个的背景星系
-            if -4<=k<=0:
+            if -4<=k<=2:
                 for x,y,R in ((6.9,-4.5,170.),(21.1,711.4,230.),(-135.3,713.9,90.)): G[(G[:,2]>np.where(G[:,7]==1,1.6,3.2))&(np.hypot(G[:,0]-x,G[:,1]-y)<R),0]=1e9
         s.N=[np.zeros(len(s.G[0]),np.int32)]      # 每个星系最早出现在哪一级
         for k in range(1,len(s.G)):
@@ -117,8 +125,9 @@ class Deep:
             u=np.log2(w/L); a=1. if k==len(s.L)-1 else _s01(-u/.95); b=1. if k==0 else _s01((u+2.35)/1.1); g=a*b   # 每一级在露出边缘以前退场，那时它的星系已不到一两个像素
             if g<=0: continue
             m=(np.abs(G[:,0]-cx)<w*.5+G[:,2]*9.4+2*px)&(np.abs(G[:,1]-cy)<w*.5*im.shape[0]/W+G[:,2]*9.4+2*px)      # 按每个星系自己能画到多远来取舍：大的在画外就得开始画，否则中心一过线，半个星系忽然冒出来
-            Q=G[m].copy(); Q[:,20]=g*P[s.N[k][m]]*gain*e; draw(im,Q,px,cx,cy); P[:k+1]*=1-g      # 两级里都有的同一个星系，两份加起来始终是一份
-expo=lambda fw:float(np.exp(np.interp(np.log(fw),np.log([75.,2600.]),np.log([1.,4.]))))*max(fw/4861.,1.)**.45   # 银河越小，深空的曝光越长：背后的星系一批批涌出来
+            Q=G[m].copy()      # 曝光放长时，本来就亮的少提一些，核心才不会全变成白点
+            Q[:,20]=g*P[s.N[k][m]]*gain*e/(1+.30*Q[:,6]*(e-1)); draw(im,Q,px,cx,cy); P[:k+1]*=1-g      # 两级里都有的同一个星系，两份加起来始终是一份
+expo=lambda fw:float(np.exp(np.interp(np.log(fw),np.log([75.,2600.]),np.log([1.,4.]))))*max(fw/2600.,1.)**.45   # 银河越小，深空的曝光越长：背后的星系一批批涌出来
 XYC=(3254.,1469.)   # 后发座星系团相对太阳的投影位置，kpc（赤经 194.95 度、赤纬 +27.98 度、1 亿秒差距，见 sims/nearby.py）：离正上方只有两度，所以从右上方靠近中心的地方进来
 def deep(cache,k0=-6,k1=5): # 从银河背后一直到室女座以外，用的是同一片深空；大尺度上的星系沿引力模拟里的宇宙网分布，与长城那一段是同一批点。坐标以太阳为原点
     f=None
