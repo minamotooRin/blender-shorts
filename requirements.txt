@@ -4,6 +4,7 @@ scipy
 numba
 taichi>=1.7.4
 opencv-python-headless
+pillow
 OpenEXR
 astropy
 basemap-data
