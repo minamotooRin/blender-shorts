@@ -8,7 +8,7 @@ def clock(x): # 1e-43 秒 → 10⁻⁴³ 秒
     try: return ' '.join([e(float(a)) if 'e' in a else a]+b)
     except ValueError: return x
 c=d['curve']; o=['# 分镜表','',f"全长 {d['seconds']} 秒，{d['height']}p，{d['fps']} 帧，共 {d['total_frames']} 帧，{len(d['shots'])} 段。本表由 `film.json` 生成，`film.json` 是画面、配乐和音效共用的唯一时间表。",'',
- f"先用 {c['forward']} 秒一路拉远，画面宽度只增不减；宇宙全貌定格 {c['hold']} 秒；再用 {c['back']['seconds']} 秒放大，穿过前面的每一个尺度，最后一帧就是第一帧。“银幕 1 秒”指放映 1 秒，画面里过去多久。",'']
+ f"先用 {c['forward']+c.get('linger',{}).get('seconds',0)} 秒一路拉远，画面宽度只增不减；宇宙全貌定格 {c['hold']} 秒；再用 {c['back']['seconds']} 秒放大，穿过前面的每一个尺度，最后一帧就是第一帧。“银幕 1 秒”指放映 1 秒，画面里过去多久。",'']
 for i,(a,x,y) in enumerate(d['acts']):
     o+=[f'## {a}（{m(x)}–{m(y)}）','','| 段 | 名称 | 起止 | 帧 | 画面宽度（米） | 画面里发生什么 | 银幕 1 秒 | 依据 |','| --- | --- | --- | --- | --- | --- | --- | --- |']
     o+=[f"| {n} | {s['name']} | {m(s['start'])}–{m(s['end'])} | {s['frames'][0]}–{s['frames'][1]} | {e(s['width_m'][0])} → {e(s['width_m'][1])} | {s['shows']} | {clock(s['clock'])} | {s['basis']} |" for n,s in enumerate(d['shots'],1) if x-.02<=s['start']<y-.02]+['']

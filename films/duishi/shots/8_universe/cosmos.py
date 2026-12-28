@@ -7,7 +7,7 @@ import numpy as np, cv2, taichi as ti
 from shortkit import lens, lumen; from shortkit.lens import C, blur; from shortkit.tix import ss
 MPC=3.0857e22; RS=800.; BETA=.5/np.tan(np.radians(27.)); C0=((3.254,1.469),(-1.36,-4.25))      # 后发座与室女座：它们的成员由 gal_coma.py、gal_virgo.py 逐个画，这里让开
 FULL=RS*(BETA+.27)/(.27*BETA)   # 碗口正好占画面高 96% 时的画面宽：全片拉远的终点
-TG=.085      # 流痕的亮度
+TG=.34      # 流痕的亮度
 HS=np.array([.62,.42,.26,.15,.09])*1.95*1.45
 S=lambda a,b,x:float(np.clip((x-a)/(b-a),0,1)**2*(3-2*np.clip((x-a)/(b-a),0,1))); L=lambda a,b,w:S(np.log(a),np.log(b),np.log(w))
 fil,mid,gold,core=C(.13,.34,.92),C(.54,.54,.96),C(1.,.56,.20),C(1.,.86,.62)
@@ -68,7 +68,7 @@ class Cosmos:
         """流痕的光：拉尼亚凯亚的成员偏暖，流向别处的偏冷，界线自己显出来"""
         g=L(31,75,w)*(1-L(260,620,w))
         if g<=0: return 0.
-        s.trails(px,D,kp,.04+.96*L(31,170,w)); a=blur(s.tr.to_numpy(),max(.55*s.K,.35)); a=a+.35*blur(a,3.*s.K); a=a/(1+.8*a.sum(-1,keepdims=True)); return (a[...,:1]*C(1.,.70,.42)+a[...,1:]*C(.30,.46,.86)*.62)*(TG*g*s.K**-1.*min(1.,95./w)**.6)
+        s.trails(px,D,kp,.04+.96*L(31,170,w)); a=blur(s.tr.to_numpy(),max(.55*s.K,.35)); a=a+.35*blur(a,3.*s.K); a=a/(1+.8*a.sum(-1,keepdims=True)); return (a[...,:1]*C(1.,.70,.42)+a[...,1:]*C(.30,.46,.86)*.62)*(TG*g*s.K*min(1.,95./w)**.6)
     def theta(s,w,D): # 每个像素落在碗的哪一圈（弧度）；碗口之外返回大于 π/2 的值
         t=np.linspace(0,np.pi/2,900); z=RS*(1-np.cos(t)); x=RS*np.sin(t)*D/np.maximum(D-z,1e-3); ok=D-z>.05*D; x=np.where(ok,x,1e9); px=w/s.W; X,Y=np.meshgrid((np.arange(s.W)+.5-s.W/2)*px,(np.arange(s.H)+.5-s.H/2)*px); r=np.hypot(X,Y).astype(np.float32); xr=float(x[-1]) if ok[-1] else 1e9; o=np.interp(r,x[ok],t[ok]).astype(np.float32); return np.where(r>xr,np.pi/2+(r-xr)/px*.001,o),r/px,xr/px
     def shade(s,a,pts,px,w,sc,gam=2.9,soft=0.,dim=1.):

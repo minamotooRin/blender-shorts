@@ -92,7 +92,7 @@ if __name__=='__main__':
     def lump(n,R,c,ax,top,seed): # 模拟里最近两个团的核心不够锐，再补一团细的
         g=np.random.default_rng(seed); R=R*np.sqrt((1-g.random(n)*.9996)**(-1/1.05)-1); R=np.minimum(R,8.); v=g.normal(size=(n,3)); v/=np.linalg.norm(v,axis=1)[:,None]; q=v*R[:,None]*ax+c; return np.concatenate([q,np.clip(top-1.1*np.log10(1+R/.36)+g.normal(0,.1,n),.4,3.)[:,None]],1).astype(np.float32)
     one=1/(nb(w)*44.*nc*8); [add(lump(int(26000*nearby.C[k][3]),.8,nearby.P[k],[1.1,.9,1.],2.1,len(k)*7+ord(k[-1])),one,0) for k in miss if k!='virgo']; add(lump(300000,.42,nearby.P['coma'],[1.2,.85,1.],2.9,41),one,0)
-    for a,d,n,R in ((187.706,12.391,26000,.45),(186.45,12.95,9000,.3),(187.445,8.,18000,.5),(190.7,11.5,6000,.3)): add(lump(n,R,nearby.film(a,d,d=16.5),[1.,1.,1.6],2.3,int(a)),one,0)
+    for a,d,n,R in ((187.706,12.391,10000,.45),(186.45,12.95,3500,.3),(187.445,8.,7000,.5),(190.7,11.5,2400,.3)): add(lump(n,R,nearby.film(a,d,d=16.5),[1.,1.,1.6],2.3,int(a)),one,0)
     del w,pos,dens; z=ld(sys.argv[2]); B=nb(z); rot=lambda *a:Rot.from_euler('xyz',a).as_matrix(); L=z[2]; cc=lambda *a:np.array(a)*L
     for k,(M,c,g,H,off,ring,nc,est) in enumerate([(rot(.61,1.03,.37),cc(.13,.41,.27),1.5,18.,0.,(190.,245.,380.,470.),6,20e6),(rot(1.71,.43,2.1),cc(.63,.21,.77),2.4,15.,0.,(380.,470.,680.,840.),6,24e6),(rot(.31,2.03,1.2),cc(.33,.71,.47),3.4,13.,0.,(680.,840.,EDGE-9,EDGE),7,26e6),
         (rot(2.1,.7,.9),cc(.93,.51,.67),2.0,14.,-190.,(0.,0.,600.,780.),1,8e6),(rot(.9,1.9,.2),cc(.23,.51,.87),3.2,13.,-420.,(0.,0.,950.,1100.),1,10e6),(rot(1.2,.2,1.7),cc(.43,.91,.07),3.0,14.,-200.,(600.,780.,950.,1100.),1,10e6)]):

@@ -154,10 +154,10 @@ class Core(Shot):
             a,b,j=F[0,:3],F[1,:3],F[2,:3]; L=[(a,b)]
             if half: L.append((F[6,:3],F[5,:3]) if half==1 else (F[5,:3],F[6,:3]))
             for a,b in L: k=(a+b)*.5*(1-v)+j*v; p=((1-e)**2*a+2*(1+1.5*v)*e*(1-e)*k+e*e*b)/((1-e)**2+2*(1+1.5*v)*e*(1-e)+e*e); o.append(p/w)
-        o=np.array(o); m=float(F[0,3])/w+.02; i=((np.abs(o[...,0])<.56+m)&(np.abs(o[...,1])<.34+m)).any(0); i=i[1:]|i[:-1]; l=np.linalg.norm(np.diff(o,axis=1),axis=2).max(0)*s.W; n=np.where(i,np.ceil(l/.62),0).astype(int); T=[]
+        o=np.array(o); m=float(F[0,3])/w+.02; i=((np.abs(o[...,0])<.56+m)&(np.abs(o[...,1])<.34+m)).any(0); i=i[1:]|i[:-1]; l=np.linalg.norm(np.diff(o,axis=1),axis=2).max(0)*s.W; n=np.where(i,np.ceil(l/.95),0).astype(int); T=[]
         for k in np.nonzero(n)[0]: u=(np.arange(n[k])+.5)/n[k]; T.append(np.stack([t[k]+(t[k+1]-t[k])*u,np.full(n[k],(t[k+1]-t[k])/n[k])],1))
         if not T: return None,0
-        x=o[:,np.r_[i,False]|np.r_[False,i]]; sz=np.clip(np.abs(x[None]-x[:,None]).max()+m,.01,1.3)*s.W; return np.concatenate(T).astype(np.float32),int(np.clip(sz/.8,24,2200))
+        x=o[:,np.r_[i,False]|np.r_[False,i]]; sz=np.clip(np.abs(x[None]-x[:,None]).max()+m,.01,1.3)*s.W; return np.concatenate(T).astype(np.float32),int(np.clip(sz/1.05,24,2200))
     def frame(s,t,w):
         T=s.shot['t0']+t; f=w/1e-15
         if f<.0011: return np.zeros((s.H,s.W,3),np.float32)      # 夸克入画以前：纯黑
