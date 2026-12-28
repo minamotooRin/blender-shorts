@@ -5,7 +5,7 @@
 两亿多秒差距以外是普通的随机模拟；距离按对数收短，结构画大到 1.5、2.4、3.4 倍，否则全是比像素还细的绒毛。碗壁后面还有两层更远、更暗、更红的网。
 粒子之间按初始格点插值，近看也有连续的薄片和细丝。
 用法 python cosmos_points.py 受约束模拟.npz 普通模拟.npz 输出.npz
-输出：p 列为 x、y、z（兆秒差距，太阳为原点，右、上、朝镜头）；d 为 log10 密度；a 为每个点代表多大一块面积；k 为所在层；near 为碗底中央的平面表；trail 为流痕：每条 24 个点，从星系今天的位置往回走，trail_w 为亮度和是否属于拉尼亚凯亚"""
+输出：p 列为 x、y、z（兆秒差距，太阳为原点，右、上、朝镜头）；d 为 log10 密度；a 为每个点代表多大一块面积；k 为所在层；near 为碗底中央的平面表；trail 为流痕：每条 32 个点，从星系今天的位置往回走，trail_w 为亮度和是否属于拉尼亚凯亚"""
 import sys,time; from pathlib import Path; sys.path.insert(0,str(Path(__file__).resolve().parent)); import numpy as np, nearby, scipy.fft as sf; from numba import njit,prange; from scipy.spatial.transform import Rotation as Rot
 RS=800.; EDGE=np.pi/2*RS
 @njit(fastmath=True)
@@ -63,16 +63,16 @@ def LK(T,x,y):
     return o
 def flows(X,dens,L,n=125,R=118.,sm=5.):
     """本动速度流：近处物质的引力把星系往哪里带。取以我们为中心、半径 R 的球里的密度起伏，平滑后解出位移场（线性理论，与速度成正比），整片的平移另按实测定。
-    流痕是一个星系在这个流里走过的路：从今天的位置往回积分到开始。拉尼亚凯亚是顺着流走、最后汇到矩尺座–半人马一带的那片区域，不另画边界"""
+    流痕是这个流场的流线：从一个星系今天的位置逆着流往回画，长度是它至今位移的 2.6 倍，好让相邻的流线连成一片。拉尼亚凯亚是顺着流走、最后汇到矩尺座–半人马一带的那片区域，不另画边界"""
     c=L/n; h=np.histogramdd((X-nearby.MID+L/2)%L,bins=n,range=[[0,L]]*3)[0].astype(np.float32); h=h/h.mean()-1; g=(np.arange(n)+.5)*c-L/2; G=[g+m for m in nearby.MID]; r=np.sqrt(G[0][:,None,None]**2+G[1][None,:,None]**2+G[2][None,None,:]**2)
     k=[2*np.pi*np.fft.fftfreq(n,c),2*np.pi*np.fft.fftfreq(n,c),2*np.pi*np.fft.rfftfreq(n,c)]; k2=k[0][:,None,None]**2+k[1][None,:,None]**2+k[2][None,None,:]**2; h=sf.irfftn(sf.rfftn(h)*np.exp(-k2*sm*sm/2),s=h.shape); h=np.minimum(h,4.)*(1-np.clip((r-R+20)/40,0,1)); k2[0,0,0]=1; hk=sf.rfftn(h); hk[0,0,0]=0
     U=np.stack([sf.irfftn(1j*q*hk/k2,s=h.shape) for q in (k[0][:,None,None],k[1][None,:,None],k[2][None,None,:])],-1); from scipy.ndimage import map_coordinates as mc; at=lambda P:np.stack([mc(U[...,a],((P-nearby.MID+L/2)/c-.5).T,order=1,mode='nearest') for a in range(3)],-1)      # 位移 ψ=ik δ/k²
     ga=.6*nearby.P['norma']+.4*nearby.P['centaurus']; U+=ga/np.linalg.norm(ga)*3.2-at(np.zeros((1,3)))[0]      # 整片的平移由更远处的物质决定，这个小范围算不出来，按实测定：银河正朝巨引源那边走
-    g=np.random.default_rng(6); q=np.where((np.hypot(X[:,0],X[:,1])<112)&(np.abs(X[:,2]+4)<34)&(((X[:,:2]-nearby.V[0][0][:2])**2).sum(1)>48**2))[0]; p=np.clip(dens[q],.2,30)**-.35; q=q[g.random(len(q))<p/p.max()*.8]; q=q[g.permutation(len(q))[:30000]]; Y=X[q].astype(np.float64); Y=np.vstack([[0,0,0],Y]); T=[Y.copy()]
-    for i in range(23): v=at(Y); Y=Y-v/23.; T.append(Y.copy())
+    g=np.random.default_rng(6); q=np.where((np.hypot(X[:,0],X[:,1])<112)&(np.abs(X[:,2]+4)<26)&(((X[:,:2]-nearby.V[0][0][:2])**2).sum(1)>48**2))[0]; p=np.clip(dens[q],.2,30)**-.35; q=q[g.random(len(q))<p/p.max()*.8]; q=q[g.permutation(len(q))[:70000]]; Y=X[q].astype(np.float64); Y=np.vstack([[0,0,0],Y]); T=[Y.copy()]
+    for i in range(31): v=at(Y); Y=Y-v*2.6/31; T.append(Y.copy())
     F=T[0].copy(); 
     for i in range(420): v=at(F); s=np.linalg.norm(v,axis=1)[:,None]; F+=v/np.maximum(s,.4)*1.2*np.minimum(s/1.5,1)
-    d=np.linalg.norm(F-ga,axis=1); me=1-np.clip((d-26)/16,0,1); ps=np.linalg.norm(at(T[0]),axis=1); print('流痕',len(F),'条；汇到巨引源的',float((me>.5).mean().round(2)),'；银河在其中',float(me[0]),'；位移中位数 %.1f Mpc，银河 %.1f'%(np.median(ps),ps[0]),'；汇点',np.round(np.median(F[me>.5],0),0)); return np.stack(T,1).astype(np.float32),np.stack([np.exp(g.normal(0,.6,len(F)))*(1-np.clip((np.hypot(T[0][:,0],T[0][:,1])-72)/38,0,1))**1.5*np.clip((np.hypot(T[0][:,0]-nearby.V[0][0][0],T[0][:,1]-nearby.V[0][0][1])-46)/22,0,1),me],-1).astype(np.float32)
+    d=np.linalg.norm(F-ga,axis=1); me=1-np.clip((d-26)/16,0,1); ps=np.linalg.norm(at(T[0]),axis=1); print('流痕',len(F),'条；汇到巨引源的',float((me>.5).mean().round(2)),'；银河在其中',float(me[0]),'；位移中位数 %.1f Mpc，银河 %.1f'%(np.median(ps),ps[0]),'；汇点',np.round(np.median(F[me>.5],0),0)); return np.stack(T,1).astype(np.float32),np.stack([np.exp(g.normal(0,.6,len(F)))*np.exp(-((T[0][:,2]+4)/9.)**2)*(1-np.clip((np.hypot(T[0][:,0],T[0][:,1])-72)/38,0,1))**1.5*np.clip((np.hypot(T[0][:,0]-nearby.V[0][0][0],T[0][:,1]-nearby.V[0][0][1])-46)/22,0,1),me],-1).astype(np.float32)
 if __name__=='__main__':
     ld=lambda f:(lambda z:(z['pos'],z['dens'],float(z['L'])))(np.load(f)); w=ld(sys.argv[1]); pos,dens,L=w; O=L/2-nearby.MID; P,D,A,K=[],[],[],[]      # O：太阳在盒子里的位置
     def add(o,area,k,mult=None): P.append(o[:,:3]); D.append(o[:,3].astype(np.float16)); A.append((np.full(len(o),area) if mult is None else area/mult).astype(np.float32)); K.append(np.full(len(o),k,np.int8))

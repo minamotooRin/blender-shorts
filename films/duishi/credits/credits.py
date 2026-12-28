@@ -63,7 +63,7 @@ put=lambda p,o:p.stdin.write((np.clip(o,0,255)*257+.5).astype('<u2').tobytes())
 def join(main,out,enc=ENC):
     """正片最后一帧接得上第一帧，所以片尾先接着正片开头再走 FADE 秒，一边走一边暗下去，全黑以后文字才进来。正片本身不重压"""
     out=Path(out); tail=out.with_name(out.stem+'_尾.mp4'); mv=out.with_name(out.stem+'_正片画面.mp4'); S=scroll(); n=int(FADE*FPS); run=lambda *c:subprocess.run(['ffmpeg','-y','-loglevel','error',*c],check=True)
-    d=subprocess.Popen(['ffmpeg','-loglevel','error','-t',str(FADE+.2),'-i',str(main),'-map','0:v','-f','rawvideo','-pix_fmt','rgb48le','-'],stdout=subprocess.PIPE); p=pipe(tail,enc)
+    d=subprocess.Popen(['ffmpeg','-loglevel','error','-i',str(main),'-map','0:v','-frames:v',str(n),'-f','rawvideo','-pix_fmt','rgb48le','-'],stdout=subprocess.PIPE); p=pipe(tail,enc)
     for i in range(n):
         f=np.frombuffer(d.stdout.read(W*H*6),'<u2').reshape(H,W,3)/257.; u=np.clip(i/(n-1),0,1); put(p,f*(1-u*u*(3-2*u))**1.4)
     d.stdout.close(); d.wait(); z=np.zeros((H,W,3)); [put(p,z) for _ in range(int(HEAD*FPS))]; [put(p,frame(S,i/FPS)) for i in range(int(seconds(S)*FPS))]; p.stdin.close(); p.wait()

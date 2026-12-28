@@ -160,10 +160,10 @@ class Core(Shot):
         x=o[:,np.r_[i,False]|np.r_[False,i]]; sz=np.clip(np.abs(x[None]-x[:,None]).max()+m,.01,1.3)*s.W; return np.concatenate(T).astype(np.float32),int(np.clip(sz/1.05,24,2200))
     def frame(s,t,w):
         T=s.shot['t0']+t; f=w/1e-15
-        if f<.0011: return np.zeros((s.H,s.W,3),np.float32)      # 夸克入画以前：纯黑
+        if f<6e-5: return np.zeros((s.H,s.W,3),np.float32)      # 夸克入画以前：纯黑
         F=min(f,20.); k=F/f; v=s.v
         if not hasattr(s,'f0'): s.f0=.8217
-        N=s.cluster(T); s.fade=0.; fam=s.families(T,F,N); on=S_(.0011,.012,F)      # 从纯黑里进来：先是极淡的几缕
+        N=s.cluster(T); s.fade=0.; fam=s.families(T,F,N); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u))      # 从纯黑里进来：先是孤零零一个尖，再是极淡的几缕
         ls=max(np.abs(N[:,2]).max()+.6,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.25*ls/F,.16,.62)) if F>1.6 else .62; e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e,kd=.75,ks=1.9,ks2=.8,amb=.016,rim=.20,ksh=1.)
         kap=.052*on*(1. if F<.9 else (.9/F)**.85); G=[(q,*s.grid(q,F)) for q in fam]; tip=1-S_(6.,17.,F)
         for m in (0,1):
@@ -182,7 +182,7 @@ class Core(Shot):
         if tip>0: # 尖：每个夸克上丝都收成一点，一两个像素大小，被侧光照亮
             g=1.7*max(s.K,.45); y,x=np.mgrid[:s.H,:s.W]
             for p,a in s.dots:
-                q=p[0]/F*s.W+s.W/2-.5; h=s.H/2-p[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(q-6*g),0),max(int(q+6*g)+2,0)); b=1.9*a*tip*min(on*1.3,1.)*np.exp(-((x[i,j]-q)**2+(y[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
+                q=p[0]/F*s.W+s.W/2-.5; h=s.H/2-p[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(q-6*g),0),max(int(q+6*g)+2,0)); b=1.9*a*tip*min(on*4.,1.)*np.exp(-((x[i,j]-q)**2+(y[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c=cv2.warpAffine(B(c),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=0.)
             a=S_(1200,4600,f); c=c*(1+3.2*S_(22,450,f))*(1-a)
