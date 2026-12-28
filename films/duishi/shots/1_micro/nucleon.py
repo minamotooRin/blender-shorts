@@ -17,8 +17,11 @@ NUC=np.array([[0,0,0],[1.71,-.08,.44],[.82,1.43,.62],[1.21,.82,-.99],[-1.79,-2.3
 NEAR=1; MES=12      # 介子飞向的那个邻居（中子）；介子排在十二个核子之后
 def turnz(a): c,k=np.cos(a),np.sin(a); return np.array([[c,-k,0],[k,c,0],[0,0,1]])
 def arm(f): x=(f/1.49)**.6; return .42*x/(1+x**3)**(1/3)      # 三个夸克离得多远：起先挨得近，彼此几乎自由，随后散开到平常的距离
-def passes(T): x=np.maximum(np.asarray(T,float)-OPEN,0); return .35*x*x*np.exp(1.55*x)      # 快门打开以后，夸克一共来回了多少趟。钟随拉远越走越快
+def passes(T): x=np.maximum(np.asarray(T,float)-OPEN,0); return .75*x*x*np.exp(1.55*x)      # 快门打开以后，夸克一共来回了多少趟。钟随拉远越走越快
 TT=np.linspace(OPEN,OPEN+6,4000); PT=passes(TT); when=lambda p:np.interp(p,PT,TT)
+SEEN=27.45; RATE=8.      # 从这一刻起，看得见的光迹改按每秒 8 趟往前走，相邻两帧还接得上；真正的钟早已一帧好几趟，照实画就只剩一帧一换的划痕。叠起来的密度始终按真正的钟算
+VT=np.gradient(PT,TT); VT=np.where(TT<=SEEN,VT,RATE+(np.interp(SEEN,TT,VT)-RATE)*np.exp(-np.maximum(TT-SEEN,0)/.25)); PV=np.r_[0,np.cumsum((VT[1:]+VT[:-1])/2*np.diff(TT))]
+seen=lambda T:float(passes(T)) if T<=SEEN else float(np.interp(T,TT,PV)+passes(SEEN)-np.interp(SEEN,TT,PV))
 class Paths:
     """每个核子里三个夸克的轨迹：以“趟”计的时间的光滑函数，质心不动（谐振子夸克模型的两个内部坐标），另有一个慢慢涨缩的总尺度，长时间平均下来就是由里到外平滑减弱、没有边的密度"""
     def __init__(s,seed=45):      # 这一组起步时三个尖张得开，头一趟就看得出三道光迹
@@ -174,15 +177,15 @@ class Core(Shot):
                 if q is None: e=np.linspace(0,min(t.max(),3.),40); Z=np.array([s.stage(x)[0 if i==0 else 1] for x in when(e)]); q=np.stack([[np.interp(t[g],e,Z[:,a,b]) for b in range(3)] for a in range(Z.shape[1])]).transpose(2,0,1)
                 c=s.c0 if i==0 else s.stage(OPEN)[1].mean(0); X[g]+=(q-c-Y0)*k[g][:,None,None]
         return X+N[i]
-    def expose(s,i,p,N,F,m,W):
+    def expose(s,i,p,N,F,m,W,T):
         """第 i 个核子从快门打开到第 p 趟的曝光。返回落进格子的点，和比格子细的光迹。m 是它的质量；W 只取最近多少趟，更早的归入曝光无穷久的密度"""
-        n3_=3 if i<MES else 2; px=F/s.W; sig=lambda a:.115*(1-np.exp(-(a/.42)**.95)); C=[]; L=[]; age1=min(p,.55); K=max(s.K,.33)
-        # 新近的一段：沿轨迹密密地取
-        n=int(np.clip(age1*5.2/px/.8,60,7000)); a=(np.arange(n)+.5)/n*age1; X=s.quarks(i,p-a,N); w=np.full(n,m*s.BETA/n3_*age1/n/p); sp=sig(a)/px/K; lev=np.interp(np.log(np.maximum(sp,1e-3)),np.log([1.2,3.4,9.6,27.]),[0.,1.,2.,2.999]); fine=1-np.clip((np.log(np.maximum(sp,1e-3))-np.log(11.))/np.log(27/11.),0,1)
-        q=np.concatenate([np.c_[X[:,k],w*fine,lev] for k in range(n3_)]); q=q[q[:,3]>0]; q[:,:3]/=F; L.append(q); J=24; e=np.nonzero(fine<1)[0]
+        n3_=3 if i<MES else 2; px=F/s.W; sig=lambda a:.115*(1-np.exp(-(a/.42)**.95)); C=[]; L=[]; K=max(s.K,.33)
+        # 新近的一段：沿轨迹密密地取。快门打开后不久（so 从 0 到 1），光迹就化开：头上不留亮点，越往后越宽、越淡，留得也越长，几道弯弯的光迹叠着散进雾里
+        so=E(26.55,26.92,T); pd=seen(T); A1=min(pd,.55+2.2*so); tau=.42+1.1*so; n=int(np.clip(A1*5.2/px/.8,60,9000)); a=(np.arange(n)+.5)/n*A1; X=s.quarks(i,pd-a,N); w=m*s.BETA/n3_*A1/n/p*(1+.5*so)*(p/pd)**(.8*(1-E(27.8,29.,T)))*(1-so*np.exp(-(a/.22)**2)); age1=A1; sf=lambda a:np.hypot(.011*so,.115*(1-np.exp(-(a/tau)**.95))); sp=sf(a)/px/K; lev=np.interp(np.log(np.maximum(sp,1e-3)),np.log([1.2,3.4,9.6,27.]),[0.,1.,2.,2.999]); fine=1-np.clip((np.log(np.maximum(sp,1e-3))-np.log(11.))/np.log(27/11.),0,1)
+        q=np.concatenate([np.c_[X[:,k],w*fine,lev] for k in range(n3_)]); q=q[q[:,3]>0]; q[:,:3]/=F; L.append(q); J=40; e=np.nonzero(fine<1)[0]
         if len(e):
-            st=max(len(e)//500,1); e=e[::st]; r=np.arange(len(e)*J)*7919+i*31337; g=s.G[r%len(s.G)].reshape(len(e),J,3)
-            for k in range(n3_): Q=X[e,k][:,None]+np.roll(g,k,1)*sig(a[e])[:,None,None]; C.append(np.c_[Q.reshape(-1,3),np.repeat(w[e]*(1-fine[e])*st/J,J)])
+            st=max(len(e)//2000,1); e=e[::st]; r=np.arange(len(e)*J)*7919+i*31337; g=s.G[r%len(s.G)].reshape(len(e),J,3)
+            for k in range(n3_): Q=X[e,k][:,None]+np.roll(g,k,1)*sf(a[e])[:,None,None]; C.append(np.c_[Q.reshape(-1,3),np.repeat(w[e]*(1-fine[e])*st/J,J)])
         # 更早的：时间上均匀的格点，格子随趟数变多而放稀，稀的那一级是密的那一级的子集
         old=min(p,W)
         if old>age1:
@@ -208,8 +211,8 @@ class Core(Shot):
         else: N=np.r_[N,[[0,0,-99]]]; mes=0.
         inst=min(1.,.08/p) if p>0 else 1.; W=34.; Zm=np.abs(N[:12,2]).max()+1.; ls_=max(Zm,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.15*ls_/F,.20,.60)) if F>1.6 else .60; zh=zh+(.60-zh)*(1-S_(1.6,2.6,F)); ls=2*np.sqrt(.60**2+.38**2+zh**2)
         if p>0: # 快门打开以后，此刻的场只占最近的一小份
-            X=s.quarks(0,p,N)[0]; J=X.mean(0); tips=[X[0],X[1],J,X[2],J]; tw=[1,1,0,1,0]; seg=[(x,J,1,1) for x in X]; o=np.exp(-p/.06); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
-            if mes>0: q=s.quarks(MES,p,N)[0]; seg.append((q[0],q[1],mes,-1.)); dots+=[(x,.75*o) for x in q] if o>.004 else []
+            X=s.quarks(0,seen(T),N)[0]; J=X.mean(0); tips=[X[0],X[1],J,X[2],J]; tw=[1,1,0,1,0]; seg=[(x,J,1,1) for x in X]; o=np.exp(-p/.06); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
+            if mes>0: q=s.quarks(MES,seen(T),N)[0]; seg.append((q[0],q[1],mes,-1.)); dots+=[(x,.75*o) for x in q] if o>.004 else []
         A=np.zeros((NS,4),np.float32); B=A.copy(); G=A.copy()
         for i,(a,b,g,c,*j) in enumerate(seg): A[i]=[*a,g]; B[i]=[*b,c]; G[i]=j or 0
         v.A.from_numpy(A); v.B.from_numpy(B); v.C.from_numpy(G); q=np.zeros((8,4),np.float32); z=.55*max(arm(min(F,1.5)),.02)*inst
@@ -222,12 +225,12 @@ class Core(Shot):
             wa=max(0.,1-W/p); ww=min(p,W)/p
             if ww>.02:
                 for i in range(NM):
-                    if M[i,3]>0 and vis(N[i]): c,l=s.expose(i,p,N,F,M0*M[i,3],W); C+=c; L+=l
+                    if M[i,3]>0 and vis(N[i]): c,l=s.expose(i,p,N,F,M0*M[i,3],W,T); C+=c; L+=l
         kap=(1.45+.50*S_(.25,.9,F))*on*20.**(1-1/(1+p/.45))*(1+S_(3.,9.,F))
         v.dep.fill(0.); v.sd.fill(0.)
         if C:
             c=np.concatenate(C).astype(np.float32); c[:,:3]/=F; c[:,3]/=F**3; v.drop(np.ascontiguousarray(c),zh,ls); v.soft()
-        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst,wa*M0,am,T,kap); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
+        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst*(1-E(26.7,27.15,T)),wa*M0,am,T,kap); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
         if L:
             l=np.concatenate(L).astype(np.float32); l[:,3]*=kap/(F/s.W)**2; v.fx.fill(0.); v.trail(np.ascontiguousarray(l),zh,ls,ks); b=v.fx.to_numpy(); K=max(s.K,.33); e=sum(cv2.GaussianBlur(b[i],(0,0),q*K) for i,q in enumerate((1.2,3.4,9.6,27.))); c=c+(1-np.exp(-1.2*(1-np.exp(-p/.13))*e))*1.0
         tip=1-S_(6.,17.,F)
