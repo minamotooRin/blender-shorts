@@ -5,7 +5,7 @@
 import numpy as np, cv2, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import *
 LD=np.array([.55,.50,-.67]); LD=(LD/np.linalg.norm(LD)).tolist()   # 主光从右后上方穿过来：团块是半透明的，边缘透亮，芯子暗
-KW=2.; KG=2.2; SG=.5; MS=.45; KEY=4.6; HG=.45; CORE=.08; SPC=3.; RQ=1.2; TB=.30   # 团块由边到芯多宽、多浓；光学厚度、多次散射、主光；侧光占比；芯子的亮度；镜面反光；表面多光滑；通量管的亮度
+KW=2.; KG=2.2; SG=.5; MS=.45; KEY=4.6; HG=.45; CORE=.08; SPC=3.; RQ=1.6; TB=.30; GRN=.22   # 团块由边到芯多宽、多浓；光学厚度、多次散射、主光；侧光占比；芯子的亮度；镜面反光；表面多光滑；通量管的亮度；GRN：管子上的细纹顺着管子拉长多少
 E=lambda a,b,t:float(lens.sm(a,b,t)); NB=13; NS=NB*3; RL=1.04; PEN0,PEN1=.70,.95; TH0,TH1=1.05,1.30   # TH：场的起伏高出多少才算一个团块；PEN：每小一个倍频再抬高多少；NB：12 个核子加一个介子；NS：每个三根管；RL：核子的外缘
 @ti.func
 def gd(h,x,y,z): # 12 个棱方向
@@ -40,12 +40,12 @@ class Matter:
         for a,b,c in ti.static(ti.ndrange(2,2,2)): r+=(w[0] if a else 1-w[0])*(w[1] if b else 1-w[1])*(w[2] if c else 1-w[2])*f[ti.max(ti.min(I+ti.Vector([a,b,c]),m),0)]
         return r
     @ti.func
-    def grain(s,X,sd,q,m,pw): # 管子也由场的团块堆成：大团定粗细，小团定表面；X 是跟着管子走的坐标，拉伸时纹理一起被拉长
-        r=1.62*ti.exp(-(q/.68)**2)-.86-(1-m)*.16; f=1/.135; a=.80; v=.30+.70*ti.exp(-(q/.95)**4)
-        for c in range(6):
+    def grain(s,X,sd,q,m,pw,cap): # 管子是一股绷紧的场：大的起伏定粗细，细的纹理顺着管子拉成丝，不是一粒粒的；X 是跟着管子走的坐标，拉伸时纹理一起被拉长；cap：管子的端头，丝在这里收拢成圆的
+        r=1.62*ti.exp(-(q/.68)**2)-.74-(1-m)*.16; f=1/.150; a=.40; v=(.35+.65*ti.exp(-(q/.90)**4))*(1-.85*cap); r+=.10*cap; sw=2.6*X[0]/.12; c_=ti.cos(sw*.20); s_=ti.sin(sw*.20); Y=v3(X[0],X[1]*c_-X[2]*s_,X[1]*s_+X[2]*c_)      # 丝略微拧着走
+        for c in range(5):
             g=sat(1.7-pw*f*3.)
-            if g>0.: r+=a*g*v*n3(turn(X*f,c+3)+v3(sd*3.7,sd*1.9,s.P[2]*(1+c*.6)),301+c)
-            f*=2.15; a*=ti.select(c==0,.72,ti.select(c==1,.42,.50))
+            if g>0.: q3=v3(Y[0]*(1. if c==0 else GRN),Y[1],Y[2]); r+=a*g*v*n3(q3*f+v3(sd*3.7,sd*1.9,s.P[2]*(1+c*.6)),301+c)
+            f*=2.15; a*=ti.select(c==0,1.45,ti.select(c==1,.62,.50))
         return ti.max(r,0.)
     @ti.func
     def tube(s,P,j,pw): # 一根通量管：(以管半径为 1 的距离, 芯的密度)
@@ -54,7 +54,7 @@ class Matter:
             c=d/l; u=v3(-c[1],c[0],1e-5).normalized(); v=c.cross(u); x=k*A4[3]+B4[3]; T=s.P[2]*2.; b=1-ss(1.6,2.7,q); en=ti.min(1.,ti.min(k*l,l-k*l)/.10)*b; sd=s.SP[j][1]*7.3
             wb=u*(.060*n3(v3(x*4.2,T*.9,sd),61)+.022*n3(v3(x*11.,T*1.6,sd+3.),62))+v*(.045*n3(v3(x*4.2,T*.8,sd+9.),63)); h=ti.round(nk*.5); e=(1-k)*l/.085; e0=k*l/.085+ti.select(j==NS-3,0.,9.)
             q=(Q-d*k-wb*en).norm()/(R*(1+.36*n3(v3(x*6.5,T*1.1,sd*.7),64)*en+.24*b*(ti.exp(-e*e)+ti.exp(-e0*e0)))*(1-ti.abs(nk-h*2)*ti.exp(-((k-.5-h*.5)/ti.select(ti.abs(nk)<1.,.14,.26))**2)*b))   # 两端钉住，管身起伏；夸克处鼓起一团；快断时中间收细
-            if q<1.5: m=s.SP[j][2]; o=s.grain(v3(x+Q.dot(c)-k*l,Q.dot(u),Q.dot(v)),s.SP[j][1],q,m,pw)*(.55+.45*m)
+            if q<1.5: m=s.SP[j][2]; o=s.grain(v3(x+Q.dot(c)-k*l,Q.dot(u),Q.dot(v)),s.SP[j][1],q,m,pw,ss(-.55,.35,ti.max(Q.dot(c)-l,-Q.dot(c))/R))*(.55+.45*m)
         return v2(q,o)
     @ti.func
     def calm(s,D): return (1-ti.exp(-D*D*D*.20))*(1+.6*ti.exp(-((D-2.1)/.40)**2))   # 管子把涨落排开：芯外一圈安静，再往外堆起一道边
@@ -99,7 +99,7 @@ class Matter:
                             jj=ti.select(j<3,i*3+j,NS-3)
                             if s.SP[jj][0]>0.: t=s.tube(Y,jj,pw); D=ti.min(D,t[0]); co=ti.max(co,t[1]*ti.select(j<3,1.,0.))
                     if it==0:
-                        c0=co; cd=ss(0.,.11,co)*(1.1+2.6*co); h2=X[0]*X[0]+X[1]*X[1]; dep=c[2]+s.B[i]-.80*ti.max(h2-.10,0.)-P[2]; bn=((-.803*X[0]+.421*X[1])*1.6*ss(.06,.30,h2)+.421)/ti.sqrt(1+2.56*h2*ss(.06,.30,h2))-.421; free=ti.min(free,ti.max(ti.min(.13*(D-1.5),w),0.)+ti.select(D<1.5,0.,.004*u1)); cm=s.calm(mix(s.P[6],D,ss(.05,.12,w)))
+                        c0=co; cd=ss(0.,.16,co)*(.55+1.25*co); h2=X[0]*X[0]+X[1]*X[1]; dep=c[2]+s.B[i]-.80*ti.max(h2-.10,0.)-P[2]; bn=((-.803*X[0]+.421*X[1])*1.6*ss(.06,.30,h2)+.421)/ti.sqrt(1+2.56*h2*ss(.06,.30,h2))-.421; free=ti.min(free,ti.max(ti.min(.13*(D-1.5),w),0.)+ti.select(D<1.5,0.,.004*u1)); cm=s.calm(mix(s.P[6],D,ss(.05,.12,w)))
                         if i<NB-1 and dep>-.17*u1:
                             rg=0.
                             if dep<.16*u1 or r>.60: rg=s.rough(G,i,px)*u1
@@ -109,7 +109,7 @@ class Matter:
                     else:
                         if wl>.02: a1=s.act(G,i,px,cm,th); fl=-(a1[0]-a0[0])/(e*34.*ti.max(w,1.)/w*ti.pow(2.,.6*a0[2]))
                         fc=-(co-c0)/(e*22.)
-                if wl+cd>0.: d+=wl+cd; o+=ti.max(ti.min(fl*vis+(1-vis)*.36+bn*.9,1.),-1.)*wl+ti.max(ti.min(fc,1.),-1.)*cd; fg+=mix(1.,CORE,ss(.10,1.2,a0[0])*vis)*wl*ti.exp(-ti.max(dep,0.)*mix(8.4/u1,4.8,ss(.10,.40,w)))+cd*TB*mix(1.,mix(CORE,1.,.35),ss(.1,.7,c0))
+                if wl+cd>0.: d+=wl+cd; o+=ti.max(ti.min(fl*vis+(1-vis)*.36+bn*.9,1.),-1.)*wl+ti.max(ti.min(fc,1.),-1.)*cd; fg+=mix(1.,CORE,ss(.10,1.2,a0[0])*vis)*wl*ti.exp(-ti.max(dep,0.)*mix(8.4/u1,4.8,ss(.10,.40,w)))+cd*TB*mix(1.35,mix(CORE,1.,.20),ss(.08,.62,c0))
         # 核物质云和介子细丝：细丝是两族噪声零值面的交线，固定在核里，绕着核子之间的空隙走
         if w>.08 and wide>.02:
             q=s.Q[None]@P; T=s.P[2]; hz=ti.max(hz-.04,0.); hz*=hz/(hz+.12); hh=.0042*u1*ss(.08,.35,w)*hz/(1+.3*hz)*(1+.55*n3(q*1.3+v3(0.,0.,T*.4),71)); free=ti.min(free,.08+.4*ss(.02,.0,hz)); d+=hh; o+=hh*.2; fg+=hh*.3
@@ -182,7 +182,7 @@ class Core(Shot):
         L=[(J,q0,.43,0.,R,0,.26,0),(J,q1,.44,0.,R,1,.26,0)]; ms=0.
         if not snap: L.append((J,q2,m,0.,R*(1-.28*pull),2,.30+.70*pull**1.5,.80*E(24.6,25.97,T))); M=None
         else:
-            a=br-(br-.24)*rec; b=br+(ln-.20-br)*rec; tp=.80*(1-rec)**1.5; r=R*(1-.28*(1-rec)); f=.7*(1-rec)+.30; go=N[NEAR]-q2+np.array([-.10,.02,-.30]); u=E(27.3,33.,T); mv=go*u+np.array([0,.10,0])*np.sin(np.pi*u)   # 断口先是两个尖，再收圆
+            a=br-(br-.24)*rec; b=br+(ln-.20-br)*rec; tp=.80*(1-rec)**1.5; r=R*(1-.28*(1-rec)); f=.7*(1-rec)+.30; go=N[NEAR]-q2+np.array([-.10,.02,-.30]); u=E(27.3,32.,T); mv=go*u+np.array([0,.10,0])*np.sin(np.pi*u)   # 断口先是两个尖，再收圆
             L.append((J,J+d*a,m*.5,0.,r,2,f,2+tp)); M=(J+d*b+mv,q2+mv,m*.5,m*.5,r,2,f,-2-tp); ms=E(26.,27.5,T)
         for i in range(1,12):
             j=N[i]+wob(i+7)*.6

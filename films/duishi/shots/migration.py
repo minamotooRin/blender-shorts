@@ -1,8 +1,8 @@
 """夜里的大迁徙：画面宽 30 到 600 米。母子缩成一团发光的尾迹，浮游动物从深处升到水面，鱼群每次转身都划出一层蓝绿光。"""
 import numpy as np, taichi as ti
 from shortkit import lens; from shortkit.tix import v3; import nightsea, whale_motion as wm
-LOOK={'migration':[[0,{'ev':.55,'contrast':1.15,'sat':1.}],[8,{'ev':.65,'contrast':1.15,'sat':1.}]]}
-SIMS={'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py']}}
+LOOK={'migration':[[0,{'ev':.55,'contrast':1.15,'sat':1.}],[7.8,{'ev':.65,'contrast':1.15,'sat':1.}]]}
+SIMS={'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py','shots/whale_motion.py']}}
 @ti.data_oriented
 class Migration(nightsea.NightSea):
     @ti.kernel

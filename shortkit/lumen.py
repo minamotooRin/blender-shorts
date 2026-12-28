@@ -3,7 +3,10 @@
 平行投影：与片中视场小于 1° 的所有尺度一致。"""
 import numpy as np, time, os
 import taichi as ti
-def init(gpu=None):
+_on=[]
+def init(gpu=None): # 一个进程只初始化一次：Taichi 再次初始化会清空已有的数据，几个镜头共用渲染器时就会出错
+    if _on: return
+    _on.append(1)
     if gpu is None: gpu=os.environ.get('SHORTS_GPU','auto')
     ti.init(arch=ti.cpu if gpu in ('0','cpu') else ti.gpu if gpu!='auto' else ti.gpu,default_fp=ti.f32,log_level=ti.ERROR,offline_cache=True)
 @ti.data_oriented

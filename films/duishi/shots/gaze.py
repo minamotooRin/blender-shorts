@@ -2,7 +2,7 @@
 几何、肤色、虹膜由 Cycles 渲成几层底图（sims/eye_layers.py），皮肤一层、没有倒影的眼球一层；倒影、水光、海水在这里逐帧现算，所以月亮会晃、光斑会游、眼睛会轻轻转动。
 长度单位厘米，原点在瞳孔中心，x 朝吻端，y 朝喉腹（画面上方）；T 是全片时间（秒）。"""
 import numpy as np, cv2; import eyeskin; from shortkit import lens; from shortkit.noise import Tex, fbm; from shortkit.stage import Shot
-LOOK={'eye':[[0.,{'ev':.9,'contrast':1.13,'sat':1.1}],[5.5,{'ev':.55,'contrast':1.15,'sat':1.05}]]}
+LOOK={'eye':[[0.,{'ev':.9,'contrast':1.13,'sat':.97}],[4.6,{'ev':.55,'contrast':1.15,'sat':1.05}]]}
 SIMS={'eye_layers':{'script':'sims/eye_layers.py','args':['{cache}/eye_layers.npz'],'makes':'eye_layers.npz','deps':['sims/lidsim.py']}}
 C=lens.C; sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1)); PUP=(1.34,1.04); GAIN=2**.53   # PUP：瞳孔的半长轴、半短轴；GAIN：换到母与子一段的曝光
 F32=lambda *a:[np.asarray(v,np.float32) for v in a]
@@ -70,10 +70,11 @@ class Gaze:
         X,Y=x/cm,y/fh; sh=np.log1p(np.exp((sh+.10)*5))/5*sm((-X*.8+Y*.6*H/W+.40)/.95); wa=(C(.012,.092,.170)*(1+.35*sm(Y+.5))[...,None]+C(.05,.15,.21)*((sh*1.05*(.45+.55*f(13.,30.))+.42*sm((-X*.8+Y*.6+.15)/1.05)**1.5)*(.85+.45*f(13.,30.)))[...,None])*GAIN
         im=im*(1-hz[...,None])*(1+(C(.86,1.,1.06)-1)*k)+wa*hz[...,None]; b_=np.minimum(im,3*GAIN); g=.30*k; im=im*(1-g)+(lens.blur(b_,7*K)*.16+lens.blur(b_,30*K)*.10+lens.blur(b_,110*K)*.05)*k
         r_=np.random.default_rng(5); n=420; R=np.exp(r_.uniform(np.log(1.5),np.log(320),n)); an=r_.uniform(-np.pi,np.pi,n); px=cm/W; xx=R*np.cos(an)+.05*R*np.sin(.31*t+an*3); yy=R*np.sin(an)*.8+.05*R*np.sin(.23*t+an*5); sg=r_.uniform(1.2,7.,n)*K; q=R/cm; e=(.05+.10*r_.random(n)**2)*sm((q-.20)/.14)*k*sm((cm-3.5)/5.); X,Y=xx/px+W/2,H/2-yy/px; m=(q<.75)&(e>1e-4); d=np.zeros_like(im); lens._stars(d,X[m].astype(np.float32),Y[m].astype(np.float32),((e*2*np.pi*sg**2)[m,None]*C(.35,.8,1.)).astype(np.float32),sg[m].astype(np.float32)); return (im+d*.6*GAIN).astype(np.float32)
+STAGE=np.array([[.003825,-1.5],[.006294,0],[.009387,1.2],[.01225,2],[.01493,2.6],[.01854,3.3],[.02276,4],[.02785,4.6],[.03261,5],[.04078,5.5],[.05225,6],[.07186,6.6],[.1,7.2],[.1183,7.5],[.2778,9]])      # 眼底让位给虹膜与角膜的先后：画面宽（米）→ 定稿时的段内秒数。只跟画面宽走，光影和水仍按真实时间动
 class Eye(Shot):
     """鲸眼：眼底缩进瞳孔，虹膜、眼睑、眼周依次出现，不停留。开头几秒瞳孔里还是上一段那片眼底，由瞳孔里那团光照亮，焦点从眼底退到角膜，月光的倒影随之聚拢"""
     PUP=PUP
     def setup(s): import retina; s.g=Gaze(s.ctx.cache); s.glow=retina.Glow(); s.pupil=retina.in_pupil
     def frame(s,t,w):
-        cm=w*100; f=s.ctx.film; T=f.real(s.shot['t0']+t) if hasattr(f,'real') else s.shot['t0']+t; X,Y=lens.grid(s.W,s.H,cm); lk=1-float(sm((t-4.6)/2.6)); im,al=s.g.patch(X,Y,cm/s.W,T,float(sm((cm-1.7)/2.6)),(s.glow(s.W,s.H,w),lk) if lk>0 else None); return s.g.sea(s.pupil(s,im,t,w),cm,T,al)
+        cm=w*100; T=s.ctx.film.real(s.shot['t0']+t); t=float(np.interp(np.log(w),np.log(STAGE[:,0]),STAGE[:,1])); X,Y=lens.grid(s.W,s.H,cm); lk=1-float(sm((t-4.6)/2.6)); im,al=s.g.patch(X,Y,cm/s.W,T,float(sm((cm-1.7)/2.6)),(s.glow(s.W,s.H,w),lk) if lk>0 else None); return s.g.sea(s.pupil(s,im,t,w,T),cm,T,al)
 make=Eye

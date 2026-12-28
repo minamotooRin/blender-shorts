@@ -11,12 +11,12 @@ def h3(i,s):
     x=np.uint64(i)*np.uint64(0x9E3779B97F4A7C15)+np.uint64(s)*np.uint64(0xBF58476D1CE4E5B9); x^=x>>np.uint64(30); x*=np.uint64(0xBF58476D1CE4E5B9); x^=x>>np.uint64(27); x*=np.uint64(0x94D049BB133111EB); x^=x>>np.uint64(31); return float(x>>np.uint64(40))/16777216.
 @njit(fastmath=True)
 def ss(a,b,x): t=min(max((x-a)/(b-a),0.),1.); return t*t*(3-2*t)
-@njit(fastmath=True)
-def wall(x,y,z): # 离长城帘幕多近（0–1），与 nbody.py 里的约束是同一张面
-    d=(y-.42*z-9*np.sin(z/24.+x/57.)-(.07*x+33*np.sin(x/70.+.25)+7*np.sin(x/27.+1.2)))*.84; return np.exp(-.5*(d/11.)**2)*(1-ss(195.,235.,abs(x+8)))*(1-ss(66.,96.,abs(z)))
+@njit
+def wall(x,y,z): # 离长城帘幕多近（0–1），与 nbody.py 里的约束是同一张面。薄层之外多取一截帘幕，长城才够亮；往两端越取越薄、厚薄不匀，所以它散进周围的网里，没有断头
+    d=(y-.42*z-9*np.sin(z/24.+x/57.)-(.07*x+33*np.sin(x/70.+.25)+7*np.sin(x/27.+1.2)))*.84; e=ss(-205.,-30.,x)*(1-ss(110.,225.,x)); h=92.*e*(.72+.28*np.sin(x/21.+.7)*np.sin(x/8.3+z/40.)); return np.exp(-.5*(d/11.)**2)*(1-ss(.68,1.,abs(z)/(h+1e-3)))*min(1.,h/22.)
 def copies(M,c0,L,R,Z):
     k=int(np.ceil((R*1.5+L)/L))+1; g=np.arange(-k,k+1); a=np.stack(np.meshgrid(g,g,g,indexing='ij'),-1).reshape(-1,3); q=((a+.5)*L-c0)@M.T; h=np.abs(M).sum(1)*L/2; ok=(np.abs(q[:,0])<R+h[0])&(np.abs(q[:,1])<R+h[1])&(np.abs(q[:,2])<Z+h[2]); return (a[ok]*L).astype(np.float32)
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True)   # 不开 fastmath：开了会让长城附近的点整片丢失
 def pick(pos,dens,N,L,M,c0,cp,g,H,off,ring,nc,cap,own):
     """ring：内圈起止、外圈起止（碗面上的弧长），两层在重叠处按概率交接；g 放大倍数；H 半厚；off 离碗面多深；nc 每个粒子插成几个"""
     nt=len(cap)-1; O=np.empty((cap[-1],4),np.float32); cnt=np.zeros(nt,np.int64); n3=N**3; ro=(ring[3]+5)/g

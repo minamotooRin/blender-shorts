@@ -46,7 +46,7 @@ def sim(k,force=False):
     finally: lk.unlink(missing_ok=True)
 RG=tuple(float(x) for x in a.range.split('-')) if a.range else None
 def inside(f): return RG is None or RG[0]<=(f+.5)/FPS<RG[1]
-def ready(q): return (HERE/'shots'/(q['module']+'.py')).exists()
+def ready(q): return bool(q['module']) and (HERE/'shots'/(q['module']+'.py')).exists()
 @functools.lru_cache(None)
 def meta(module): # 读镜头脚本顶部的 LOOK（成像参数）和 SIMS（需要的模拟数据），不必导入整个脚本
     o={'LOOK':{},'SIMS':{}}; f=HERE/'shots'/(module+'.py')
@@ -61,8 +61,8 @@ def load(key):
     return Runner(key)
 class Runner: # 把全片时间换成镜头脚本自己的时钟再去拍
     def __init__(s,key):
-        q=F.key[key]; f=Inner(F,key); s.rate=(q['src'][1]-q['src'][0])/q['seconds']; s.S=importlib.import_module(q['module']).make(Ctx(f,W,H,FPS),f.key[key]); s.S.rate=s.rate
-    def shoot(s,t): return s.S.shoot(t*s.rate)
+        q=F.key[key]; f=Inner(F,key); s.key,s.t0,s.c=key,q['t0'],F.clocks[key]; s.S=importlib.import_module(q['module']).make(Ctx(f,W,H,FPS),f.key[key])
+    def shoot(s,t): s.S.rate=s.c.rate(s.t0+t); return s.S.shoot(F.clock(s.key,t))
 def keys(s): return [q['key'] for q in F.shots if ready(q)] if s=='all' else s.split(',')
 def save(p,im): from shortkit import lumen; t=p.with_suffix('.tmp.exr'); lumen.write_exr(str(t),np.nan_to_num(im,nan=0.,posinf=6e4)); os.replace(t,p)
 def alive(l): # 占位文件的主人还在不在：同一台机器查进程号，别的机器看时间
@@ -159,11 +159,26 @@ def blend(T,L,X):
         im=lens.nest(im,X[1][0],R,seed=q['no'],gone=1-v*v*(3-2*v)); g={n:g[n]*(1-k)+X[1][1][n]*k for n in g}
     return im,g
 def compose(f):
-    """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位"""
+    """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位。没有淡入淡出：最后一帧接得上第一帧"""
+    from shortkit import grade
+    T=(f+.5)/FPS; im,g=rewind(T) if F.key[F.layers(T)[0][0]].get('back') and not F.key[F.layers(T)[0][0]]['module'] else plate(f)
+    return grade.grade(im,seed=f,**g)
+def plate(f):
+    """第 f 帧的线性光画面（已乘曝光）和成像参数"""
     from shortkit import grade
     T=(f+.5)/FPS; L=F.layers(T); X=[]
     for key,_ in L: p=FR/key/f'{f:06d}.exr'; lk=look(key,T-F.key[key]['t0']); X.append(((grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32))*2**lk['ev'],lk))
-    im,g=blend(T,L,X); g=dict(g); g['ev']=0.; v=grade.grade(im,seed=f,**g); return v*float(np.clip(T/.8,0,1)*np.clip((F.seconds-T)/.5,0,1))   # 片头淡入，片尾收黑
+    im,g=blend(T,L,X); g=dict(g); g['ev']=0.; return im,g
+def rewind(T,shutter=.6,step=.03):
+    """收尾的极速放大：不另渲画面。把快门打开这段时间里经过的每个画面宽，都到前面拉远时的同一个宽度去取，叠在一起，就是真实的拖影。
+    shutter：快门开多少格；step：最多隔多少个数量级取一张。相邻两张之间，再各自沿半径匀开"""
+    import cv2; from shortkit import lens
+    t0=F.turn; a,b=[np.log10(F.width(min(max(T+x*shutter/2/FPS,t0),F.seconds))) for x in (-1,1)]; d=a-b; n=int(np.clip(np.ceil(d/step),1,14)); im=0.; g={}
+    for j in range(n):
+        l=a-d*(j+.5)/n; f=min(int(np.ceil(F.when(10**l)*FPS-.5)),int(round(F.turn*FPS))-1); q,k=plate(f); z=F.width((f+.5)/FPS)/10**l      # 取刚好宽一点点的那一张，再放大到位，四边不会露空
+        if z>1.0002: q=cv2.warpAffine(q,np.float32([[z,0,(1-z)*(W-1)/2],[0,z,(1-z)*(H-1)/2]]),(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
+        e=10**(d/n); im=im+lens.zoomblur(q,e,max(2,int(np.ceil(np.log(e)*W/2/1.4))) if np.log(e)*W/2>=.35 else None)/n; g={x:g.get(x,0.)+v/n for x,v in k.items()}
+    return im.astype(np.float32),g
 def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一份
     import shutil
     if shutil.which('ffmpeg'): return 'ffmpeg'
@@ -207,5 +222,5 @@ if __name__=='__main__':
     if a.frames: frames(a.frames)
     if a.assemble: assemble()
     if a.list or not (a.prepare or a.adopt or a.still or a.peek or a.checks or a.frames or a.assemble):
-        for q in F.shots: r=F.frames(q['key'],FPS); print(f"{q['no']:>2} {int(q['t0']//60)}:{q['t0']%60:04.1f} +{q['seconds']:<3} {q['key']:<15}{'●' if ready(q) else '○'} {q['name']}  {q['width_m'][0]:.0e}→{q['width_m'][1]:.0e} 米  帧 {r.start}-{r.stop-1}")
-        print(f"共 {F.seconds} 秒，{int(F.seconds*FPS)} 帧；● 已搭建，○ 未搭建")
+        for q in F.shots: r=F.frames(q['key'],FPS); print(f"{q['no']:>2} {int(q['t0']//60)}:{q['t0']%60:04.1f} +{q['seconds']:<5.2f} {q['key']:<15}{'●' if ready(q) else '合' if q.get('back') else '○'} {q['name']}  {q['width_m'][0]:.0e}→{q['width_m'][1]:.0e} 米  "+(f'帧 {r.start}-{r.stop-1}' if len(r) else f"帧 {round(q['t0']*FPS)}-{round(q['t1']*FPS)-1}，由前面的画面合成"))
+        print(f"共 {F.seconds} 秒，{int(F.seconds*FPS)} 帧；● 要渲染，合 由前面的画面合成，○ 未搭建")

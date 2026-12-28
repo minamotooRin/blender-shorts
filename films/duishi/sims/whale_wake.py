@@ -3,7 +3,7 @@
 用法 python sims/whale_wake.py 输出.npz"""
 import sys, os; from pathlib import Path; D=Path(__file__).resolve().parents[1]; sys.path[:0]=[str(D.parents[1]),str(D/'shots')]
 import numpy as np, cv2, scipy.fft as sf; from shortkit.noise import Tex; from shortkit.raster import Raster; from shortkit.stage import Film; import humpback as hb, whale_motion as wm
-F=Film(D); tr=wm.tref(F); DX=.0297; GW,GH=1344,800; CX=-2.; dt=.035; T0=-12.5; T1=F.key['whales']['seconds']+9.; n=int((T1-T0)/dt); th=8
+F=Film(D); tr=wm.tref(F); DX=.0297; GW,GH=1344,800; CX=-2.; dt=.035; T0=-12.5; T1=F.key['whales']['seconds']+F.key['migration']['seconds']+2.; n=int((T1-T0)/dt); th=8
 T=Tex(1024,8,8); sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1)); A,B,_,_=hb.pair(T,900,600); R=Raster(GW,GH,GW*DX,2,CX,0.)
 for w_,W in ((0.,A),(1.,B)):
     for P,f,V,N in W: R.draw(P,f,np.stack([V[:,3],np.full(len(V),w_)],-1))

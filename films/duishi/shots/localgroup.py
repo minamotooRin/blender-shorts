@@ -3,7 +3,7 @@
 import numpy as np, cv2; from numba import njit, prange
 from shortkit import lens; from shortkit.stage import Shot
 from gal_disc import Disc; from galaxy import clock; from gal_field import *; from gal_field import _fb; from gal_near import andromeda, cloud; from gal_coma import Coma
-LOOK={'localgroup':[[0,{'ev':.3,'contrast':1.13,'sat':1.2}],[3.,{'ev':.35,'contrast':1.15,'sat':1.1}]]}   # 从这里到全片最远处，成像参数不再变
+LOOK={'localgroup':[[0,{'ev':.3,'contrast':1.13,'sat':1.2}],[9.,{'ev':.35,'contrast':1.15,'sat':1.1}]]}   # 从这里到全片最远处，成像参数不再变
 SIMS={'gal_movie':{'script':'sims/gal_movie.py','args':['1.5','960','390','745','{cache}/gal_movie','465','5'],'env':{'MD':'5.6e10','RH':'4.2','MB':'.7e10','Q':'1.1'},'makes':'gal_movie.npz'},'wall500':{'script':'sims/nbody.py','args':['320','480','500','30','23','{cache}/wall500.npz','wall'],'makes':'wall500.npz'},'web500':{'script':'sims/nbody.py','args':['256','384','500','32','11','{cache}/web500.npz'],'makes':'web500_grid.npy'},'cosmos_points':{'script':'sims/cosmos_points.py','args':['{cache}/wall500.npz','{cache}/web500.npz','{cache}/cosmos_points.npz'],'makes':'cosmos_points.npz','needs':['wall500','web500']}}
 S=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 GC=(6.885,-4.452); M31=(21.1,711.4); M33=(-135.3,713.9); LMC=(-15.9,-38.5); SMC=(-.1,-44.6)   # 相对太阳的投影位置，kpc
@@ -23,7 +23,7 @@ def _aura(X,Y,rc,R,q,az,seed,o):
 class Local:
     """银河与近邻的主曝光。供后面的段落继续使用。画面越宽曝光越深：先看见盘的外缘，再看见恒星晕"""
     def __init__(s,ctx):
-        s.d=Disc(ctx.cache/'gal_movie.npz')
+        s.d=Disc(ctx.cache/'gal_movie.npz'); s.t0=ctx.film.key['galaxy']['seconds']      # 接着“银河全貌”的转动往下走
         r=np.random.default_rng(12); n=46; G=cat(n,77,1700.,size=.34,far=0.,fe=.45); a=r.uniform(0,2*np.pi,n); q=np.abs(r.normal(0,420,n))+40; G[:,0]=np.where(np.arange(n)%2==0,q*np.cos(a)+GC[0],q*np.cos(a)*.6+M31[0]); G[:,1]=np.where(np.arange(n)%2==0,q*np.sin(a)+GC[1],q*np.sin(a)*.6+M31[1]); G[:,7]=np.where(np.arange(n)%3==0,2,1); G[:,6]*=.34; s.dw=G
     def crop(s,W,H,fw,x,y,R,mn,z=1.):
         """以 (x,y) 为中心、半径 R 的小画布，内容放大 z 倍；太小时先放大渲染再缩小，避免闪烁。返回 画布坐标与贴回函数"""
@@ -35,7 +35,7 @@ class Local:
         if k<=0: return
         z=GROW(fw); px=W/fw; q=s.crop(W,H,fw,*GC,24. if fw>140 else 200.,9.,z)
         if q is None: return
-        X,Y,p,sl,(w,h)=q; rgb,tau,warm=s.d.render(clock(11.+t),X,Y,p,min(K*p/(px*z),p/42.67*1.6)); u=S(np.log(fw/72.)/np.log(140/72.)); e=1-u+u*np.clip((24.-np.hypot(X,Y))/9.,0,1)[...,None]**2; rgb=rgb*e*k; veil=((.6*np.clip(1-warm.clip(0,1)*1.5,0,1)+.4*np.exp(-tau))*np.clip(1-warm*3,0,1))[...,None]; veil=1-(1-veil)*e*k; r=cv2.resize(rgb,(w,h),interpolation=cv2.INTER_AREA); v=cv2.resize(veil.astype(np.float32),(w,h),interpolation=cv2.INTER_AREA); o[sl]=o[sl]*v.reshape(h,w,1)+r.reshape(h,w,3)*gain
+        X,Y,p,sl,(w,h)=q; rgb,tau,warm=s.d.render(clock(s.t0+t),X,Y,p,min(K*p/(px*z),p/42.67*1.6)); u=S(np.log(fw/72.)/np.log(140/72.)); e=1-u+u*np.clip((24.-np.hypot(X,Y))/9.,0,1)[...,None]**2; rgb=rgb*e*k; veil=((.6*np.clip(1-warm.clip(0,1)*1.5,0,1)+.4*np.exp(-tau))*np.clip(1-warm*3,0,1))[...,None]; veil=1-(1-veil)*e*k; r=cv2.resize(rgb,(w,h),interpolation=cv2.INTER_AREA); v=cv2.resize(veil.astype(np.float32),(w,h),interpolation=cv2.INTER_AREA); o[sl]=o[sl]*v.reshape(h,w,1)+r.reshape(h,w,3)*gain
     def aura(s,o,W,H,fw,x,y,rc,R,q,az,seed,g):
         z=GROW(fw); m=4; c=s.crop(W//m,H//m,fw,x,y,R*1.02,0.,z)
         if g<=0 or c is None: return

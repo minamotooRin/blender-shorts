@@ -5,7 +5,7 @@
 import numpy as np, taichi as ti
 from shortkit import tix, lens; from shortkit.tix import *
 WIND=.33        # 高空风向（弧度）
-CUES=((1.,0),(2.4,1),(4.3,2),(6.,3))        # 与配乐对拍的四次大闪电：时刻与所在单体
+CUES=((.8,0),(1.95,1),(3.4,2),(4.75,3))        # 与配乐对拍的四次大闪电：时刻与所在单体
 def systems(): # (对流中心东, 北, 砧的尺度, 高空风向, 强度)。前四个是对拍的主单体，其余聚成大小不一的十来团，团与团之间散着小单体
     r=np.random.default_rng(23); o=[(-92,-62,52,WIND,1.),(196,112,64,WIND+.05,1.),(-318,-176,112,WIND-.03,1.),(498,292,140,WIND+.02,1.)]
     def mass(x,y,sx,sy,n,a,b,tilt=.35): # 一团对流：沿 tilt 方向略拉长，单体大小不一

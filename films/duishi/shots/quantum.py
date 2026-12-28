@@ -8,7 +8,7 @@
 import numpy as np, taichi as ti
 from types import SimpleNamespace
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.tix import *; from shortkit.tix import _h
-LOOK={'foam_storm':{'ev':.25,'contrast':1.26},'foam_desert':{'ev':.25,'contrast':1.26}}
+LOOK={'foam_storm':{'ev':.25,'contrast':1.26},'foam_desert':{'ev':.25,'contrast':1.26},'landing':{'ev':.25,'contrast':1.26}}
 U=1e-35      # 本镜头的长度单位（米），约 0.6 个普朗克长度
 S0=1.15      # 大块的平均尺寸；再劈几次以后，碎片大多在 0.1 到 0.5 之间
 NL=20        # 最多劈几层
@@ -226,7 +226,7 @@ class Quantum(Shot):
     O=(-45.1,-47.8)   # 变焦中心落在这块空间的哪里。从一千多处里挑出来的构图：一道完整的光照在完好的暗镜上，撞到断口碎成一片星屑，到另一边又接上
     PINCH=((1.9e-35,.62,(-.05,-.02),.050),(2.24e-34,.48,(.095,.055),.026))   # 两次捏合：(峰值时的画面宽, 时长尺度, 那时在画面上的位置, 爱因斯坦半径)，长度以画面宽为 1
     def setup(s):
-        lumen.init(); s.v=Shards(s.W,s.H); s.spp=max(int(round(6*getattr(s.ctx,'q',1.))),1); f=s.ctx.film; s.t0=s.shot['t0']; T=np.arange(max(-20.,-s.t0),20,.01); L=np.array([f.width(s.t0+x) for x in T]); s.tp=[float(np.interp(p[0],L,T)) if L[0]<p[0]<L[-1] else 1e9 for p in s.PINCH]   # 画面宽一路变大才有捏合；落回来的那一段变小，自然没有
+        lumen.init(); s.v=Shards(s.W,s.H); s.spp=max(int(round(6*getattr(s.ctx,'q',1.))),1); f=s.ctx.film; s.t0=s.shot['t0']; s.tp=[f.when(p[0]) for p in s.PINCH]   # 拉远时经过那个画面宽的时刻
     def par(s,t,w):
         x=w/U; l=float(np.log10(x)); sm=lambda a,b: float(lens.sm(a,b,l)); dl=sm(-.05,1.05); m=sm(1.05,2.7); k=(1-m)**1.6; kt=(1-m)**2.0   # dl：维度从 2 长到 3；m：碎块的错位消失，融成连续的真空
         return dict(T=t,px=x/s.W,w=x,dl=.05+.95*dl,zc=.010*t,ox=s.O[0],oy=s.O[1],     # 时间、像素、画面宽、δ、切片缓慢推进、变焦中心
@@ -240,11 +240,11 @@ class Quantum(Shot):
         for i in range(3): s.v.PI[i]=[0.,0.,0.,0.]
         for i,(wp,d,(x,y),re) in enumerate(s.PINCH):
             u=(t-s.tp[i])/d
-            if s.t0+t<0 or not -1.6<u<2.4: continue
+            if t<0 or not -1.6<u<2.4: continue
             g=float(lens.sm(-1.6,-.05,u))**4 if u<0 else float(np.exp(-(u/.42)**2)-.10*np.exp(-((u-1.05)/.38)**2))   # 慢慢收紧，猛然弹开，带一点回弹
             z=wp/w; r=re*min(z,1.5); s.v.PI[i]=[x*z,y*z,r*r*g,.85*r*max(g,0.)**.5]
     def frame(s,t,w):
-        P=s.par(t,w); l=np.log10(w/U)
+        t=t+s.t0; P=s.par(t,w); l=np.log10(w/U)      # 开场、平息、片尾落回来都用同一只钟：正着是全片秒数，落回来时从负数走到 0
         for n,v in P.items(): s.v.P[getattr(K,n)]=float(v)
         s.pinch(t,w)
         if P['conch']>0: s.v.render(s.spp)
@@ -259,4 +259,5 @@ if __name__=='__main__':
     class Trial: # 试拍的变焦：静止起步，约 4 秒到 1e-34，7.5 秒到 1e-33，12.5 秒到 1e-30；负的时间是片尾落回来的那几秒
         f=PchipInterpolator([-6,-4,-2.4,-1.,0,1.,2.4,4,5.8,7.5,9.3,11,12.5],[-32,-33,-34,-34.75,-35,-34.9,-34.5,-34,-33.5,-33,-32.2,-31.1,-30])
         def width(s,t): return float(10**s.f(np.clip(t,-6,12.5)))
+        def when(s,w): t=np.linspace(0,12.5,2000); return float(np.interp(np.log10(w),s.f(t),t))
     W,H=map(int,(sys.argv[4] if len(sys.argv)>4 else '960x540').split('x')); c=SimpleNamespace(film=Trial(),W=W,H=H,fps=30,q=1.,K=W/1920); t=float(sys.argv[2]); im=Quantum(c,{'t0':0.}).frame(t,float(sys.argv[3])); cv2.imwrite(sys.argv[1],(grade.grade(im,**LOOK['foam_storm'])[...,::-1]*255+.5).astype(np.uint8))

@@ -6,7 +6,7 @@
 依据：视杆端面与切迹、反光膜的多边形细胞和暗点（毛细血管穿过反光膜处）、中央无血管区、血红蛋白吸收光谱；光子命中与电信号的亮度是转译。"""
 import os, numpy as np, cv2, taichi as ti
 from shortkit import lumen, lens; from shortkit.noise import Tex, fbm as nfbm; from shortkit.stage import Shot, Ctx, Inner; from shortkit.relief import *; from tissue import Tissue, KAPPA
-LOOK={'colour':[[0,{'ev':.9,'contrast':1.18,'sat':1.}],[2.5,{'ev':.9,'contrast':1.18,'sat':1.1}]],'rods':[[0,{'ev':.9,'contrast':1.18,'sat':1.1}],[3,{'ev':.9,'contrast':1.24,'sat':1.1}]],'neurons':{'ev':.9,'contrast':1.24,'sat':1.1},'capillaries':[[0,{'ev':.9,'contrast':1.24,'sat':1.1}],[2,{'ev':.9,'contrast':1.24,'sat':1.1}],[5,{'ev':.9,'contrast':1.13,'sat':1.1}]]}      # 开头与“信号级联”的收尾相同，末尾与鲸眼相同，中间反差略大
+LOOK={'colour':[[0,{'ev':.9,'contrast':1.18,'sat':1.}],[3.,{'ev':.9,'contrast':1.18,'sat':1.1}]],'rods':[[0,{'ev':.9,'contrast':1.18,'sat':1.1}],[5.,{'ev':.9,'contrast':1.24,'sat':1.05}]],'neurons':[[0,{'ev':.9,'contrast':1.24,'sat':1.05}],[4.5,{'ev':.9,'contrast':1.24,'sat':.86}]],'capillaries':[[0,{'ev':.9,'contrast':1.24,'sat':.86}],[1.6,{'ev':.9,'contrast':1.24,'sat':.86}],[4.,{'ev':.9,'contrast':1.13,'sat':.97}]]}      # 开头与“信号级联”的收尾相同，末尾与鲸眼相同，中间反差略大；蓝绿色在血管一带最满，这里把饱和度压低一些
 SIMS={'neurons':{'script':'sims/neurons.py','args':['{cache}/neurons.npz'],'makes':'neurons.npz'},'capillaries':{'script':'sims/capillaries.py','args':['{cache}/capillaries.npz'],'makes':'capillaries.npz'}}
 OD=(13200.,-7000.)      # 视神经乳头：神经纤维和血管都朝它汇拢，它自己藏在瞳孔缘后面
 def beat(T,P=1.5): # 心跳：流速与走过的路程
@@ -128,7 +128,7 @@ class Fundus:
         # 神经网：深处是树突和胞体，上面盖着一束束轴突，再上面是血管。正对着镜头的那一小块让开，镜头退过它们的高度时不会有东西贴着镜头扫过去
         d=np.load(cache/'neurons.npz'); G0,O0=d['seg'].astype(np.float32),d['soma'].astype(np.float32); g=np.random.default_rng(3); G=G0.copy(); O=O0.copy(); r=np.minimum(np.hypot(G[:,0],G[:,1]),np.hypot(G[:,4],G[:,5])); G=G[r>6]; G=fair(push(G,9.,45.),2,6,False); O=O[(O[:,3]>7.)&(np.hypot(O[:,0],O[:,1])>6)]; O[:,:4]=push(O[:,:4],9.,45.)
         n=int(max(G[:,10].max(),O[:,5].max()))+1; s.nn=n; t=np.full((n,2),999.,np.float32); r=np.hypot(G[:,0],G[:,1])
-        for a,(T0,R0) in enumerate(((67.6,70.),(69.8,190.))): # 两次脉冲：波前正好扫过画面里看得最清楚的那一圈
+        for a,(T0,R0) in enumerate(((81.4,70.),(83.6,190.))): # 两次脉冲：波前正好扫过画面里看得最清楚的那一圈
             q=np.abs(r-R0*(1+.25*(G[:,10]%7)/7)); o=np.lexsort((q,G[:,10])); u,i=np.unique(G[o,10].astype(int),return_index=True); k=o[i]; t[u,a]=np.where(q[k]<R0*.9,T0-G[k,8]/s.V-.02+g.normal(0,.22,len(k)),999.); t[u[(g.random(len(u))<.35)],a]=999.
         s.pulse=t
         # 神经网往外接着铺：照抄近处细胞的胞体和粗枝，各转一个角度。细枝在画面放宽到那里以前早已细得看不见，不必抄
@@ -275,7 +275,7 @@ class Fundus:
         else: P=Q=np.zeros((0,8)); v,F=beat(T)
         ss_=2 if u>40 and s.W>=1600 else 1; hi=mix_(min(6.,.86*KAPPA*u),min(150.,.86*KAPPA*u),sm(lg(20.),lg(32.),l)); lo=mix_(-34.,-12.,sm(lg(500.),lg(1500.),l))      # 上下界只由画面宽决定：跟着画面里有什么走的话，每进来一样东西光影和虚实都会跳一下
        
-        def Fo(off): s.forest(off,s.Fl,T,u,61.2,ss_,1+.3*sm(lg(1.2),lg(6.),l)*(1-sm(lg(90.),lg(500.),l))); return s.Fl
+        def Fo(off): s.forest(off,s.Fl,T,u,72.5,ss_,1+.3*sm(lg(1.2),lg(6.),l)*(1-sm(lg(90.),lg(500.),l))); return s.Fl
         im=s.Ts.render(P,Q,u,(lo,hi),k,Fo,s.pulse,T,F,v,s.V)
         s.I4.from_numpy(np.concatenate([im,np.ones_like(im[...,:1])],-1).astype(np.float32)); s.sheen(u,s.I4,s.Ts.V,0.,.55*(1-sm(lg(60.),lg(4000.),l)),v3(*[mix_(1.,float(a)/b/1.06,sm(lg(420.),lg(6000.),l)) for a,b in zip(Glow.P0,KT)])); im=s.I4.to_numpy()[...,:3]
         if back>0: im=lens.blur(im,back*W*.5)
@@ -289,14 +289,16 @@ class Fundus:
         return im.astype(np.float32)
     def lamp(s,w): # 照明很平滑，用一半的画幅算
         h=max(s.W//2,240); return cv2.resize(s.gl(h,h*s.H//s.W,w).astype(np.float32),(s.W,s.H),interpolation=cv2.INTER_LINEAR)
-    def draw(s,T,w): return s.finish(s.view(T,w)*s.lamp(w),w)
-def in_pupil(shot,im,t,w):
-    """鲸眼那一段的开头：瞳孔里看到的仍是同一片眼底，由瞳孔里的那团光照亮，一直缩小。焦点从眼底慢慢退到虹膜和角膜，血管先细后虚；第 5 秒起就是定稿画面本身"""
+    def draw(s,T,w):
+        im=s.finish(s.view(T,w)*s.lamp(w),w); q=1-sm(lg(.40),lg(.62),lg(w*1e6))
+        return np.maximum(im*(1+.06*q)-.0051*q,0).astype(np.float32) if q>0 else im      # 刚从“信号级联”接过来时，暗处垫着一层很薄的灰；扣掉它，再慢慢放开，交接处的反差才一样
+def in_pupil(shot,im,t,w,T):
+    """鲸眼那一段的开头：瞳孔里看到的仍是同一片眼底，由瞳孔里的那团光照亮，一直缩小。焦点从眼底慢慢退到虹膜和角膜，血管先细后虚；t 是 gaze.py 按画面宽换算的先后，到 5 就是定稿画面本身；T 为全片秒数"""
     s=getattr(shot,'fund',None)
     if t>=5.: shot.fund=None; return im
     if s is None: s=shot.fund=Fundus(shot.W,shot.H,shot.ctx.cache,shot.ctx.film.f)
     X,Y=lens.grid(shot.W,shot.H,w*100); q=np.hypot(X/shot.PUP[0],Y/shot.PUP[1]); a=sm(1.2,5.,t); k=(1-lens.sm(.80,.985,q))*(1-sm(2.6,5.,t)); h=lens.sm(.10,1.6,t+q*2.)[...,None]
-    F=s.view(shot.ctx.film.real(shot.shot['t0']+t),w,.0034*a**1.5); L=s.lamp(w); base=L*(1-h)+im*h; return s.finish(base*(1+(F-1)*k[...,None]),w,1-sm(3.,5.,t))
+    F=s.view(T,w,.0034*a**1.5); L=s.lamp(w); base=L*(1-h)+im*h; return s.finish(base*(1+(F-1)*k[...,None]),w,1-sm(3.,5.,t))
 prog=lambda:ti.lang.impl.get_runtime().prog
 class Retina(Shot):
     fund=None; key=None      # 四段共用同一个眼底

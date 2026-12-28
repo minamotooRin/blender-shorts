@@ -4,7 +4,7 @@
 import os, sys, importlib.util, numpy as np, cv2, taichi as ti
 from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import band2
 from island import Isles, lamps; from thunder import Thunder; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, noise3, fbm2, fbm2l, fbm3, ridge2, tex2c, worley2, rot2, rnd2
-LOOK={'storm':[[0,{'ev':1.05,'contrast':1.13,'sat':1.}],[8,{'ev':.95,'contrast':1.13,'sat':1.}]],'airglow':[[0,{'ev':.95,'contrast':1.13,'sat':1.}],[7,{'ev':.75,'contrast':1.12,'sat':1.}]],'earth':{'ev':.7,'contrast':1.12,'sat':1.}}
+LOOK={'storm':[[0,{'ev':1.05,'contrast':1.13,'sat':1.}],[6.2,{'ev':.95,'contrast':1.13,'sat':1.}]],'airglow':[[0,{'ev':.95,'contrast':1.13,'sat':1.}],[3.8,{'ev':.75,'contrast':1.12,'sat':1.}]],'earth':{'ev':.7,'contrast':1.12,'sat':1.}}
 SIMS={'ocean_flow':{'script':'sims/ocean_flow.py','args':['{cache}/ocean_flow.npz'],'makes':'ocean_flow.npz'},'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'}}
 RE=6.371e6; rad=np.radians; PREF=2*1.86/3840          # 定稿样张里一个超采样像素对应的长度（地球半径为 1）
 CLEAR=[float(np.log(x)) for x in (2.4e4,1.5e5)]      # 海的纹理一段：画面窄于前者（米）时海上没有云，宽到后者云就齐了。取对数

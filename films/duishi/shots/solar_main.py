@@ -20,7 +20,7 @@ class Sky:
     随后恒星的收拢慢慢停下来（它们实在太远），只剩地球在缩小；等画面宽到了几光年，它们才重新跟着往里收。曝光渐渐放开，更细更密的银河系星点和它们连成的淡淡星云浮出来"""
     N=3072; SPAN=3.2      # 星云底图覆盖的范围，以 160 秒时的星空宽度为 1
     def __init__(s,W,H,K,film):
-        s.W,s.H,s.K=W,H,K; F=getattr(film,'f',film); T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.50*lens.sm(176.5,182.,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE
+        s.W,s.H,s.K=W,H,K; F=film; T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.50*lens.sm(176.5,182.,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE
         r=np.random.default_rng(9); s.a=[]; g=np.random.default_rng(82); s.b=[]; s.cloud(g)
         for k in range(15): n=9000; u=r.random(n)[:,None]; s.a.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((C(1.15,.85,.60)*(1-u)+C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
         s.f=[(np.maximum(c.max(1),1e-3)/.45)[:,None] for _,c in s.a]

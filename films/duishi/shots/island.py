@@ -3,8 +3,8 @@ Isles 是一组可复用的着色函数，海的纹理一段也用它画小笠�
 import numpy as np, cv2, taichi as ti
 from shortkit import lens, tix; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, fbm2, fbm2l, ridge2, worley2, tex2c
 import nightsea, whale_motion as wm
-LOOK={'island':[[0,{'ev':.65,'contrast':1.15,'sat':1.}],[7,{'ev':.95,'contrast':1.14,'sat':1.}]]}
-SIMS={'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py']}}
+LOOK={'island':[[0,{'ev':.65,'contrast':1.15,'sat':1.}],[9.3,{'ev':.95,'contrast':1.14,'sat':1.}]]}
+SIMS={'isles':{'script':'sims/isles.py','args':['{cache}/chichijima_dem.npz','{cache}/isles.npz'],'makes':'isles.npz','needs':['chichijima_dem']},'chichijima_dem':{'script':'tools/fetch_terrain.py','args':[],'makes':'chichijima_dem.npz'},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py','shots/whale_motion.py']}}
 C=lens.C
 # 岸边的灯：二见港和大村的街灯、码头，扇浦、小曲、奥村各几盏（相对鲸的位置，米）
 def lamps():
@@ -42,8 +42,8 @@ class Isles:
 @ti.data_oriented
 class Island(nightsea.NightSea,Isles):
     def extra(s): # 村落的灯：第 5 秒亮起第一盏，隔 0.55、1.2 秒再各亮一盏，随后整个湾边陆续亮起；与配乐对拍
-        s.isles_setup(s.ctx.cache); s.lm=lamps(); r=np.random.default_rng(4); s.on=6.35+.95*r.random(len(s.lm))**1.3; s.first=np.zeros(len(s.lm),bool)
-        for a,b,t0 in ((151,167,5.),(167,179,5.55),(0,95,6.2)): i=a+int(np.argmax(s.lm[a:b,2])); s.on[i]=t0; s.first[i]=True
+        s.isles_setup(s.ctx.cache); s.lm=lamps(); r=np.random.default_rng(4); s.on=7.7+1.4*r.random(len(s.lm))**1.3; s.first=np.zeros(len(s.lm),bool)
+        for a,b,t0 in ((151,167,6.2),(167,179,6.9),(0,95,7.5)): i=a+int(np.argmax(s.lm[a:b,2])); s.on[i]=t0; s.first[i]=True
     @ti.kernel
     def sea(s,px:ti.f32,ox:ti.f32,oy:ti.f32,sub:ti.f32,t:ti.f32,plk:ti.f32,gain:ti.f32):
         for y,x in s.img:
@@ -56,9 +56,10 @@ class Island(nightsea.NightSea,Isles):
                     c=mix(c,v3(.018,.155,.175)*gain,S[1]*.72); c+=v3(.62,.72,.80)*S[0]*.62; c=mix(c,v3(L[0],L[1],L[2]),L[3]); a+=c
             s.img[y,x]=a/(s.SS*s.SS)
     def frame(s,t,w):
-        px=w/s.W; W,H=s.W,s.H; tau=1.6*8+8.*(t if t>0 else t*.4); sub=s.bands(tau,px/s.SS); lw=np.log(w); gain=float(1-.45*lens.sm(np.log(900.),np.log(1.8e4),lw)); plk=float(1-lens.sm(np.log(900.),np.log(5e3),lw)); T0=s.ctx.film.key['whales']['seconds']+8.; off=(wm.travel(T0+min(t,0))-wm.travel(wm.tref(s.ctx.film)))*wm.HEAD
+        px=w/s.W; W,H=s.W,s.H; m=s.ctx.film.key['migration']['seconds']; tau=1.6*(m+t)+6.4*float(np.where(t<1,0,np.where(t<3,(t-1)**2/4,t-2)))      # 与上一段套合的时候浪同速，随后才加快
+        sub=s.bands(tau,px/s.SS); lw=np.log(w); gain=float(1-.45*lens.sm(np.log(900.),np.log(1.8e4),lw)); plk=float(1-lens.sm(np.log(900.),np.log(5e3),lw)); T0=s.ctx.film.key['whales']['seconds']+m; off=(wm.travel(T0+min(t,0))-wm.travel(wm.tref(s.ctx.film)))*wm.HEAD
         s.sea(px,float(off[0]),float(off[1]),sub,tau,plk,gain); out=s.img.to_numpy()
-        if w<6000: out+=s.lights(8.+t*.8,w,0.,0.,plk)
+        if w<6000: out+=s.lights(m+t,w,0.,0.,plk)
         if s.sprite is None: s.sprite=s.whales(T0,w)
         out=s.paste(out,*s.sprite,w,1.) if w<1.2e4 else out
         x,y=s.lm[:,0]/px+W/2,H/2-s.lm[:,1]/px; k=(x>-20)&(x<W+20)&(y>-20)&(y<H+20)&(t>=s.on-1e-4)
