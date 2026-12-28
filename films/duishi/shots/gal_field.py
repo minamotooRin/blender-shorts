@@ -58,7 +58,9 @@ def draw(img,G,px,cx=0.,cy=0.,smin=.42,ext=5.5):
             if wt<=0: continue
             x=(G[g,0]-cx)/px+W/2; y=H/2-(G[g,1]-cy)/px; R=G[g,2]/px; Re=max(R,smin); f=wt*(R/Re)**2; e=ext*(1.7 if G[g,7]==1 else 1.); r=e*Re+1
             if y+r<t0 or y-r>=t1 or x+r<0 or x-r>=W: continue
-            if f*G[g,6]<2e-5: continue
+            z=f*G[g,6]
+            if z<2e-5: continue
+            f*=min(1.,(z-2e-5)/4e-5)      # 极暗的不画；到门槛时正好减到零
             for i in range(max(int(y-r),t0),min(int(y+r)+1,t1)):
                 for j in range(max(int(x-r),0),min(int(x+r)+1,W)):
                     dx=(j+.5-x)/Re; dy=-(i+.5-y)/Re; rr=dx*dx+dy*dy
@@ -105,7 +107,8 @@ class Deep:
         for k,(L,G) in enumerate(zip(s.L,s.G)):
             u=np.log2(w/L); a=1. if k==len(s.L)-1 else _s01(-u/.95); b=1. if k==0 else _s01((u+2.35)/1.1)   # 每一级在露出边缘以前退场，那时它的星系已不到一两个像素
             if a*b<=0: continue
-            m=(np.abs(G[:,0]-cx)<w*.56)&(np.abs(G[:,1]-cy)<w*.34); Q=G[m].copy(); Q[:,20]=a*b*gain*e; draw(im,Q,px,cx,cy)
+            m=(np.abs(G[:,0]-cx)<w*.5+G[:,2]*9.4+2*px)&(np.abs(G[:,1]-cy)<w*.5*im.shape[0]/W+G[:,2]*9.4+2*px)      # 按每个星系自己能画到多远来取舍：大的在画外就得开始画，否则中心一过线，半个星系忽然冒出来
+            Q=G[m].copy(); Q[:,20]=a*b*gain*e; draw(im,Q,px,cx,cy)
 expo=lambda fw:float(np.exp(np.interp(np.log(fw),np.log([75.,2600.]),np.log([1.,4.]))))*max(fw/4861.,1.)**.45   # 银河越小，深空的曝光越长：背后的星系一批批涌出来
 XYC=(1200.,1389.3)   # 后发座星系团相对太阳的投影位置，kpc；引力模拟的那张网以它为原点。影片的时刻比原先推后约五分钟，星系团离天顶只剩 1 度：它从右上方靠近中心的地方进来，不再缩在角落
 def deep(cache,k0=-6,k1=5): # 从银河背后一直到室女座以外，用的是同一片深空；大尺度上的星系沿引力模拟里的宇宙网分布，与长城那一段是同一批点。坐标以太阳为原点

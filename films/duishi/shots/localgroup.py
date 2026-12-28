@@ -27,7 +27,7 @@ class Local:
     def crop(s,W,H,fw,x,y,R,mn):
         """以 (x,y) 为中心、半径 R 的小画布，尺寸永远照真实比例；太小时先放大渲染再缩小，避免闪烁。返回 画布坐标与贴回函数"""
         px=W/fw; k=max(mn/px,1.); x0=int(np.floor(W/2+(x-R)*px)); x1=int(np.ceil(W/2+(x+R)*px)); y0=int(np.floor(H/2-(y+R)*px)); y1=int(np.ceil(H/2-(y-R)*px)); a,b,c,d=max(x0,0),min(x1,W),max(y0,0),min(y1,H)
-        if b-a<2 or d-c<2: return None
+        if b<=a or d<=c: return None      # 只有整个在画外才不画；只剩一个像素也照画，亮度自己按面积减下去
         w,h=b-a,d-c; m=max(int(np.ceil(k)),1); X,Y=np.meshgrid(((np.arange(w*m)+.5)/m+a-W/2)/px-x,(H/2-c-(np.arange(h*m)+.5)/m)/px-y); return X.astype(np.float32),Y.astype(np.float32),px*m,(slice(c,d),slice(a,b)),(w,h)
     def milky(s,o,t,W,H,K,fw,gain=1.):
         k=1-S(np.log(fw/9000.)/np.log(4.))   # 缩到两三个像素以后交给 paint 里的光点，到零才停画
@@ -47,9 +47,9 @@ class Local:
             if q and gone>0: A,B,p,sl,(a,b)=q; o[sl]+=cv2.resize(cloud(A,B,R,bar,ci,az,sd,sf)[...,:3],(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,3)*.85*g*gone
         draw(o,s.dw,fw/W); s.triang(o,W,H,fw,g*gone); s.milky(o,t,W,H,K,fw,g*(1+.8*deep))
         if m31: s.andro(o,W,H,fw,t,g*(1.45+.15*deep))
-        b=S(np.log(fw/3500.)/np.log(4.5))   # 缩成光点后保持总光量，仍是附近最亮的几粒
-        if b>0:
-            for (x,y),c,f in ((GC,C(.92,.95,1.10),60.),(M31,C(1.05,.90,.72),80.),(M33,C(.70,.86,1.1),13.)): lens.stars(o,[x*W/fw+W/2],[H/2-y*W/fw],[c*f*b*g*K*K],1.6*max(K,.45)); lens.stars(o,[x*W/fw+W/2],[H/2-y*W/fw],[c*f*1.4*b*g*K*K],7.*max(K,.45))
+        u=fw/4500.; a=1-S(np.log(fw/9000.)/np.log(4.))      # 缩到只有几个像素、看不清形状以后，由光点接着画。总光量接着星系自己的那个数一路往下走，中间不停也不回升：面积照真实比例减（-2 次方），曝光随画面张开慢慢放，合起来按画面宽的 -1.2 次方变暗，直到没进宇宙网
+        if u>1:
+            for (x,y),c,f,k in ((GC,C(.92,.95,1.10),29.6,a),(M31,C(1.05,.90,.72),55.7,a),(M33,C(.70,.86,1.1),1.69,gone)): X,Y=[x*W/fw+W/2],[H/2-y*W/fw]; q=c*f*max(u**-1.2-u**-2*k,0.)*g*K*K; lens.stars(o,X,Y,[q*.62],.70*max(K,.6)); lens.stars(o,X,Y,[q*.38],2.0*max(K,.45))      # f：画面宽 4500 千秒差距时星系图像自己的总光量（1080p）
     def triang(s,o,W,H,fw,g=1.):
         q=s.crop(W,H,fw,*M33,13.,7.)
         if q and g>0: X,Y,p,sl,(a,b)=q; z=andromeda(X*2.5,Y*2.5,p/2.5,.0,ci=.34,az=-2.32,R0=5.,seed=205,ring=.35); z[...,:3]*=np.array([.62,.80,1.05],np.float32); o[sl]+=cv2.resize(z[...,:3],(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,3)*1.2*g

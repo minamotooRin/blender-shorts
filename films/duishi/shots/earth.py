@@ -19,7 +19,11 @@ CLR=[(35.6,137.6,.060,1.5),(39.8,141.0,.050,1.1),(33.,131.,.05,.8)]
 # 雷暴：定稿样张里的 6 处 (纬度, 经度, 半径 公里)
 _r=np.random.default_rng(6); FAR=[]
 for a,o in ((8,136),(5,148),(-4,141),(24,114),(3,118),(-9,128)): FAR.append((a+_r.normal(0,1.2),o+_r.normal(0,1.2),70.,_r.uniform(.3,.8)))
+_q=np.random.default_rng(61)
+for a,o in ((1,103),(-3,112),(11,96),(17,107),(-7,146),(9,158),(2,166),(-12,136),(-17,124),(13,87),(5,125),(-2,90),(-10,163),(12,154)): FAR.append((a+_q.normal(0,1.5),o+_q.normal(0,1.5),_q.uniform(40.,80.),_q.uniform(.16,.55)))   # 赤道一带夜里的其余雷暴：月光收掉以后，夜半球靠它们、灯火、气辉和极光活着
 LOCAL=[]   # 近景的积雨云另在 thunder.py 里画
+MOON=.12   # 当天是上弦月，月光只有满月的一成。贴着海面时曝光长，月光照得见云；拉到看见整个地球，曝光由晨昏线那边的日光定，月光只剩极淡的一层
+DUSK=-.146083   # sin(-8.4°)：太阳落到地平线下 8.4 度，曙暮光到此为零；灯火从 9 度才开始亮，到 18 度（天文昏影终）全亮。两者不重叠，中间还空着一线
 def flashes(n,T0,T1,seed): # 每处雷暴的闪光时刻：一次先导加几次回击
     r=np.random.default_rng(seed); o=[]
     for i in range(n):
@@ -43,6 +47,7 @@ class Mip: # 逐级减半的贴图
 @ti.data_oriented
 class Earth(Shot,Isles):
     THIN=0.
+    CHECK=False      # 自检用（tools/check_night.py）：另记下每个像素的灯火、亮灯那几个采样点上的日光、整个像素的日光（地表、大气、曙暮光合计）、亮灯处最高的太阳高度
     def setup(s):
         lumen.init(); c=s.ctx; W,H=s.W,s.H; f=c.film
         q=f.key['earth']; a,b=q['t0'],q['t1']
@@ -59,7 +64,7 @@ class Earth(Shot,Isles):
         else: sys.exit('缺少夜景数据：请把 NASA 的 BlackMarble_2016_3km_gray.jpg 放进 '+str(c.data)+'，见 data/README.md')
         l=cv2.imread(p,cv2.IMREAD_UNCHANGED); l=l[...,:3].max(-1) if l.ndim==3 else l; l=l.astype(np.float32)/np.iinfo(l.dtype).max; s.li=Mip(np.clip((l-.016)/.984,0,1)**1.5,6)
         s.isles_setup(c.cache); s.lm=lamps(); z=np.load(c.cache/'ocean_flow.npz'); s.of=tix.field(np.stack([z['d'][0],z['d'][1],z['w'].astype(np.float32)],-1),True)
-        s.clo=ti.field(ti.f32,(H,W)); s.cg=ti.field(ti.f32,(H,W)); s.cw=ti.field(ti.f32,(W//2,W//2)); s.aux1=ti.Vector.field(3,ti.f32,(H,W)); s.hz=ti.field(ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W))
+        s.clo=ti.field(ti.f32,(H,W)); s.cg=ti.field(ti.f32,(H,W)); s.cw=ti.field(ti.f32,(W//2,W//2)); s.aux1=ti.Vector.field(3,ti.f32,(H,W)); s.hz=ti.field(ti.f32,(H,W)); s.img=ti.Vector.field(3,ti.f32,(H,W)); s.chk=ti.Vector.field(4,ti.f32,(H,W) if s.CHECK else (1,1))
         cy=[(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CYC]; s.nc=len(cy); s.cy=tix.field(np.array(cy),True); s.cl=tix.field(np.array([(*vec(a_,o_),s_,g_) for a_,o_,s_,g_ in CLR]),True)
         cells=[(*vec(a_,o_),k/6371.,1.) for a_,o_,k,_ in FAR]+[(*vec(a_,o_),k/6371.,0.) for a_,o_,k in LOCAL]; s.nf=len(FAR); s.ncell=len(cells); s.cell=tix.field(np.array(cells),True)
         s.famp=np.array([x[3] for x in FAR]+[1.]*len(LOCAL),np.float32); s.fl=flashes(s.ncell,s.T3-3,s.T3+30,77); s.flash=ti.Vector.field(4,ti.f32,s.ncell)
@@ -139,7 +144,7 @@ class Earth(Shot,Isles):
             s.aux1[y,x]=o
     @ti.func
     def lamp(s,P,th,px):
-        G=v3(ti.cos(th)*P[0]+ti.sin(th)*P[1],-ti.sin(th)*P[0]+ti.cos(th)*P[1],P[2]); la,lo=s.geo(G); sa=ti.asin(ti.max(ti.min(P.dot(S_),1.),-1.))*57.29578; dl=(G-C0_).norm()*6371.; return sat(s.li.at(lo/6.2831853+.5,.5-la/3.1415927,px/6.2831853))*ss(0.,1.,(-6-sa)/12)*(1-(1-ss(150.,260.,dl))*(1-ss(.5,1.6,px*6371.)))
+        G=v3(ti.cos(th)*P[0]+ti.sin(th)*P[1],-ti.sin(th)*P[0]+ti.cos(th)*P[1],P[2]); la,lo=s.geo(G); sa=ti.asin(ti.max(ti.min(P.dot(S_),1.),-1.))*57.29578; dl=(G-C0_).norm()*6371.; return sat(s.li.at(lo/6.2831853+.5,.5-la/3.1415927,px/6.2831853))*ss(0.,1.,(-9-sa)/9)*(1-(1-ss(150.,260.,dl))*(1-ss(.5,1.6,px*6371.)))
     @ti.func
     def cs(s,f,X,Y,px): return tex2c(f,X/(px*s.W)+.5,.5-Y/(px*s.H))
     @ti.func
@@ -158,14 +163,14 @@ class Earth(Shot,Isles):
         return v4(col[0],col[1],col[2],.35*c3*ss(1.1e5,2.6e4,wid))
     # ---------- 着色 ----------
     @ti.kernel
-    def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32,out:ti.f32):
+    def shade(s,fw:ti.f32,th:ti.f32,near:ti.f32,agw:ti.f32,tm:ti.f32,K1:ti.i32,seaw:ti.f32,out:ti.f32,mg:ti.f32):
         E=E_; N=N_; C0=C0_; Su=S_; Mo=M_; Mp=B_; hv=(Mo+C0).normalized(); hs=(Su+C0).normalized(); sl=v2(Su.dot(E),Su.dot(N)); ml=v2(Mo.dot(E),Mo.dot(N)); sn=sl.normalized(); mn=ml.normalized(); mt=Mo.dot(C0)/ml.norm()
         px=fw/s.W; ps=px/K1; g=mix(ti.max(px*.5,PREF*.5),ti.max(px*.8,PREF*.02),near)
         for y,x in s.img:
-            acc=v3(0.,0.,0.)
+            acc=v3(0.,0.,0.); ck=v4(0.,0.,0.,-90.)
             for sy in range(K1):
                 for sx in range(K1):
-                    X=(x+(sx+.5)/K1)*px-fw/2; Y=s.H*px/2-(y+(sy+.5)/K1)*px; r2=X*X+Y*Y; rr=ti.sqrt(r2); on=r2<1.; zc=ti.sqrt(ti.max(1-r2,0.)); P=X*E+Y*N+zc*C0; rgb=v3(0.,0.,0.); clo=0.
+                    X=(x+(sx+.5)/K1)*px-fw/2; Y=s.H*px/2-(y+(sy+.5)/K1)*px; r2=X*X+Y*Y; rr=ti.sqrt(r2); on=r2<1.; zc=ti.sqrt(ti.max(1-r2,0.)); P=X*E+Y*N+zc*C0; rgb=v3(0.,0.,0.); clo=0.; lp=0.; dy=0.
                     muS=P.dot(Su); muM=P.dot(Mo)
                     if on:
                         G=v3(ti.cos(th)*P[0]+ti.sin(th)*P[1],-ti.sin(th)*P[0]+ti.cos(th)*P[1],P[2]); la,lo=s.geo(G); U=lo/6.2831853+.5; V=.5-la/3.1415927; pu=ps/6.2831853; S=s.bm.at(U,V,pu); au=s.aux.at(U,V,pu); sea=sat(au[0]); ld=la*57.29578
@@ -173,7 +178,7 @@ class Earth(Shot,Isles):
                         if wat>0.: q_=ld-(71.5+2.6*s.fbmT(G[0],G[1],2.2,5,.6,2,0.)); ice=ss(0.,1.,q_/1.6+.5)*(1-.75*sat(s.ridT(G[0],G[1],9.,4,.6,5)-.62)*2.2*ss(0.,1.,(78-q_-71)/4)); S=S*(1-wat)+wat*(ice*v3(.62,.68,.74)+(1-ice)*v3(.004,.012,.030)); sea=sat(sea*(1-wat)+wat*(1-ice))
                         # 小笠原诸岛：真实地形给出的轮廓与起伏
                         dx=(G-C0).dot(E)*RE; dy=(G-C0).dot(N)*RE; Ld=v4(0.,0.,0.,0.); Sd=v4(0.,0.,0.,9999.)
-                        if ps*RE<2600. and dx*dx+dy*dy<1.1e11: Ld,Sd=s.isle(dx,dy,ps*RE,tm*18.+90.); S=S*(1-Ld[3])+Ld[3]*v3(.004,.004,.004); sea*=1-Ld[3]
+                        if ps*RE<2600. and dx*dx+dy*dy<1.1e11: Ld,Sd=s.isle(dx,dy,ps*RE,tm*18.+90.); f_=1-ss(900.,2550.,ps*RE); Ld[3]*=f_; Sd[0]*=f_; Sd[1]*=f_; S=S*(1-Ld[3])+Ld[3]*v3(.004,.004,.004); sea*=1-Ld[3]
                         clo=sat(s.cs(s.clo,X,Y,px)); gx=(s.cs(s.cg,X+g,Y,px)-s.cs(s.cg,X-g,Y,px))/(2*g)*.9*PREF; gy=(s.cs(s.cg,X,Y+g,px)-s.cs(s.cg,X,Y-g,px))/(2*g)*.9*PREF
                         dr=ti.max(ps,PREF); ae=s.aux.at((lo+dr/ti.max(ti.cos(la),.1))/6.2831853+.5,V,pu)[1]-s.aux.at((lo-dr/ti.max(ti.cos(la),.1))/6.2831853+.5,V,pu)[1]; an=s.aux.at(U,V-dr/3.1415927,pu)[1]-s.aux.at(U,V+dr/3.1415927,pu)[1]; rl=v2(ae,an)*(PREF/(2*dr)); gg=v2(gx,gy)
                         csS=ti.max(ti.min(-gg.dot(sn)*2.6,1.),-1.); csM=ti.max(ti.min(-gg.dot(mn)*2.6,1.),-1.); cc=s.cs(s.cg,X,Y,px)
@@ -189,19 +194,21 @@ class Earth(Shot,Isles):
                             h0=s.top(cc)
                             for k in range(1,13): q=k*.00007*(1+.10*k); shM=ti.max(shM,sat((s.top(s.far(X+mn[0]*q,Y+mn[1]*q,px,out))-h0-q*mt)/.00008)*(1-.05*k))
                             shM*=near
-                        a=alb*(1+.9*lsS*(1-sea))*c1*(1-.55*cshS); b=ca*ti.pow(c1,.75)*(.82+.80*csS); day=(a*(1-op)+b*op)*red*v3(1.25,1.16,1.05)*1.35
-                        cm=ti.max(muM,0.); a=alb*(1+.9*lsM*(1-sea))*cm*(1-.55*cshS)*(1-.75*shM*(1-op)); b=ca*ti.pow(cm,.75)*(.82+.80*csM)*(1-.62*shM)*(1+1.7*seaw); night=(a*(1-op)+b*op)*v3(.60,.80,1.10)*.155
-                        amb=(alb*.9*(1-clo)+ca*clo*.5)*v3(.10,.17,.30)*.08
+                        hi=.055*ss(-.056,.0,muS)*(1-ss(.0,.12,muS)); a=alb*(1+.9*lsS*(1-sea))*c1*(1-.55*cshS); b=ca*(ti.pow(c1,.75)*(.82+.80*csS)+hi*(1+.9*csS)); day=(a*(1-op)+b*op)*red*v3(1.25,1.16,1.05)*(1.35*(1-.22*(1-mg)))
+                        gy_=alb.dot(v3(.30,.55,.15)); alb+=(v3(gy_)-alb)*(.85*(1-mg)*(1-sea));      # 夜里的陆地没有颜色；海留着一点蓝
+                        cm=ti.max(muM,0.); a=alb*(1+.9*lsM*(1-sea))*cm*(1-.55*cshS)*(1-.75*shM*(1-op)); b=ca*ti.pow(cm,.75)*(.82+.80*csM)*(1-.62*shM)*(1+1.7*seaw); night=(a*(1-op)+b*op)*v3(.60,.80,1.10)*(.155*mg)
+                        amb=(alb*.9*(1-clo)+ca*clo*.5)*v3(.10,.17,.30)*(.08*(1+1.5*(1-mg)))      # 星光与气辉照亮的底：没有方向，整个夜半球都有
                         sp=sat(P.dot(hv)); sw=1.
                         if seaw>0.: sw=1+sx_[3]*1.2*seaw
-                        night+=ti.exp((sp-1)/.22)*.010*sea*ti.pow(1-clo,1.5)*v3(.55,.76,1.)*sw;   # 月光照在有风浪的海面上只留一层极淡的泛光，不成亮斑 
+                        night+=ti.exp((sp-1)/.22)*.010*sea*ti.pow(1-clo,1.5)*v3(.55,.76,1.)*(sw*mg);   # 月光照在有风浪的海面上只留一层极淡的泛光，不成亮斑 
                         if muS>0.: day+=ti.exp((sat(P.dot(hs))-1)/.03)*sea*(1-clo)*v3(1.,.8,.55)*.5
                         rgb=day+night+amb
                         cv=1-op*(.55+.45*near)
                         if seaw>0.: rgb+=v3(sx_[0],sx_[1],sx_[2])*(seaw*sea*cv*(1-.45*shM))
                         gn=mix(.20,.52,seaw); rgb+=(v3(Ld[0],Ld[1],Ld[2])*Ld[3]+v3(.62,.72,.80)*Sd[0]*.5*(1-Ld[3])+v3(.018,.155,.175)*Sd[1]*.40*(1-Ld[3])*seaw)*gn*cv
-                        L=s.lamp(P,th,ps); Td=ti.exp(-(clo/.20)**1.35); hz=s.cs(s.hz,X,Y,px)*1.; hc=s.cs2(X,Y,px,clo); warm=sat(L*3.); sa=ti.asin(ti.max(ti.min(muS,1.),-1.))*57.29578; nt=ss(0.,1.,(-6-sa)/12)
-                        ct=6*(1-ti.exp(-L*Td*9.7/6))*(v3(1.,.62,.30)*(1-warm)+v3(1.,.80,.56)*warm)+1.6*(1-ti.exp(-hc*9/1.6))*v3(1.,.56,.26); rgb+=ct*nt*.30
+                        L=s.lamp(P,th,ps); Td=ti.exp(-(clo/.20)**1.35); hz=s.cs(s.hz,X,Y,px)*1.; hc=s.cs2(X,Y,px,clo); warm=sat(L*3.); sa=ti.asin(ti.max(ti.min(muS,1.),-1.))*57.29578; nt=ss(0.,1.,(-9-sa)/9)
+                        ct=6*(1-ti.exp(-L*Td*9.7/6))*(v3(1.,.62,.30)*(1-warm)+v3(1.,.80,.56)*warm)+1.6*(1-ti.exp(-hc*9/1.6))*v3(1.,.56,.26); rgb+=ct*nt*(.30*(1+.35*(1-mg)))
+                        if ti.static(s.CHECK): lp=ct.sum()*nt; dy=day.sum(); ck[0]+=lp; ck[3]=ti.max(ck[3],sa if lp>0. else -90.)
                         # 闪电：光从云里透出来，朝向闪光处的云面更亮
                         for i in range(s.ncell):
                             f=s.flash[i]
@@ -210,15 +217,17 @@ class Earth(Shot,Isles):
                                 u=d.norm(); rgb+=(ti.exp(-(u/.011)**2)*1.1+ti.exp(-u/.018)*.30)*v3(.62,.74,1.)*(clo*.9+.1)*f[0]
                     # ---------- 大气 ----------
                     h_=(rr-1)*6371; slant=(sat(1/(zc+.045)/22) if on else 0.); hz_=ti.pow(slant,1.05) if on else ti.exp(-ti.max(ti.min(h_,900.),0.)/11.); Pn=P/ti.max(P.norm(),1e-6); mS=Pn.dot(Su); mM=Pn.dot(Mo); dayl=ss(0.,1.,(mS+.13)/.36); mo_=ss(0.,1.,(mM+.1)/.5)
-                    blue=v3(.20,.46,1.05)*dayl*1.15; dusk=ti.exp(-((mS+.035)/.055)**2)*v3(1.15,.46,.18)*.55+ti.exp(-((mS+.13)/.07)**2)*v3(.20,.22,.62)*.35
-                    rgb+=hz_*(blue+dusk*((.10+.90*ss(0.,1.,(rr-.93)/.07)) if on else 1.))+hz_*v3(.055,.13,.28)*(.25+mo_)*.8
-                    if on: rgb+=(.040+.16*slant)*(blue*.9+dusk*.18)
+                    blue=v3(.20,.46,1.05)*dayl*1.15; tw=ss(DUSK,-.055,mS); dusk=(ti.exp(-((mS+.030)/.050)**2)*v3(1.15,.46,.18)*.60+ti.exp(-((mS+.085)/.045)**2)*v3(.24,.24,.62)*.40)*tw      # 曙暮光：贴着晨昏线是橙，往夜里退成紫蓝，到 -8.4 度为零
+                    rgb+=hz_*(blue+dusk*((.10+.16*(1-mg)+(.90-.16*(1-mg))*ss(0.,1.,(rr-.93)/.07)) if on else 1.))+hz_*v3(.055,.13,.28)*(.25+.12*(1-mg)+mo_*mg)*.8
+                    if ti.static(s.CHECK): dy+=(blue+dusk).sum(); ck[2]+=dy if on else 0.; ck[1]+=dy if lp>0. else 0.
+                    if on: rgb+=(.040+.16*slant)*(blue*.9+dusk*(.18+.62*(1-mg)))
                     nig=1-ss(0.,1.,(mS+.18)/.25); wav=.80+.35*s.T(ti.atan2(Y,X)*3.2,1.,1.4,3)
                     ag=ti.exp(-ti.abs(h_-92)/9.)*.85+((.16*ti.exp(-ti.min(92-h_,2000.)/260.) if rr>.93 else 0.) if h_<92 else 0.); rgb+=ag*nig*wav*v3(.34,.86,.42)*.15+ti.exp(-((h_-255)/70)**2)*.16*nig*v3(.80,.20,.16)*.16
                     ml_=ti.asin(ti.max(ti.min(Pn.dot(Mp),1.),-1.))*57.29578; lo2=ti.atan2(P[1],P[0])-2.4783675; lo2-=6.2831853*ti.floor(lo2/6.2831853+.5); la2=ti.asin(ti.max(ti.min(P[2]/ti.max(P.norm(),1e-6),1.),-1.))
-                    if on and ml_>62 and ml_<78: rgb+=s.aurora(ml_,lo2,tm,ps)*nig
+                    if on and ml_>62 and ml_<78: rgb+=s.aurora(ml_,lo2,tm,ps)*(nig*nig)
                     acc+=rgb
             s.img[y,x]=acc/(K1*K1)
+            if ti.static(s.CHECK): s.chk[y,x]=ck
     @ti.func
     def aurora(s,ml_,lo,tm,px):
         """极光卵：几道并行的光幕，下缘在约 100 公里高处收得较齐，往上（画面里朝极点一侧）渐渐散掉；幕上有竖直的射线和折皱，整段明暗不匀"""
@@ -235,7 +244,7 @@ class Earth(Shot,Isles):
     def clock(s,T): # 现场时钟：以定稿样张那一刻为零点（小时），以及地球自转角
         d=T-s.Tref; f=lambda x:np.where(x<0,0.,np.where(x<3,x*x*x/9-x*x*x*x/54,x-1.5)); return (5/60)*d+(1-5/60)*float(f(d)),rad(12.)*float(f(d))
     def frame(s,t,w):
-        T=s.shot['t0']+t; hr,th=s.clock(T); fw=w/RE; W,H=s.W,s.H; px=fw/W; tm=T-s.T3
+        T=s.shot['t0']+t; mg=1-(1-MOON)*float(lens.sm(np.log(3.0e6),np.log(2.2e7),np.log(s.ctx.film.width(T)))); hr,th=s.clock(T); fw=w/RE; W,H=s.W,s.H; px=fw/W; tm=T-s.T3
         near=float(1-lens.sm(np.log(3.2e6),np.log(9e6),np.log(w)))*s.near(T); agw=float(lens.sm(np.log(1.3e6),np.log(3.2e6),np.log(w))*(1-lens.sm(np.log(5.8e6),np.log(1.25e7),np.log(w))))*.085
         fx=np.zeros((s.ncell,4),np.float32); d=T-s.fl[:,1]; a=np.where(d>=-1/60,np.exp(-np.maximum(d,0)/.055)+.25*np.exp(-np.maximum(d,0)/.22),0)*s.fl[:,2]
         for i in range(s.ncell):
@@ -243,7 +252,7 @@ class Earth(Shot,Isles):
             if m.any(): j=np.argmax(np.where(m,a,0)); fx[i]=[a[m].sum(),s.fl[j,3],s.fl[j,4],0]
         fx[:s.nf,0]=s.famp[:s.nf]*(.55+1.1*np.minimum(fx[:s.nf,0],1.2)); s.flash.from_numpy(fx)
         q=(th,hr/24,near,s.THIN*s.thin(w),tm); s.clouds(s.clo,px,0.,*q); wide=near*float(1-lens.sm(np.log(1.5e6),np.log(3e6),np.log(w))); wide>0 and s.clouds(s.cw,(fw+2*WIDE)/s.cw.shape[1],fw/2,*q); c=s.clo.to_numpy(); sg=PREF/px; s.cg.from_numpy(lens.blur(c,float(sg*(1-near)+max(sg*.03,.6)*near) if near>0 else sg)); s.lights(fw,th); q=s.aux1.to_numpy(); u=lens.blur(q[...,0],3.2*sg)*.55+lens.blur(q[...,0],8*sg)*.35; q[...,0]=u; q[...,1]=lens.blur(q[...,1],5*sg); s.aux1.from_numpy(q)
-        s.shade(fw,th,near,agw,tm,s.SS,s.seaw(w),wide); out=s.img.to_numpy(); ml=np.array([moon@east,moon@north]); mt=float(moon@c0/np.linalg.norm(ml)); out=s.th.draw(out,w,T,ml/np.linalg.norm(ml),mt,1+1.7*s.seaw(w),near*float(1-lens.sm(np.log(2.6e6),np.log(6.5e6),np.log(w)))); s.sky(out,fw); s.town(out,w); b=np.minimum(out,4); k=min(1.,(w/2.37e7)**0); return (out+lens.blur(b,W*.008)*.07*k+lens.blur(b,W*.04)*.05*k).astype(np.float32)
+        s.shade(fw,th,near,agw,tm,s.SS,s.seaw(w),wide,mg); out=s.img.to_numpy(); ml=np.array([moon@east,moon@north]); mt=float(moon@c0/np.linalg.norm(ml)); out=s.th.draw(out,w,T,ml/np.linalg.norm(ml),mt,(1+1.7*s.seaw(w))*mg,near*float(1-lens.sm(np.log(2.6e6),np.log(6.5e6),np.log(w)))); s.sky(out,fw); s.town(out,w); b=np.minimum(out,4); k=min(1.,(w/2.37e7)**0); return (out+lens.blur(b,W*.008)*.07*k+lens.blur(b,W*.04)*.05*k).astype(np.float32)
     def town(s,out,w): # 父岛岸边的灯，只在近景逐盏画出
         a=float(1-lens.sm(np.log(2.5e5),np.log(9e5),np.log(w)))
         if a<=0: return

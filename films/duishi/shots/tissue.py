@@ -2,7 +2,7 @@
 从下往上依次是：反光膜和视杆的林子（由 retina.py 画，当作最后面的底）、神经网、神经纤维、血管。镜头在它们上方往后退，近处的退得快、虚得厉害，退到比它们高以后它们才从四边收进画面，所以不需要任何出入场。
 两盏灯：反光膜的蓝绿光从下面透上来，把细胞照成剪影和亮边；一盏低低的暖光从左上方斜扫过来，让胞体、血管壁有明暗面和湿润的高光。长度单位微米。"""
 import numpy as np, cv2, taichi as ti
-from shortkit.tix import *; from shortkit.silver import n3; from gel import Gel, NS, LS, LB
+from shortkit import lens; from shortkit.tix import *; from shortkit.silver import n3; from gel import Gel, NS, LS, LB
 KAPPA=1.15      # 镜头离反光膜多少个画面宽
 WALL=.13        # 血管壁占半径的比例
 @ti.data_oriented
@@ -156,6 +156,8 @@ class Tissue(Gel):
         if m>1: s.grow(a,src,m); return src
         if a is not src: src.copy_from(a)
         return src
+    def dust(s,w,T,zf,kp,A): # 离镜头太近的微粒不画；镜头退过去时从零开始显出来，不是忽然冒出一粒
+        B=super().dust(w,T,zf,kp,A); m=1/(1-np.clip((B[:,2]-zf)/(kp*w),-4.,.70)); B[:,4]*=lens.sm(2.58,1.6,m); return B
     maxit=220
     def render(s,P,Q,w,zr,look,Fo,t0,T,F,vel,spd):
         """Fo：场 (H,W) 的 vec4：底的颜色与高度，由 bg(off) 先画好。返回 (H,W,3)"""

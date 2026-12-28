@@ -3,9 +3,9 @@ import numpy as np, cv2
 from numba import njit, prange
 C=lambda *a:np.array(a,np.float32)
 def sm(a,b,x): t=np.clip((np.asarray(x,np.float32)-a)/(b-a),0,1); return t*t*(3-2*t)
-def blur(a,s,edge=cv2.BORDER_REPLICATE): # 高斯模糊；大半径先缩小再放大
+def blur(a,s,edge=cv2.BORDER_REFLECT): # 高斯模糊；大半径先缩小再放大。画外按镜像补：把最边上一行往外抄的话，一颗亮星压到画面边上那一两帧会被抄成一整条，柔光忽然亮好几倍
     if s<.3: return a
-    if s<12: return cv2.GaussianBlur(a,(0,0),float(s))
+    if s<12: return cv2.GaussianBlur(a,(0,0),float(s),borderType=edge)
     k=2**int(np.log2(s/6)); h,w=a.shape[:2]; b=cv2.resize(a,(max(w//k,2),max(h//k,2)),interpolation=cv2.INTER_AREA); return cv2.resize(cv2.GaussianBlur(b,(0,0),float(s)/k,borderType=edge),(w,h),interpolation=cv2.INTER_LINEAR)
 def down(a,W,H): return a if a.shape[1]==W else cv2.resize(a,(W,H),interpolation=cv2.INTER_AREA)
 def grid(W,H,fw,cx=0.,cy=0.): # 像素中心坐标，右为 +x，上为 +y
@@ -15,7 +15,7 @@ def zoomblur(a,ratio,n=None):
     h,w=a.shape[:2]; L=np.log(ratio); m=abs(L)*w/2
     if m<.35: return a
     n=n or int(np.clip(np.ceil(m/1.6),2,24)); o=np.zeros_like(a)
-    for i in range(n): s=np.exp(((i+.5)/n-.5)*L); o+=cv2.warpAffine(a,np.float32([[s,0,(1-s)*(w-1)/2],[0,s,(1-s)*(h-1)/2]]),(w,h),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REPLICATE)
+    for i in range(n): s=np.exp(((i+.5)/n-.5)*L); o+=cv2.warpAffine(a,np.float32([[s,0,(1-s)*(w-1)/2],[0,s,(1-s)*(h-1)/2]]),(w,h),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)
     return o/n
 @njit(fastmath=True,cache=True)
 def _stars(img,x,y,c,s):
@@ -74,11 +74,12 @@ def nest(inner,outer,R,seed=0,soft=.55,gone=1.):
     R：套合边界的半径（以半个画面宽为 1），由变焦决定，在世界里固定不动。边界不是正圆，外层亮的、有细节的结构会先探进来；
     两层的明暗和色彩先在大范围里对齐，再拼细节，所以看不出接缝。gone：内层最后还剩多少"""
     h,w=inner.shape[:2]; X,Y=np.meshgrid((np.arange(w)+.5-w/2)/(w/2),(np.arange(h)+.5-h/2)/(w/2)); r=np.sqrt(X*X+Y*Y)+1e-6; a=np.arctan2(Y,X); g=np.random.default_rng(seed); wob=sum(np.cos(k*a+g.uniform(0,6.28))*g.uniform(.4,1.)/k**.8 for k in (2,3,5,7,11,16))*.10
-    if R*(1-soft)*(1-.25)>1.16: return inner
-    if R<.012: return outer
+    on=1-float(sm(np.log(1.9),np.log(2.86),np.log(max(R,1e-9))))   # 套合从 R=1.30/.45≈2.89 开始：那一刻外层在四角的份额和两层明暗的互相迁就都必须是零，再随变焦放开
+    if on<=0: return inner
+    if R<.012: return outer      # 到这里 gone 已经乘到零，两边一样
     gone=gone*float(sm(.012,.05,R))   # 缩到几个像素以后不再留痕
     # 对齐明暗时，画外按镜像补，不能把最边上一行一直往外抄：一颗很亮的星刚压到画面边上时，会被抄成一整条亮带，四周一两帧里忽然亮起来
     sg=max(R*.16*w/2,1.5); lb=lambda im,s: blur(im,s,cv2.BORDER_REFLECT); lo=outer.mean(-1); d=lo-lb(lo.astype(np.float32),max(sg*.8,2.)); d=np.clip(d/(np.abs(d).mean()*3+1e-5),-1,1)
-    q=r/R*(1+wob)+.22*d*sm(.25,.6,r/R); M=(1-sm(1-soft,1.,q))*gone; M2=(1-sm(.10,1.35,r/R))*gone
+    q=r/R*(1+wob)+.22*d*sm(.25,.6,r/R); M=1-on*(1-(1-sm(1-soft,1.,q))*gone); M2=1-on*(1-(1-sm(.10,1.35,r/R))*gone)
     m=(r<R*1.05).astype(np.float32); k=np.maximum(lb(m,sg),.02); La=lb(inner*m[...,None],sg)/k[...,None]+1e-4; Lb=lb(outer,sg)+1e-4; Lt=np.exp(np.log(La)*M2[...,None]+np.log(Lb)*(1-M2[...,None]))
     return (inner*np.clip(Lt/La,.35,2.8)*M[...,None]+outer*np.clip(Lt/Lb,.35,2.8)*(1-M[...,None])).astype(np.float32)

@@ -209,9 +209,9 @@ class Fundus:
     def forest(s,off:ti.template(),out:ti.template(),T:ti.f32,w:ti.f32,hit0:ti.f32,n:ti.i32,gain:ti.f32): # 从针孔看下去，每条视线在一根根视杆之间往下走，直到碰上端面、侧壁或最底下的反光膜。out：颜色与高度
         D=KAPPA*w; KL=v3(KF[0],KF[1],KF[2]); KM=v3(KT[0],KT[1],KT[2])
         for y,x in out:
-            px=w/s.W; A=v4(0.); o=v2(off[y,x][0],off[y,x][1]); lc=lod(px,1.6)
+            px=w/s.W; A=v4(0.); o=v2(off[y,x][0],off[y,x][1]); lc=lod(px,1.6); sp=ss(40.,66.,w)      # sp：从一点取样换到四点取样时，四个点从正中慢慢散开，换的那一帧画面不变
             for a in range(n*n):
-                p0=v2((x+(a%n+.5)/n-s.W*.5)*px,(s.H*.5-y-(a//n+.5)/n)*px)+o; tan=p0.norm()/D+1e-4; z=ti.min(1.7+5.*ss(9.,70.,p0.norm()*1.1),.72*D) if lc>0. else 0.; C=v3(0.); fog=0.; q=p0; hit=0; z1=0.; d=v2(0.); h=0.; k=0; em=0.; tp=0.; r=0.
+                p0=v2((x+.5+((a%n+.5)/n-.5)*sp-s.W*.5)*px,(s.H*.5-y-.5-((a//n+.5)/n-.5)*sp)*px)+o; tan=p0.norm()/D+1e-4; z=ti.min(1.7+5.*ss(9.,70.,p0.norm()*1.1),.72*D) if lc>0. else 0.; C=v3(0.); fog=0.; q=p0; hit=0; z1=0.; d=v2(0.); h=0.; k=0; em=0.; tp=0.; r=0.
                 if lc>0.:
                     for it in range(34):
                         q=p0*(1-z/D); q+=s.lean(q,z,T); c=hexcell(q/2.,40,.46); d=v2(c[0],c[1])*2.; h=c[3]; k=ti.cast(h*9e4,ti.i32); ctr=q-d; r=d.norm(); tp=s.top(ctr,h); e1=.975+.05*(rnd2(k,3,4)-.5)-r; b=c[2]*2.; e2=b-.028-.02*rnd2(k,4,4); em=ti.min(e1,e2)-.25*ti.max(.12-ti.abs(e1-e2),0.)**2/.12
@@ -251,11 +251,13 @@ class Fundus:
     def nerve(s,T,u): # 神经和血管：近大远小的圆头圆柱。快要贴到镜头上的部分化没；细到不足一个像素的加宽、变淡，总量不变
         D=KAPPA*u; px=u/s.W; P=[]; Q=[]; h=u*.28125; v,F=beat(T)
         def put(a,rows,kind,k2): # rows：路程、路程、编号、深浅、芯
-            zc=(a[:,2]+a[:,6])*.5; m=1/(1-np.clip(zc/D,-4.,.70)); mg=.10*u; x=np.minimum(np.abs(a[:,0]),np.abs(a[:,4]))*m; y=np.minimum(np.abs(a[:,1]),np.abs(a[:,5]))*m; r=np.maximum(a[:,3],a[:,7]); ok=(x-r*m<u*.5+mg)&(y-r*m<h+mg)&(zc<.86*D)&(r*m>.22*px); a=a[ok].astype(np.float64); rows=[x_[ok] if np.ndim(x_) else np.full(len(a),x_,float) for x_ in rows]; r0=r[ok]
+            zc=(a[:,2]+a[:,6])*.5; m0,m1=[1/(1-np.clip(a[:,c]/D,-4.,.70)) for c in (2,6)]; mg=.10*u; x=np.minimum(np.abs(a[:,0])*m0,np.abs(a[:,4])*m1); y=np.minimum(np.abs(a[:,1])*m0,np.abs(a[:,5])*m1); r=np.maximum(a[:,3],a[:,7]); R=np.maximum(a[:,3]*m0,a[:,7]*m1); ok=(x-R<u*.5+mg)&(y-R<h+mg)&(zc<.80*D)&(R>.22*px);      # 取舍的线与下面化没的线是同一条：到这里浓淡已经是零
+            a=a[ok].astype(np.float64); rows=[x_[ok] if np.ndim(x_) else np.full(len(a),x_,float) for x_ in rows]; r0=r[ok]
             if not len(a): return
             for c in (0,4): z=a[:,c+2]; k=1/(1-np.clip(z/D,-4.,.70)); a[:,c]*=k; a[:,c+1]*=k; a[:,c+3]*=k
             r=np.maximum(a[:,3],a[:,7]); e=np.maximum(r,.62*px); fac=(r/e)**2*lens.sm(.80,.40,zc[ok]/D)*lens.sm(.22,.7,r/px)*(lens.sm(.00030,.0011,r0/u)*(1-.84*sm(lg(480.),lg(2100.),lg(u))) if kind<2 else 1-sm(lg(2600.),lg(5900.),lg(u))*(1-lens.sm(.0004,.0016,r0/u)))      # 接近瞳孔时细血管隐去、血色沉下来，与已定稿的鲸眼一致
-            a[:,3]*=e/r; a[:,7]*=e/r; fac=fac*(np.where(r0>7.,.62,np.clip(7./r0,1.,9.)**.9) if kind<2 else 1.); g=fac>.004; P.append(a[g]); s0,s1,i,tn,co=rows; Q.append(np.stack([np.full(len(a),kind,float),tn,co,np.ones(len(a)),fac,s0,s1,i,k2[ok] if np.ndim(k2) else np.full(len(a),k2,float)],-1)[g])
+            a[:,3]*=e/r; a[:,7]*=e/r; fac=fac*(np.where(r0>7.,.62,np.clip(7./r0,1.,9.)**.9)*away if kind<2 else 1.); fac=np.maximum(fac-.004,0.); g=fac>0.; P.append(a[g]); s0,s1,i,tn,co=rows; Q.append(np.stack([np.full(len(a),kind,float),tn,co,np.ones(len(a)),fac,s0,s1,i,k2[ok] if np.ndim(k2) else np.full(len(a),k2,float)],-1)[g])
+        away=1-sm(lg(5200.),lg(9400.),lg(u))      # 神经细胞缩到两三个像素以后继续变淡，到零才不再画
         w3=lambda p,c:np.sin(p[:,c+1]*.021+T*.9)*.5+np.sin(p[:,c]*.017+T*.63+1.)*.7      # 活组织里极轻微的漂动
         if u<9500:
             for G,kind in ((s.den,0),(s.axo,1)):

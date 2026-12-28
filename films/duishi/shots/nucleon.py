@@ -198,8 +198,8 @@ class Core(Shot):
         sw=float((1+F**4)**.25); im=v.render(22.*SG*sw,KEY,.06,MS,.010-.005*E(1.,3.,F),.05/sw); c=im[...,0]; tr=im[...,1]
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c,tr=[cv2.warpAffine(B(x),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=b) for x,b in ((c,0.),(tr,1.))]
-            a=E(np.log(400),np.log(1500),np.log(f)); d=1.05*max(s.K,.5)/s.W*2; c=c*(1+3.2*E(np.log(22),np.log(450),np.log(f)))*(1-a)+a*.95*np.exp(-r2/(d*d)); tr=tr*(1-a)+a
-        base=.012*(1.1-.45*np.hypot(X+.25,Y))
-        if f>60: import electrons as el; e=el.veil(s.ctx.film,s.W,s.H,s.ctx.film.real(T),w); base=e[...,0]+base*e[...,3]     # 原子的空里只有电子云最里面的那一点，画法与下一段相同
+            a=E(np.log(1200),np.log(4600),np.log(f)); c=c*(1+3.2*E(np.log(22),np.log(450),np.log(f)))*(1-a); tr=tr*(1-a)+a
+            if a>0: import orbitals; c=c+a*orbitals.speck(s.W,s.H,s.K,w/1e-10,np.zeros((1,3)),np.ones(1))      # 小到两三个像素才换成光点，在那之前一直是核本来的样子；画法与下一段相同
+        base=.012*(1.1-.45*np.hypot(X+.25,Y))*(1-E(np.log(8.),np.log(60.),np.log(f)))      # 核物质里的那点底光只属于核：退出核以后连续地压到零，原子的空是真正的黑
         return silver((c+base*tr).astype(np.float32))
 make=Core

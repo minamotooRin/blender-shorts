@@ -30,7 +30,7 @@ class Coma:
     def arcs(s,o,px,cx,cy,K,g):
         """逐条视线反推到背景星系所在的平面再着色：面亮度守恒，形状完全由透镜方程决定"""
         H,W=o.shape[:2]; R=760.; k=int(np.clip(np.ceil(px/1.1),2,5)); x0,x1=[int(np.clip(v,0,W)) for v in ((-R-cx)/px+W/2,(R-cx)/px+W/2)]; y0,y1=[int(np.clip(v,0,H)) for v in (H/2-(R-cy)/px,H/2-(-R-cy)/px)]; a=S_(np.log(40./px)/np.log(2.))
-        if x1-x0<2 or y1-y0<2 or a<=0: return
+        if x1<=x0 or y1<=y0 or a<=0: return
         X=((np.arange((x1-x0)*k)+.5)/k+x0-W/2)*px+cx; Y=(H/2-(np.arange((y1-y0)*k)+.5)/k-y0)*px+cy; X,Y=np.meshgrid(X.astype(np.float32),Y.astype(np.float32)); u,v=s.lensmap(X,Y); z=_lensed(u,v,s.src,np.clip((R-np.hypot(X,Y))/160.,0,1).astype(np.float32)); o[y0:y1,x0:x1]+=cv2.resize(z,(x1-x0,y1-y0),interpolation=cv2.INTER_AREA)*(2.0*g*a)
     def lensmap(s,X,Y):
         """透镜方程：像面坐标 → 源面坐标"""

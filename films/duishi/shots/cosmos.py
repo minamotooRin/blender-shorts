@@ -18,8 +18,8 @@ class Cosmos:
         s.P=ti.Vector.field(3,ti.f32,s.n); s.P.from_numpy(P); s.D=ti.field(ti.f32,s.n); s.D.from_numpy(d); s.A=ti.field(ti.f32,s.n); s.A.from_numpy(a); s.L=ti.field(ti.i8,s.n); s.L.from_numpy(k)
         r=np.random.default_rng(17); q=np.where((k==0)&(np.hypot(P[:,0],P[:,1])<150))[0]; q=q[r.random(len(q))<a[q]/a[q].max()*.030*10**(.22*np.clip(d[q],0,2))*(1-.97*np.exp(-((P[q,0]-C0[0])**2+(P[q,1]-C0[1])**2)/2.6**2))]; s.G=s.catalog(P[q],d[q],r); s.Gz=P[q,2]; del P,d,a,k,z
         f=lambda n:ti.Vector.field(n,ti.f32,(s.H,s.W)); s.acc,s.bk=f(5),f(5); s.st=ti.field(ti.f32,(s.H,s.W)); s.sb=ti.field(ti.f32,(s.H,s.W))
-    def catalog(s,P,d,r): # 够大、能看出形状的星系：密处多是金色椭圆星系，疏处多是蓝色旋涡星系；尺寸放大约四倍，否则不到一个像素
-        n=len(P); G=np.zeros((n,12),np.float32); G[:,:2]=P[:,:2]; d=np.clip(d,-1,2.4); el=r.random(n)<np.clip(.16+.38*d,.05,.93); p=r.uniform(0,np.pi,n); G[:,2]=.020*(1+np.minimum(r.pareto(2.4,n),4.5))*np.where(el,1.+.35*np.clip(d-1,0,1.4),1.1); G[:,3]=np.cos(p); G[:,4]=np.sin(p); G[:,5]=np.where(el,r.uniform(.55,1,n),r.uniform(.22,1,n)); G[:,6]=(r.pareto(2.2,n)*.8+.5)*.34
+    def catalog(s,P,d,r): # 够大、能看出形状的星系：密处多是金色椭圆星系，疏处多是蓝色旋涡星系；尺寸放大约两倍半，否则不到一个像素
+        n=len(P); G=np.zeros((n,12),np.float32); G[:,:2]=P[:,:2]; d=np.clip(d,-1,2.4); el=r.random(n)<np.clip(.16+.38*d,.05,.93); p=r.uniform(0,np.pi,n); G[:,2]=.0124*(1+np.minimum(r.pareto(2.4,n),4.5))*np.where(el,1.+.35*np.clip(d-1,0,1.4),1.1); G[:,3]=np.cos(p); G[:,4]=np.sin(p); G[:,5]=np.where(el,r.uniform(.55,1,n),r.uniform(.22,1,n)); G[:,6]=(r.pareto(2.2,n)*.8+.5)*.88
         G[:,7:10]=np.where(el[:,None],C(1.,.70,.40)*r.uniform(.8,1.2,(n,1)),np.where(r.random(n)[:,None]<.7,C(.55,.78,1.25),C(.95,.88,.95)))*r.uniform(.9,1.1,(n,3)); G[:,10]=el; G[:,11]=np.sign(r.random(n)-.5); return G
     @ti.func
     def h(s,i,k):
@@ -60,8 +60,8 @@ class Cosmos:
         o,m=s.shade(s.acc.to_numpy(),s.st.to_numpy(),px,w,float(np.interp(np.log(w),np.log([60.,250.,900.,3500.]),[.30,.40,.70,1.02])),soft=.06+.95*(1-L(45,600,w))); b1=L(60,420,w)
         th,r,xr=s.theta(w,D); u=np.clip(th/(np.pi/2),0,1)[...,None]; old=u**2.2
         if b1>0: b,_=s.shade(s.bk.to_numpy(),s.sb.to_numpy(),px,w,1.05); b=blur(b,.7*K); o=o*(1-.12*b1)+b*(C(.46,.47,.66)*b1*(1-.45*k2))   # 更远的两层：暗一些、偏紫一些、略虚
-        if w<900: # 画面还窄时它们画得小而淡，免得星系团像是在长大
-            G=s.G.copy(); f=1/(1-kp*s.Gz/D); G[:,:2]*=f[:,None]; G[:,2]*=f*min(w/50.,1.)**.6; g=np.zeros_like(o); lens.galaxies(g,G,px); o=o+g*(1-L(260,900,w))*(.28+.72*L(12,110,w))
+        if w<900: # 大小严格照真实比例缩，不随画面宽另外改；画面还窄时只把亮度压低，免得星系团像是在长大
+            G=s.G.copy(); f=1/(1-kp*s.Gz/D); G[:,:2]*=f[:,None]; G[:,2]*=f; G[:,6]*=min(w/50.,1.)**1.2; g=np.zeros_like(o); lens.galaxies(g,G,px); o=o+g*(1-L(260,900,w))*(.28+.72*L(12,110,w))
         o=o*(1+old*(C(1.08,.86,.72)-1))*(1-.25*u*u)   # 越往碗口看到的时代越早：略暗、偏暖
         o+=C(.0014,.0021,.0056)*(th<np.pi/2+.0005)[...,None]
         if xr<1e6/px: # 碗口：先让星系在最后几个像素里淡没，再是极细的一线余晖

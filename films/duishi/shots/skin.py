@@ -1,7 +1,7 @@
 """鲸皮：从眼睛四周退到整个头，画面单位厘米。鲸的身体、皮肤、眼睛、海面与母子一段是同一个模型、同一套着色（whales.py），这里只多一层海水的散射光（gaze.py 的 sea），
 画面放宽到一米多时水色渐渐让开，露出头部的轮廓和发光的海面。藤壶见 barnacles.py。"""
 import numpy as np; from shortkit import lumen; from shortkit.stage import Shot, Ctx; import whales
-LOOK={'skin':{'ev':.55,'contrast':1.15,'sat':1.05}}
+LOOK={'skin':[[0.,{'ev':.55,'contrast':1.15,'sat':1.05}],[4.,{'ev':.55,'contrast':1.15,'sat':1.05}],[10.1,{'ev':.55,'contrast':1.15,'sat':1.}]]}      # 饱和度在交给母子一段之前慢慢落到 1，换手那一帧颜色不跳
 class Skin(Shot):
     def setup(s):
         lumen.init(); i=lumen.init; lumen.init=lambda *a:None      # 鲸的模块里不要再初始化一次显卡

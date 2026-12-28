@@ -73,8 +73,8 @@ class Sunlight:
         for y,x in s.im:
             X=(x+.5-hx)*px; Y=(hy-y-.5)*px; a=X*ex+Y*ey; b=Y*ex-X*ey; r=ti.sqrt(X*X+Y*Y)+.35*px; o=v3(0.,0.,0.); a1=a+.004
             if a1>0. and a<1.1:
-                w=.0032+.6*px+.052*ti.pow(a1,.92); v=b/w+.35*noise2(v2(a*9.-day*1.1,1.),861)*sat(a*8.); ry=ridge2(v2(v*1.7+.4*noise2(v2(a*14.-day*1.6,v),862),a*3.2-day*.5),863,4,.6); o+=v3(.36,.62,1.18)*ti.exp(-v*v*1.15)*(.18+1.5*ti.pow(ry,1.6))*ti.exp(-a/.24)*(.0085/(w+.004))*ss(-.004,.012,a)
-                kk=-b/ti.pow(a1,1.55); st=1.+.55*noise2(v2(kk*7.,ti.log(a1)*1.2),864)+.35*noise2(v2(kk*19.+ti.log(a1)*2.,ti.log(a1)*1.5),865); o+=v3(1.12,.93,.70)*ti.exp(-((kk-.95)/(.52+.010/a1))**2)*ti.max(st,0.)*ti.exp(-a/.15)*(.0052/ti.pow(a1+.012,.92))*ss(-.004,.014,a)*4.2
+                w=.0032+.6*px+.052*ti.pow(a1,.92); v=b/w+.35*noise2(v2(a*9.-day*1.1,1.),861)*sat(a*8.); ry=ridge2(v2(v*1.7+.4*noise2(v2(a*14.-day*1.6,v),862),a*3.2-day*.5),863,4,.6); o+=v3(.36,.62,1.18)*ti.exp(-v*v*1.15)*(.18+1.5*ti.pow(ry,1.6))*ti.exp(-a/.24)*(.0085/(w+.004))*ss(-.004,.012,a)*(1-ss(.8,1.1,a))
+                kk=-b/ti.pow(a1,1.55); st=1.+.55*noise2(v2(kk*7.,ti.log(a1)*1.2),864)+.35*noise2(v2(kk*19.+ti.log(a1)*2.,ti.log(a1)*1.5),865); o+=v3(1.12,.93,.70)*ti.exp(-((kk-.95)/(.52+.010/a1))**2)*ti.max(st,0.)*ti.exp(-a/.15)*(.0052/ti.pow(a1+.012,.92))*ss(-.004,.014,a)*(1-ss(.8,1.1,a))*4.2
             o+=v3(.78,1.02,.92)*(.0000205/(r*r+.0000050)+.00055/(r+.0012)*ti.exp(-r/.02)); s.im[y,x]=o*k
     def comet(s,o,hx,hy,e,px,k,day): s._tail(hx,hy,float(e[0]),float(e[1]),px,k,day); o+=s.im.to_numpy()
     def draw(s,o,c,w,on,day,lon,lsm):

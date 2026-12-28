@@ -43,16 +43,18 @@ class Solar(Shot):
     def earth(s,o,T,w):
         r=RE/w*s.W; f=sm(1.0,3.2,RE/w*1920)
         if f<=0 or s.es is None: return
-        i=float(np.clip((T-146.)*30+2.5,0,len(s.es)-1)); a=int(i); u=i-a; H,W=s.H,s.W
-        for j,g in ((a,1-u),(min(a+1,len(s.es)-1),u)):
-            if g<.02: continue
-            im=s.es[j]; R=im.shape[0]*196./420; k=r/R
-            while k<.55 and im.shape[0]>7: im=cv2.resize(im,(im.shape[1]//2,im.shape[0]//2),interpolation=cv2.INTER_AREA); R=im.shape[0]*196./420; k=r/R
-            m=im.shape[0]; A=np.float32([[1/k,0,m/2-W/2/k-.5+.5/k],[0,1/k,m/2-H/2/k-.5+.5/k]]); q=cv2.warpAffine(im,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)*(f*g); o*=1-q[...,3:]; q[...,:3]*=1+1.6*sm(147.3,150.,T); o+=q
+        i=float(np.clip((T-146.)*30+2.5,0,len(s.es)-1)); a=int(i); u=i-a; H,W=s.H,s.W; half=lambda a:cv2.resize(a,(a.shape[1]//2,a.shape[0]//2),interpolation=cv2.INTER_AREA)
+        def put(a): k=r/(a.shape[0]*196./420); m=a.shape[0]; A=np.float32([[1/k,0,m/2-W/2/k-.5+.5/k],[0,1/k,m/2-H/2/k-.5+.5/k]]); return cv2.warpAffine(a,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)
+        def one(im):
+            while r/(im.shape[0]*196./420)<.55 and im.shape[0]>7: im=half(im)
+            q=put(im); v=float(np.clip((.80-r/(im.shape[0]*196./420))/.25,0,1)); return q*(1-v)+put(half(im))*v if v>0 and im.shape[0]>7 else q      # 快要换小一级的图时先按比例掺着用，换的那一帧虚实不跳
+        q=one(s.es[a])*(1-u)
+        if u>.001: q+=one(s.es[min(a+1,len(s.es)-1)])*u      # 相邻两张先掺成一张再叠上去：分两次叠的话，前一张会被后一张多挡掉一截，地球随 u 忽明忽暗，最多差四分之一
+        q*=f; o*=1-q[...,3:]; q[...,:3]*=1+1.6*sm(147.3,150.,T); o+=q
     def comet(s,o,T,w): # 彗星：尘埃尾宽而弯，离子尾直而细，都背着太阳；长度约 0.4 天文单位，真实比例
         W,H,K=s.W,s.H,s.K; k=1-lsm(3.5e12,1.2e13,w)
         if k<=0 or w<2.5e11: return
-        d=s.m.day(T)-s.m.day(157.1); h=np.array([1.40-.010*d,-.92+.012*d]); c=s.m.centre(T)[:2]/AU; px=w/W/AU; s.m.lt.comet(o,(h[0]-c[0])/px+W/2,H/2-(h[1]-c[1])/px,h/np.linalg.norm(h),px,k*min((4.5e11/w)**.35,1.6),d)
+        d=s.m.day(T)-s.m.day(157.1); h=np.array([1.40-.010*d,-.92+.012*d]); c=s.m.centre(T)[:2]/AU; px=w/W/AU; s.m.lt.comet(o,(h[0]-c[0])/px+W/2,H/2-(h[1]-c[1])/px,h/np.linalg.norm(h),px,k*lsm(2.5e11,3.3e11,w)*min((4.5e11/w)**.35,1.2),d)      # 尾长和彗核都按真实比例缩；(4.5e11/w)^.35 只管亮度，越远越暗。3.3e11 米以前它还在画外，只有一点散光，从零开始放
     def main(s,T,w):
         W,H,K=s.W,s.H,s.K; o=np.zeros((H,W,4),np.float32); a=np.ascontiguousarray(s.m.draw(T,w,pts=False))
         s.comet(a,T,w)

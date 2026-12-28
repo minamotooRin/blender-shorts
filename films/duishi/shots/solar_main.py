@@ -5,9 +5,9 @@ AU=1.495978707e11; RE=6.371e6; sm=lambda a,b,x:float(lens.sm(a,b,np.float32(x)))
 lsm=lambda a,b,w:sm(np.log(a),np.log(b),np.log(w))   # 按画面宽的对数过渡
 RATE=[(140,.04),(149.5,.04),(150.6,.12),(151.8,.45),(152.9,.8),(154.9,1.),(160.2,1.4),(162.3,2.8),(164,5.5),(166,12.),(168,24.),(172,42.),(173.6,65.),(176,365.)]   # 银幕 1 秒 = 多少天。开头与地球段的自转同速；画面宽还不够大时不能太快，否则太阳会绕着地球打转
 COL={'mercury':(1.,.9,.8),'venus':(1.,.93,.76),'earth':(.50,.76,1.28),'moon':(.9,.88,.84),'mars':(1.25,.62,.36),'jupiter':(1.05,.90,.72),'saturn':(1.08,.92,.66),'uranus':(.62,.98,1.08),'neptune':(.42,.66,1.35),'pluto':(1.,.88,.78)}
-OUTER=('jupiter','saturn','uranus','neptune','pluto')
 # 行星一律按真实大小：在这样的画面宽度下都不到一个像素，所以只画光点。亮度 = 反照率 × 半径² ÷ 到太阳距离² × 相位，逐日由星历算出
 PHOT={'mercury':(.142,2440.),'venus':(.689,6052.),'earth':(.434,6371.),'moon':(.136,1737.),'mars':(.170,3390.),'jupiter':(.538,71492.),'saturn':(.95,60268.),'uranus':(.488,25559.),'neptune':(.442,24764.),'pluto':(.52,1188.)}   # 几何反照率、半径（公里）；土星连同光环
+FAR={'earth':(2e9,.33),'moon':(2e9,.30),'mercury':(2.3e11,.30),'venus':(4.3e11,.22),'mars':(9.1e11,.40),'jupiter':(3.1e12,1.),'saturn':(5.7e12,1.),'uranus':(1.15e13,1.),'neptune':(1.8e13,1.),'pluto':(2.4e13,1.)}   # 收成光点、或从边上进画面以后，从这个画面宽（米）起越退越暗：按画面宽的 -0.3 次方，一直减下去，不停在一个亮度上。第二个数是起点的亮度：地球和月球接着圆面缩小时的总光量往下走，缩小途中不会反而亮起来
 @njit(parallel=True,fastmath=True,cache=True)
 def kepler(a,ec,inc,Om,om,M0,day,B,ox,oy,sc,W,H,X,Y):
     for i in prange(len(a)):
@@ -114,9 +114,9 @@ class SolarMain:
         for n in PHOT:
             X,Y=s.at(n,T,w); f=2.6*s.flux(n,T)*ex*K*K*17; k=1.
             if X<-60*K or X>W+60*K or Y<-60*K or Y>H+60*K: continue
-            if n=='earth': R=RE/w*1920; f*=1-lsm(1.4,13.,R); k=1-lsm(1.3,3.4,R)                 # 地球从圆面收成一粒蓝点：先有柔光，圆面看不清了才有亮核
-            if n=='moon': R=1.7374e6/w*1920; f*=1-lsm(.6,7.,R); k=1-lsm(1.1,3.2,R)
-            f*=1-(.55 if n not in OUTER else .30)*(lsm(2.5e12,1.5e13,w) if n not in OUTER else lsm(1.5e13,8e13,w))   # 缩进太阳的光里
+            if n=='earth': R=RE/w*1920; f*=1-lsm(2.2,16.,R); k=1-lsm(1.3,3.4,R); f*=2.95/(1.95+k)      # 地球从圆面收成一粒蓝点：先有柔光，圆面看不清了才有亮核；总光量不随亮核增减
+            if n=='moon': R=1.7374e6/w*1920; f*=1-lsm(.6,7.,R); k=1-lsm(1.1,3.2,R); f*=2.05/(1.05+k)
+            f*=FAR[n][1]*(1+(w/FAR[n][0])**2)**-.15
             if f>0:
                 q=np.array(COL[n],np.float32)*f; lens.stars(o,[X],[Y],[q*k],.8*max(K,.55)); lens.stars(o,[X],[Y],[q*.60],3.0*K); lens.stars(o,[X],[Y],[q*.45],8.*K)
                 if n=='earth': lens.stars(o,[X],[Y],[q*.9],19.*K); lens.spikes(o,[X],[Y],[q*k*.022/max(K*K,.05)],7*K,.8*max(K,.6))
