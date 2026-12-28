@@ -15,7 +15,7 @@ class Clock:
         return float(s.x[0]+(v-s.y[0])/s.r[0] if v<s.y[0] else s.x[-1]+(v-s.y[-1])/s.r[1] if v>s.y[-1] else np.interp(v,s.y,s.x))
     def rate(s,t): return s(t+.01)/.02-s(t-.01)/.02
 def curve(c):
-    """变焦曲线：每秒拉远几个数量级（rate）是画面宽的函数，对数插值；起步与收尾按时间收，整体再乘一个系数，使拉远正好用 forward 秒。随后定格 hold 秒，再用 back 秒放大回起点。
+    """变焦曲线：每秒拉远几个数量级（rate）是画面宽的函数，对数插值；起步与收尾按时间收，整体再乘一个系数，使拉远正好用 forward 秒。随后定格 hold 秒，再用 back 秒放大回起点。linger 让后面某一段尺度多用几秒。
     返回 (时间, 画面宽的自然对数, 拉远结束的时刻, 开始放大的时刻)"""
     e=lambda x:(lambda t:t*t*(3-2*t))(np.clip(x,0,1)); l0,l1=np.log10(c['from']),np.log10(c['to']); X=np.array(c['rate'],float); f=PchipInterpolator(X[:,0],np.log(X[:,1])); dt=1/240.
     g=np.linspace(l0,l1+.5,60001); g_=np.exp(-f(np.clip(g,X[0,0],X[-1,0]))); tau=np.r_[0,np.cumsum((g_[1:]+g_[:-1])/2)*(g[1]-g[0])]      # 速率为一倍时走到各个宽度要多久
@@ -24,10 +24,13 @@ def curve(c):
     def run(k): a=np.interp(k*E,tau,g); b=l1-E1(k); m=int(n-c['out']/dt); return a,b,m,a[m]-b[m]
     lo,hi=.8,1.25
     for _ in range(40): k=(lo+hi)/2; lo,hi=(lo,k) if run(k)[3]>0 else (k,hi)
-    a,b,m,_=run(k); u=t; v=np.r_[a[:m],b[m:]]; v[0]=l0; h=c['forward']+c['hold']; q=c['back']
+    a,b,m,_=run(k); v=np.r_[a[:m],b[m:]]; v[0]=l0; u=t; end=c['forward']; q=c['back']
+    if c.get('linger'): # 放慢：画面宽进入 shape 的范围后，时间按比例拉长，正好多用 seconds 秒；在此之前的时刻一帧不动
+        L=c['linger']; S=np.array(L['shape'],float); s=np.where(v>S[0,0],PchipInterpolator(S[:,0],S[:,1])(np.clip(v,S[0,0],S[-1,0])),0); x=np.r_[0,np.cumsum((s[1:]+s[:-1])/2)*dt]; u=t+x*L['seconds']/x[-1]; end+=L['seconds']
+    h=end+c['hold']
     x=np.linspace(l0,l1,6000); (a0,a1),(b0,b1)=q['skip']; m=1-q['faster']*e((x-a0)/(a1-a0))*(1-e((x-b0)/(b1-b0))); m=np.r_[0,np.cumsum((m[1:]+m[:-1])/2)]; m/=m[-1]      # 反向时，空无一物的那一段再快一些
     d=np.linspace(0,q['seconds'],int(round(q['seconds']/dt))+1); y=np.clip(d/q['ramp'],0,1)**3*np.clip((q['seconds']-d)/q['settle'],0,1)**2.6; y=np.r_[0,np.cumsum((y[1:]+y[:-1])/2)]; y/=y[-1]
-    return np.r_[u,h+d],np.r_[v,np.interp(1-y,m,x)]*np.log(10),c['forward'],h
+    return np.r_[u,h+d],np.r_[v,np.interp(1-y,m,x)]*np.log(10),end,h
 class Film:
     """时间表。film.json 的 curve 定下整条变焦曲线，每一段只写画面宽从多少到多少，起止时刻由曲线算出，所以拉远从头到尾没有顿挫；拉远时只增不减，最后一段原路放大回起点。
     没有 curve 的影片照旧：画面宽度由每段的平均变焦速度积分而来，速度再平滑过一遍"""
