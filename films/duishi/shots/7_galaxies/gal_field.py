@@ -82,6 +82,7 @@ NEAR=lambda k:{-2:.80,-1:.62,0:.42,1:.45,2:.7}.get(k,1.)   # 本星系群那一�
 _s01=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 class Deep:
     """跨很多倍变焦的深空背景：每个倍频一张星表，越大的一级收进越亮越大的星系；画面张开时一级级接替，个数大致不变。
+    每一级正中央那一块，也就是上一级铺满的范围，不另撒新的，而是从上一级里挑：亮的留在原位、接着缩小，太暗的才让它淡没。所以没有星系会在画面里原地冒出来，新的一律从四边进来。
     最小的一级宽 86 千秒差距，是银河背后的那几十粒；最大的一级宽九千万秒差距，已经是宇宙网"""
     def __init__(s,k0=-6,k1=5,L0=5600.,n=9000,seed=71,size=.80,web=None):
         s.L=[L0*2**k if k>-6 else 86. for k in range(k0,k1)]; s.G=[]
@@ -102,19 +103,27 @@ class Deep:
         for k,G in zip(range(k0,k1),s.G): # 给银河、仙女座和三角座星系让出位置：它们附近不放大个的背景星系
             if -4<=k<=0:
                 for x,y,R in ((6.9,-4.5,170.),(21.1,711.4,230.),(-135.3,713.9,90.)): G[(G[:,2]>np.where(G[:,7]==1,1.6,3.2))&(np.hypot(G[:,0]-x,G[:,1]-y)<R),0]=1e9
+        s.N=[np.zeros(len(s.G[0]),np.int32)]      # 每个星系最早出现在哪一级
+        for k in range(1,len(s.G)):
+            A,B=s.G[k-1],s.G[k]; h=s.L[k-1]; f=lambda G:G[:,6]*G[:,2]**2; c=(np.abs(B[:,0])<h/2)&(np.abs(B[:,1])<h*.28); t=np.sort(f(B[c]))[::-1]; i=np.where((np.abs(A[:,0])<h/2)&(np.abs(A[:,1])<h*.28))[0]; i=i[np.argsort(-f(A[i]))]; q=np.searchsorted(-f(A[i]),-t); n=0; J=[]
+            for x in q: # 按这一级该有的明暗分布，从亮到暗逐个对号
+                n=max(n,x)
+                if n>=len(i): break
+                J.append(i[n]); n+=1
+            J=np.array(J,int); s.G[k]=np.vstack([B[~c],A[J]]); s.N.append(np.r_[np.full((~c).sum(),k,np.int32),s.N[k-1][J]])
     def paint(s,im,px,gain=1.,cx=0.,cy=0.):
-        W=im.shape[1]; w=px*W; e=expo(w)
+        W=im.shape[1]; w=px*W; e=expo(w); P=np.ones(len(s.L))      # P：某一级起头的星系，到眼下为止还缺多少没画满
         for k,(L,G) in enumerate(zip(s.L,s.G)):
-            u=np.log2(w/L); a=1. if k==len(s.L)-1 else _s01(-u/.95); b=1. if k==0 else _s01((u+2.35)/1.1)   # 每一级在露出边缘以前退场，那时它的星系已不到一两个像素
-            if a*b<=0: continue
+            u=np.log2(w/L); a=1. if k==len(s.L)-1 else _s01(-u/.95); b=1. if k==0 else _s01((u+2.35)/1.1); g=a*b   # 每一级在露出边缘以前退场，那时它的星系已不到一两个像素
+            if g<=0: continue
             m=(np.abs(G[:,0]-cx)<w*.5+G[:,2]*9.4+2*px)&(np.abs(G[:,1]-cy)<w*.5*im.shape[0]/W+G[:,2]*9.4+2*px)      # 按每个星系自己能画到多远来取舍：大的在画外就得开始画，否则中心一过线，半个星系忽然冒出来
-            Q=G[m].copy(); Q[:,20]=a*b*gain*e; draw(im,Q,px,cx,cy)
+            Q=G[m].copy(); Q[:,20]=g*P[s.N[k][m]]*gain*e; draw(im,Q,px,cx,cy); P[:k+1]*=1-g      # 两级里都有的同一个星系，两份加起来始终是一份
 expo=lambda fw:float(np.exp(np.interp(np.log(fw),np.log([75.,2600.]),np.log([1.,4.]))))*max(fw/4861.,1.)**.45   # 银河越小，深空的曝光越长：背后的星系一批批涌出来
 XYC=(3254.,1469.)   # 后发座星系团相对太阳的投影位置，kpc（赤经 194.95 度、赤纬 +27.98 度、1 亿秒差距，见 sims/nearby.py）：离正上方只有两度，所以从右上方靠近中心的地方进来
 def deep(cache,k0=-6,k1=5): # 从银河背后一直到室女座以外，用的是同一片深空；大尺度上的星系沿引力模拟里的宇宙网分布，与长城那一段是同一批点。坐标以太阳为原点
     f=None
     if k1>1:
-        z=np.load(cache/'cosmos_points.npz')['near']; x,y,w=z[:,0]*1e3+XYC[0],z[:,1]*1e3+XYC[1],10**(.12*z[:,2]); w=w*(1-.985*np.exp(-(z[:,0]**2+z[:,1]**2)/3.4**2))   # 星系团的核心由 gal_coma.py 逐个画，这里让开一些
+        z=np.load(cache/'cosmos_points.npz')['near']; x,y,w=z[:,0]*1e3,z[:,1]*1e3,10**(.12*z[:,2]); w=w*(1-.985*np.exp(-((x-XYC[0])**2+(y-XYC[1])**2)/2600.**2))   # 星系团的核心由 gal_coma.py 逐个画，这里让开一些
         def f(L,m,r):
             k=np.where((np.abs(x)<L/2)&(np.abs(y)<L*.29))[0]; p=w[k].astype(np.float64); i=k[r.choice(len(k),m,p=p/p.sum())]; j=max(L/900.,12.); u=r.random(m)<.40; X=np.stack([x[i],y[i]],-1)+r.normal(0,j,(m,2)); f.ld=np.where(u,0.,z[i,2]); X[u]=np.stack([r.uniform(-L/2,L/2,m),r.uniform(-L*.29,L*.29,m)],-1)[u]; return X
     return Deep(k0,k1,web=f)

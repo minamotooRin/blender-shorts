@@ -66,7 +66,7 @@ class Cosmos:
                         if x>=0 and y>=0 and x<s.W-1 and y<s.H-1: X=ti.cast(ti.floor(x),ti.i32); Y=ti.cast(ti.floor(y),ti.i32); v=w[0]*(l/n)*(1-age)**1.6*ti.min(age*(s.ns-1.)*e*2.+.15,1.); s.put(s.tr,X,Y,x-X,y-Y,ti.Vector([v*w[1],v*(1-w[1])]))
     def flow(s,w,px,D,kp):
         """流痕的光：拉尼亚凯亚的成员偏暖，流向别处的偏冷，界线自己显出来"""
-        g=L(31,75,w)*(1-L(150,380,w))
+        g=L(31,75,w)*(1-L(115,300,w))
         if g<=0: return 0.
         s.trails(px,D,kp,.04+.96*L(31,170,w)); a=blur(s.tr.to_numpy(),max(.55*s.K,.35)); a=(a+.35*blur(a,3.*s.K))*min(1.,80./w)**1.25; a=a/(1+.9*a.sum(-1,keepdims=True)); return (a[...,:1]*C(1.,.70,.42)+a[...,1:]*C(.30,.46,.86)*.62)*(TG*g*s.K)
     def theta(s,w,D): # 每个像素落在碗的哪一圈（弧度）；碗口之外返回大于 π/2 的值
