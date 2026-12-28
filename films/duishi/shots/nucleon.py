@@ -4,7 +4,9 @@
 所以画面变宽时每样东西只会按比例缩小。画面宽不到 1 飞米时，团块在所有尺度上自相似。"""
 import numpy as np, cv2, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import *
-E=lambda a,b,t:float(lens.sm(a,b,t)); NB=13; NS=NB*3; RL=1.04; TH=1.30; PEN=.58   # TH：场的起伏高出多少才算一个团块；PEN：每小一个倍频再抬高多少；NB：12 个核子加一个介子；NS：每个三根管；RL：核子的外缘
+LD=np.array([.55,.50,-.67]); LD=(LD/np.linalg.norm(LD)).tolist()   # 主光从右后上方穿过来：团块是半透明的，边缘透亮，芯子暗
+KW=2.; KG=2.2; SG=.5; MS=.45; KEY=4.6; HG=.45; CORE=.08; SPC=3.; RQ=1.2; TB=.30   # 团块由边到芯多宽、多浓；光学厚度、多次散射、主光；侧光占比；芯子的亮度；镜面反光；表面多光滑；通量管的亮度
+E=lambda a,b,t:float(lens.sm(a,b,t)); NB=13; NS=NB*3; RL=1.04; PEN0,PEN1=.70,.95; TH0,TH1=1.05,1.30   # TH：场的起伏高出多少才算一个团块；PEN：每小一个倍频再抬高多少；NB：12 个核子加一个介子；NS：每个三根管；RL：核子的外缘
 @ti.func
 def gd(h,x,y,z): # 12 个棱方向
     g=ti.select(h<8,x,y); v=ti.select(h<4,y,ti.select((h==12)|(h==14),x,z)); return ti.select((h&1)==0,g,-g)+ti.select((h&2)==0,v,-v)
@@ -22,7 +24,7 @@ class Matter:
     """体积光线步进。光照烘焙在低分辨率网格里，网格的深度方向在焦平面附近密、远处疏；核子之间的空处迈大步"""
     def __init__(s,W,H):
         s.W,s.H=W,H; s.ax=.58; s.ay=.58*H/W+.03; s.gn=(112,int(112*s.ay/s.ax),64); s.dz=.52/float(np.clip(100+120*W/1920,100,300)); s.az=.2
-        s.D=ti.field(ti.f32,s.gn); s.Lt=ti.field(ti.f32,s.gn); s.Am=ti.field(ti.f32,s.gn); s.img=ti.Vector.field(2,ti.f32,(H,W)); s.L=np.array([-.80,.42,.42]); s.L/=np.linalg.norm(s.L)
+        s.D=ti.field(ti.f32,s.gn); s.Lt=ti.field(ti.f32,s.gn); s.Am=ti.field(ti.f32,s.gn); s.img=ti.Vector.field(2,ti.f32,(H,W)); s.L=np.array(LD,dtype=float); s.L/=np.linalg.norm(s.L)
         s.C=ti.Vector.field(4,ti.f32,NB); s.S0=ti.Vector.field(4,ti.f32,NS); s.S1=ti.Vector.field(4,ti.f32,NS); s.SP=ti.Vector.field(4,ti.f32,NS); s.P=ti.field(ti.f32,16); s.Q=ti.Matrix.field(3,3,ti.f32,()); s.B=ti.field(ti.f32,NB)
         # C：中心与外缘大小；S0、S1：管的两端，第四个数是纹理沿管的长度和起点；SP：半径、纹理编号、场的强度、收细；B：剖面比管子高出多少；P：画面宽、log2、流动时钟、前后边界、介子强度、变焦中心到最近一根管子的距离
     @ti.func
@@ -63,9 +65,11 @@ class Matter:
             k=ti.min(ti.floor(L+1.),-1.)-j; e=L-k; f=ti.pow(2.,e); r+=n3(turn(P/s.P[0]*f,ti.cast(k,ti.i32)%89),4100+i*613+ti.cast(k,ti.i32)%4096)/f*ss(-1.,.4,e)*(1-ss(2.,3.,ti.min(L+1.,-1.)-k))
         return r
     @ti.func
+    def pen(s): return mix(PEN0,PEN1,ss(.1,1.,s.P[0]))
+    @ti.func
     def act(s,P,i,px,cm,th): # 作用量密度的团块：三个规范场分量的平方和高出阈值的地方。每个倍频各有一批团块（表面带着更细的倍频），取并集：
         # 团块在世界里固定不动，拉远时只会缩小；比画面小得多的团块阈值逐渐抬高，慢慢蚀尽；更大的团块离中心更远，只能从边缘进来。返回 (高出阈值多少, 分辨得出的比例, 这个团块比最大的小几个倍频)
-        w,L=s.P[0],s.P[1]; p=P/w; y=-9.; dm=0.; vis=0.; Kt=ti.min(L-.5,-2.); k0=ti.floor(Kt-6.); kc=ti.floor(Kt-4.); n=ti.cast(ti.min(ti.floor(L+2.5),-2.)-kc,ti.i32)+1; q=ti.pow(2.,-.86); F=v3(0.,0.,0.); B=F; kb=kc; nf=ti.cast(kc-k0,ti.i32)
+        w,L=s.P[0],s.P[1]; p=P/w; y=-9.; dm=0.; vis=0.; Kt=ti.min(L-.5,-2.); k0=ti.floor(Kt-6.); kc=ti.floor(Kt-4.); n=ti.cast(ti.min(ti.floor(L+2.5),-2.)-kc,ti.i32)+1; q=ti.pow(2.,-RQ); F=v3(0.,0.,0.); B=F; kb=kc; nf=ti.cast(kc-k0,ti.i32)
         for j in range(n+nf): # 先算大的几个倍频；只有靠近表面时才回头把细的倍频加到表面上
             fine=j>=n; k=ti.select(fine,k0+j-n,kc+j); e=L-k; f=ti.pow(2.,e); g=sat(1.7-px*f*3.); K=ti.cast(k,ti.i32)
             if j==n:
@@ -75,14 +79,14 @@ class Matter:
             if g>0.:
                 b=s.P[2]*(1+.35*(K%3))+K*1.7; z=ti.max(Kt-k,0.); F+=ti.select(z<2.,ss(0.,.4,g),g)*ss(-6.,-5.,k-Kt)*nv(turn(p*f,K%97),31+i*613+K%4096,ti.cos(b),ti.sin(b))
                 if not fine:
-                    a=2.4*F.dot(F)*cm-th-PEN*z-3.*ss(2.6,4.,z)
+                    a=2.4*F.dot(F)*cm-th-s.pen()*z-3.*ss(2.6,4.,z)
                     if a>y: y=a; dm=z; B=F; kb=k
                     if z<1.5: vis=g
-            if j==n+nf-1: B+=F*ti.pow(q,kb-kc+1.); y=2.4*B.dot(B)*cm-th-PEN*dm-3.*ss(2.6,4.,dm)
+            if j==n+nf-1: B+=F*ti.pow(q,kb-kc+1.); y=2.4*B.dot(B)*cm-th-s.pen()*dm-3.*ss(2.6,4.,dm)
         return v3(y,vis,dm)
     @ti.func
     def dens(s,p,px): # (密度, 沿光方向的法线分量, 雾, 离下一处物质至少多远)
-        w=s.P[0]; P=p*w; pw=px*w; u1=ti.min(w,1.); e=(.0022/ti.max(w,1.)+px*.7)*w; ld=v3(-.803,.421,.421); free=2.; hz=0.; wide=0.; top=0.; near=9.; d=0.; o=0.; fg=0.
+        w=s.P[0]; P=p*w; pw=px*w; u1=ti.min(w,1.); e=(.0022/ti.max(w,1.)+px*.7)*w; ld=v3(LD[0],LD[1],LD[2]); free=2.; hz=0.; wide=0.; top=0.; near=9.; d=0.; o=0.; fg=0.
         for i in range(NB):
             c=s.C[i]; x=P-v3(c[0],c[1],c[2]); r=x.norm()/c[3]; hz+=ti.exp(-(r/.80)**2)*ti.select(i==NB-1,.8*s.P[5],1.); y0=ti.exp(-(r/1.15)**2)*ti.select(i==NB-1,0.,1.); wide+=y0; top=ti.max(top,y0); near=ti.min(near,ti.select(i==NB-1,9.,r))
             if r>RL: free=ti.min(free,(r-RL)*c[3]+.01)
@@ -99,16 +103,16 @@ class Matter:
                         if i<NB-1 and dep>-.17*u1:
                             rg=0.
                             if dep<.16*u1 or r>.60: rg=s.rough(G,i,px)*u1
-                            fr=dep+.12*rg; th=TH+4.*ss(.0,.05*u1,-fr)+.15*ss(.10,.40,P.norm()+ti.select(i==0,0.,9.))-mix(.85,1.55,ss(.30,.70,ti.select(i==0,P.norm(),9.)))*ss(.05,.50,dep)+1.7*ss(.70,RL,r+.5*rg); a0=s.act(G,i,px,cm,th); k=sat(a0[0]/.50); k=k*k*(3-2*k)*1.5; m=ti.min(.55*ti.exp(-1.6*(th-TH)),1.5)*sat(cm); vis=ss(.0,.75,a0[1]); wl=mix(m,k,vis)*ss(-.05*u1,-.03*u1,fr); free=ti.min(free,.009*u1*sat((-a0[0]-.45)*1.6))
+                            fr=dep+.12*rg; th=mix(TH0,TH1,ss(.1,1.,s.P[0]))+4.*ss(.0,.05*u1,-fr)+.15*ss(.10,.40,P.norm()+ti.select(i==0,0.,9.))-mix(.85,1.55,ss(.30,.70,ti.select(i==0,P.norm(),9.)))*ss(.05,.50,dep)+1.7*ss(.70,RL,r+.5*rg); a0=s.act(G,i,px,cm,th); k=sat(a0[0]/KW); k=k*k*(3-2*k)*KG; m=ti.min(.55*ti.exp(-1.6*(th-mix(TH0,TH1,ss(.1,1.,s.P[0])))),1.5)*sat(cm); vis=ss(.0,.75,a0[1]); wl=mix(m,k,vis)*ss(-.05*u1,-.03*u1,fr); free=ti.min(free,.009*u1*sat((-a0[0]-.45)*1.6))
                         else: free=ti.min(free,ti.max(-dep-.17*u1,0.)*.75+.004*u1)
                         if wl+cd<.03: break
                     else:
                         if wl>.02: a1=s.act(G,i,px,cm,th); fl=-(a1[0]-a0[0])/(e*34.*ti.max(w,1.)/w*ti.pow(2.,.6*a0[2]))
                         fc=-(co-c0)/(e*22.)
-                if wl+cd>0.: d+=wl+cd; o+=ti.max(ti.min(fl*vis+(1-vis)*.36+bn*.9,1.),-1.)*wl+ti.max(ti.min(fc,1.),-1.)*cd; fg+=wl*ti.exp(-ti.max(dep,0.)*mix(8.4/u1,4.8,ss(.10,.40,w)))+cd
+                if wl+cd>0.: d+=wl+cd; o+=ti.max(ti.min(fl*vis+(1-vis)*.36+bn*.9,1.),-1.)*wl+ti.max(ti.min(fc,1.),-1.)*cd; fg+=mix(1.,CORE,ss(.10,1.2,a0[0])*vis)*wl*ti.exp(-ti.max(dep,0.)*mix(8.4/u1,4.8,ss(.10,.40,w)))+cd*TB*mix(1.,mix(CORE,1.,.35),ss(.1,.7,c0))
         # 核物质云和介子细丝：细丝是两族噪声零值面的交线，固定在核里，绕着核子之间的空隙走
         if w>.08 and wide>.02:
-            q=s.Q[None]@P; T=s.P[2]; hz=ti.max(hz-.04,0.); hz*=hz/(hz+.12); hh=.0042*u1*ss(.08,.35,w)*hz/(1+.3*hz)*(1+.55*n3(q*1.3+v3(0.,0.,T*.4),71)); free=ti.min(free,.08+.4*ss(.02,.0,hz)); d+=hh; o+=hh*.2; fg+=hh
+            q=s.Q[None]@P; T=s.P[2]; hz=ti.max(hz-.04,0.); hz*=hz/(hz+.12); hh=.0042*u1*ss(.08,.35,w)*hz/(1+.3*hz)*(1+.55*n3(q*1.3+v3(0.,0.,T*.4),71)); free=ti.min(free,.08+.4*ss(.02,.0,hz)); d+=hh; o+=hh*.2; fg+=hh*.3
             k=ss(.14,.58,wide-top)*ss(.70,1.,near)*(1-ss(.1,.45,P[2]))
             if k>0. and w>.3:
                 l=0.; S=q+.24*v3(n3(q*1.7+v3(0.,T*.5,0.),51),n3(q*1.7+v3(T*.5,0.,7.),52),0.)
@@ -144,7 +148,7 @@ class Matter:
             for k in range(520):
                 p=v3(p0[0],p0[1],z); d=s.dens(p,1./s.W+coc*ti.min(ti.abs(z),1.5)); h=ti.max(dz*(1+1.2*ss(.8,1.5,d[0])),d[3])
                 if d[0]>1e-3:
-                    a=1-ti.exp(-d[0]*sig*h); u=.5+.5*d[1]; e=T*a; Cc+=e*(key*s.gs(s.Lt,p)*(.16+1.05*u*u)+amb*s.gs(s.Am,p))*d[2]*(1-ss(.75,1.,z/s.P[4])); T*=1-a
+                    a=1-ti.exp(-d[0]*sig*h); u=.5+.5*d[1]; e=T*a; Cc+=e*(key*s.gs(s.Lt,p)*(HG+(1-HG)*(.16+1.05*u*u)+SPC*u**12)+amb*s.gs(s.Am,p))*d[2]*(1-ss(.75,1.,z/s.P[4])); T*=1-a
                     if T<.012: break
                 z-=h
                 if z<s.P[4]: break
@@ -191,7 +195,7 @@ class Core(Shot):
         C=np.concatenate([N,np.ones((12,1))],1); C=np.vstack([C,[*((M[0]+M[1])/2),.42] if M else [0,0,-90,.42]]).astype(np.float32); v.S0.from_numpy(S0); v.S1.from_numpy(S1); v.SP.from_numpy(SP); v.C.from_numpy(C); v.Q[None]=s.rot.astype(np.float32).tolist()
         flow=.17*(T-.45*max(T-28,0)); D0=min(float(np.linalg.norm(q[0]+(q[1]-q[0])*np.clip(-q[0]@(q[1]-q[0])/((q[1]-q[0])@(q[1]-q[0])),0,1)))/q[4] for q in L[:3]); zf=min(.6*F+1.6*E(.1,.4,F),1.75); zb=-(.26*F+E(.1,.4,F)+2.8*E(.6,1.5,F))   # 流动时钟；前后边界（飞米）
         for i,x in enumerate((F,np.log2(F),flow,zf/F,zb/F,ms,D0)): v.P[i]=float(x)
-        sw=float((1+F**4)**.25); im=v.render(22.*sw,1.42,.06,.14,.010-.005*E(1.,3.,F),.05/sw); c=im[...,0]; tr=im[...,1]
+        sw=float((1+F**4)**.25); im=v.render(22.*SG*sw,KEY,.06,MS,.010-.005*E(1.,3.,F),.05/sw); c=im[...,0]; tr=im[...,1]
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c,tr=[cv2.warpAffine(B(x),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=b) for x,b in ((c,0.),(tr,1.))]
             a=E(np.log(400),np.log(1500),np.log(f)); d=1.05*max(s.K,.5)/s.W*2; c=c*(1+3.2*E(np.log(22),np.log(450),np.log(f)))*(1-a)+a*.95*np.exp(-r2/(d*d)); tr=tr*(1-a)+a
