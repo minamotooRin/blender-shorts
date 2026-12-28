@@ -4,6 +4,8 @@
 set -u; SRC=$(realpath "$1"); D=$(realpath "$2"); OLD=${3:-origin/duishi-320s}; PY=$SRC/.venv/bin/python; T=films/duishi/tools/bench.py; cd "$D" || exit 1
 [ -d old ] || git -C new worktree add -q --detach "$D/old" "$OLD"; git -C old checkout -q --detach "$OLD"
 [ -d cache ] || cp -rs "$SRC/films/duishi/cache" cache
+rm -rf cache/stamps cache/numba; cp -rL "$SRC/films/duishi/cache/stamps" cache/stamps      # 标记要真拷一份：符号链接会让写标记写回原处
+mkdir -p tmp; export TMPDIR=$D/tmp      # 临时文件不占系统盘
 export SHORTS_CACHE=$D/cache SHORTS_DATA=$SRC/films/duishi/data PYTHONDONTWRITEBYTECODE=1; unset NUMBA_CACHE_DIR; G16=0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3
 say(){ echo; echo "== $* （$(date +%H:%M:%S)）"; }
 smi(){ nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits -l 2 > "$1" & echo $!; }
@@ -13,8 +15,8 @@ rm -rf keep_old keep_new
 say 1080p30，改前; NUMBA_CACHE_DIR=$D/numba_old $PY new/$T --gpu $G16 --repo "$D/old" --keep "$D/keep_old" --limit 400 --out bench_1080_old.json
 say 1080p30，改后; p=$(smi gpu_new.csv); $PY new/$T --gpu $G16 --repo "$D/new" --keep "$D/keep_new" --limit 400 --out bench_1080_new.json; use $p gpu_new.csv
 say 画面对比; $PY new/$T --diff keep_old keep_new
-say 进程数与总速度，1080p; $PY new/$T --repo "$D/new" --curve 8,12,16,20,24 --secs 20
-say 进程数与总速度，4K; $PY new/$T --repo "$D/new" --res 3840x2160 --fps 120 --curve 8,12,16 --secs 30
+say 进程数与总速度，1080p; $PY new/$T --repo "$D/new" --curve 8,12,16,20 --secs 20
+say 进程数与总速度，4K; $PY new/$T --repo "$D/new" --res 3840x2160 --fps 120 --curve 8,12,16 --secs 20
 say 一格的时间花在哪; for r in 1920x1080 3840x2160; do $PY new/$T --repo "$D/new" --prof --gpu 0,1,2,3 --res $r --n 2 --keys foam_storm,landing,skin,migration,eye,island,localgroup,coma,arms,galaxy,universe,wall_void; done
 say 4K120，改后; p=$(smi gpu_4k.csv); $PY new/$T --gpu 0,1,2,3,0,1,2,3,0,1,2,3 --res 3840x2160 --fps 120 --n 2 --limit 420 --repo "$D/new" --out bench_4k_new.json; use $p gpu_4k.csv
 say 4K 每像素四个点; SHORTS_SUPER=1 $PY new/$T --repo "$D/new" --gpu 0,1,2,3 --res 3840x2160 --fps 120 --n 2 --limit 420 --keys whales,skin,ocean,storm,airglow,moon,island,migration,earth
