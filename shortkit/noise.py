@@ -21,7 +21,7 @@ def samp2(T,u,v,f,pu,pv):
     return o
 F2=lambda a:np.ascontiguousarray(np.atleast_2d(a),np.float32 if np.asarray(a).dtype==np.float32 else np.float64)
 class Tex:
-    def __init__(s,n=1024,k=8,seeds=8): s.t=[band2(n,k,100+i) for i in range(seeds)]; s.k=k
+    def __init__(s,n=1024,k=8,seeds=8): s.t=np.stack([band2(n,k,100+i) for i in range(seeds)]); s.k=k
     def __call__(s,u,v,freq=1.,i=0): # freq: 单位长度内的特征数
         f=freq/s.k; o=samp2(s.t[i%len(s.t)],F2(u),F2(v),f,.137*i,.311*i); return o[0] if np.ndim(u)==1 else o
 def fbm(T,u,v,f,oct=5,g=.5,lac=2.03,i0=0): return sum(g**o*T(u,v,f*lac**o,i0+o) for o in range(oct))
