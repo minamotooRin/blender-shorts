@@ -17,14 +17,14 @@ def kepler(a,ec,inc,Om,om,M0,day,B,ox,oy,sc,W,H,X,Y):
         X[i]=(p*B[0,0]+q*B[1,0]+r*B[2,0]+ox)*sc+W/2; Y[i]=H/2-(p*B[0,1]+q*B[1,1]+r*B[2,1]+oy)*sc
 class Sky:
     """背景恒星。开头与地球段（earth.py 的 sky）逐颗相同：成对数分布的若干层，拉远时向中心收拢；
-    随后恒星的收拢慢慢停下来（它们实在太远），只剩地球在缩小；等画面宽到了几光年，它们才重新跟着往里收。曝光渐渐放开，更细更密的银河系星点和它们连成的淡淡星云浮出来"""
+    随后恒星的收拢慢慢停下来（它们实在太远），只剩地球在缩小；太阳退成一颗星以后，它们用七秒慢慢重新跟上变焦，到近邻恒星入画时已与它们完全同速：满天的星是同一片、同一个速度往中心收，前后没有错动。曝光渐渐放开，更细更密的银河系星点和它们连成的淡淡星云浮出来"""
     N=3072; SPAN=3.2      # 星云底图覆盖的范围，以 160 秒时的星空宽度为 1
     def __init__(s,W,H,K,film):
-        s.W,s.H,s.K=W,H,K; F=film; T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.50*lens.sm(176.5,182.,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE
+        s.W,s.H,s.K=W,H,K; F=film; T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.960*lens.sm(171.,176.2,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE; s.fr=s.width(171.)/RE      # fr：重新跟上变焦的那一刻，星空有多宽
         r=np.random.default_rng(9); s.a=[]; g=np.random.default_rng(82); s.b=[]; s.cloud(g)
-        for k in range(15): n=9000; u=r.random(n)[:,None]; s.a.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((C(1.15,.85,.60)*(1-u)+C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
+        for k in range(24): n=9000; u=r.random(n)[:,None]; s.a.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((C(1.15,.85,.60)*(1-u)+C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
         s.f=[(np.maximum(c.max(1),1e-3)/.45)[:,None] for _,c in s.a]
-        for k in range(15): # 细星：跟着星云的疏密走
+        for k in range(24): # 细星：跟着星云的疏密走
             n=90000; p=g.uniform(-.5,.5,(n,2)); q=p*2.**(k*.8)/s.f0/s.SPAN; m=g.random(n)<.12+.88*s.den(q[:,0],q[:,1]); p=p[m]; n=len(p); f=np.minimum(g.pareto(1.12,n)*.050+.012,26.); s.b.append((p.astype(np.float32),(lens.bbody(np.clip(g.lognormal(np.log(5600),.34,n),3000,15000))*f[:,None]).astype(np.float32)))
     def cloud(s,g):
         """未分辨的恒星连成的星云，夹着暗尘带：几层噪声互相扭曲，只作极淡的底光"""
@@ -41,20 +41,24 @@ class Sky:
     def width(s,T): return float(np.exp(np.interp(T,s.T,s.l)))
     def layers(s,im,S_,fw,gain,sg,wide=0.):
         """wide：把亮暗差距再拉开多少。开头为零，与地球段逐颗相同；曝光放开以后，暗的更暗，亮的几颗带上细细的星芒"""
-        W,H=s.W,s.H
+        W,H=s.W,s.H; fr=min(fw,s.fr)
         for k,(p,c) in enumerate(S_):
-            S=2.**(k*.8-1); e=np.log2(S*2/fw); a=sm(0.,.45,e)*(1-sm(1.0,1.9,e))
-            if a<=0: continue
-            q=p*S*2; x=q[:,0]/fw*W+W/2; y=H/2-q[:,1]/fw*W; g=(np.abs(x-W/2)<W/2+4)&(np.abs(y-H/2)<H/2+4); x,y,c=x[g],y[g],c[g]*(a*gain); f=c.max(1)/gain if wide else 0
+            S=2.**(k*.8-1); e=np.log2(S*2/fr); a=sm(0.,.45,e)*(1-sm(1.0,1.9,e))
+            if a<=0 and (fw<=fr or e<1): continue
+            q=p*S*2; x=q[:,0]/fw*W+W/2; y=H/2-q[:,1]/fw*W; g=(np.abs(x-W/2)<W/2+4)&(np.abs(y-H/2)<H/2+4)
+            if fw>fr: # 重新跟上变焦以后，每颗星都钉在原处：旧的随画面缩小慢慢变暗，新的只从画面边上进来；越稀疏的一层越亮，密的一层缩小以后暗得更快，所以满天的疏密和亮度始终一样，中间不会聚成一团，没有一颗在原地冒出或消失
+                if not g.any(): continue
+                z=np.abs(q[g]); m=lambda v:(v/2)**(2.6 if v<2 else 1.2); b=lens.sm(1.,1.35,np.maximum(z[:,0]/(fr*.5),z[:,1]/(fr*.5*H/W))); a=((a+(max(a,float(e>.45))-a)*b)*(1-lens.sm(.78,1.,z.max(1)/S)))[:,None]*m(S*2/fw)/m(min(S*2/fr,2.))
+            x,y,c=x[g],y[g],c[g]*(a*gain); f=c.max(1)/gain if wide else 0
             if wide: c=c*s.f[k][g]**wide if S_ is s.a else c
             lens.stars(im,x,y,c,sg)
             if wide: # 亮星的光晕与星芒随亮度连续变化
                 f=c.max(1)/(s.K*s.K); b=np.where(f>26.)[0]; h=lens.sm(26.,95.,f[b])
                 if len(b): lens.stars(im,x[b],y[b],c[b]*(.42*h)[:,None],np.full(len(b),2.6*s.K)); lens.stars(im,x[b],y[b],c[b]*(.30*h)[:,None],np.full(len(b),9.*s.K)); lens.spikes(im,x[b],y[b],c[b]*(.045*h)[:,None]/max(s.K,.3),(3.+13.*h)*s.K*np.minimum(f[b]/50,3.)**.4,.62*max(s.K,.6))
     def draw(s,T,dim=1.):
-        K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,151.,T); s.layers(im,s.a,fw,1.35*K**2*(1+.35*e)*dim,.62*max(K,.8),.42*e); im+=lens.blur(im,1.3*K)*.35
+        K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,151.,T); cl=1-sm(.32,1.5,np.log(fw/s.f0)) if fw>s.f0 else 1.; s.layers(im,s.a,fw,1.35*K**2*(1+.35*e)*dim,.62*max(K,.8),.42*e); im+=lens.blur(im,1.3*K)*.35
         if e>0:
-            s.layers(im,s.b,fw,K*K*2.3*e*dim,.56*max(K,.62),.42*e); z=fw/s.f0/s.SPAN*s.N/W; A=np.float32([[z,0,s.N/2-W/2*z+.5*z-.5],[0,z,s.N/2-H/2*z+.5*z-.5]]); im+=cv2.warpAffine(s.cl,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)*(.040*(1+.65*sm(147.2,149.8,T)*(1-sm(153.3,157.1,T)))*e*dim)
+            s.layers(im,s.b,fw,K*K*2.3*e*dim,.56*max(K,.62),.42*e); z=fw/s.f0/s.SPAN*s.N/W; A=np.float32([[z,0,s.N/2-W/2*z+.5*z-.5],[0,z,s.N/2-H/2*z+.5*z-.5]]); im+=cv2.warpAffine(s.cl,A,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)*(.040*cl*(1+.65*sm(147.2,149.8,T)*(1-sm(153.3,157.1,T)))*e*dim)      # cl：星云底图只有几个画面宽那么大，收拢以前就淡成没有
         return im+C(.0016,.0021,.0040)*(1+.2*e)
 class SolarMain:
     def __init__(s,ctx):

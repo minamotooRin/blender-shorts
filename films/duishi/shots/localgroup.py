@@ -8,7 +8,6 @@ SIMS={'gal_movie':{'script':'sims/gal_movie.py','args':['1.5','960','390','745',
 S=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 GC=(6.885,-4.452); M31=(21.1,711.4); M33=(-135.3,713.9); LMC=(-15.9,-38.5); SMC=(-.1,-44.6)   # 相对太阳的投影位置，kpc
 def _gal(l,b,d): a=np.radians(l-32.89); r=d*np.cos(np.radians(b)); return r*np.cos(a),r*np.sin(a)
-GROW=lambda fw:float(np.exp(.60*.3*(np.logaddexp(0.,np.log(fw/600.)/.3)-np.logaddexp(0.,np.log(fw/4400.)/.3))))   # 近邻星系画大多少：照真实比例，两百多万光年宽的画面里它们只剩二十来个像素，看不出是两个旋涡。320 万秒差距宽时约 2.7 倍，到 3.3 倍为止；它们在画面上始终只缩小
 @njit(parallel=True,fastmath=True)
 def _aura(X,Y,rc,R,q,az,seed,o):
     """星系的恒星晕与外面更大更淡的热气体晕。沿半径自然淡没，没有边；星系自己的颜色从里到外由暖转冷"""
@@ -25,26 +24,26 @@ class Local:
     def __init__(s,ctx):
         s.d=Disc(ctx.cache/'gal_movie.npz'); s.t0=ctx.film.key['galaxy']['seconds']      # 接着“银河全貌”的转动往下走
         r=np.random.default_rng(12); n=46; G=cat(n,77,1700.,size=.34,far=0.,fe=.45); a=r.uniform(0,2*np.pi,n); q=np.abs(r.normal(0,420,n))+40; G[:,0]=np.where(np.arange(n)%2==0,q*np.cos(a)+GC[0],q*np.cos(a)*.6+M31[0]); G[:,1]=np.where(np.arange(n)%2==0,q*np.sin(a)+GC[1],q*np.sin(a)*.6+M31[1]); G[:,7]=np.where(np.arange(n)%3==0,2,1); G[:,6]*=.34; s.dw=G
-    def crop(s,W,H,fw,x,y,R,mn,z=1.):
-        """以 (x,y) 为中心、半径 R 的小画布，内容放大 z 倍；太小时先放大渲染再缩小，避免闪烁。返回 画布坐标与贴回函数"""
-        px=W/fw; k=max(mn/px/z,1.); R=R*z; x0=int(np.floor(W/2+(x-R)*px)); x1=int(np.ceil(W/2+(x+R)*px)); y0=int(np.floor(H/2-(y+R)*px)); y1=int(np.ceil(H/2-(y-R)*px)); a,b,c,d=max(x0,0),min(x1,W),max(y0,0),min(y1,H)
+    def crop(s,W,H,fw,x,y,R,mn):
+        """以 (x,y) 为中心、半径 R 的小画布，尺寸永远照真实比例；太小时先放大渲染再缩小，避免闪烁。返回 画布坐标与贴回函数"""
+        px=W/fw; k=max(mn/px,1.); x0=int(np.floor(W/2+(x-R)*px)); x1=int(np.ceil(W/2+(x+R)*px)); y0=int(np.floor(H/2-(y+R)*px)); y1=int(np.ceil(H/2-(y-R)*px)); a,b,c,d=max(x0,0),min(x1,W),max(y0,0),min(y1,H)
         if b-a<2 or d-c<2: return None
-        w,h=b-a,d-c; m=max(int(np.ceil(k)),1); X,Y=np.meshgrid(((np.arange(w*m)+.5)/m+a-W/2)/px-x,(H/2-c-(np.arange(h*m)+.5)/m)/px-y); return (X/z).astype(np.float32),(Y/z).astype(np.float32),px*m*z,(slice(c,d),slice(a,b)),(w,h)
+        w,h=b-a,d-c; m=max(int(np.ceil(k)),1); X,Y=np.meshgrid(((np.arange(w*m)+.5)/m+a-W/2)/px-x,(H/2-c-(np.arange(h*m)+.5)/m)/px-y); return X.astype(np.float32),Y.astype(np.float32),px*m,(slice(c,d),slice(a,b)),(w,h)
     def milky(s,o,t,W,H,K,fw,gain=1.):
         k=1-S(np.log(fw/9000.)/np.log(4.))   # 缩到两三个像素以后交给 paint 里的光点，到零才停画
         if k<=0: return
-        z=GROW(fw); px=W/fw; q=s.crop(W,H,fw,*GC,24. if fw>140 else 200.,9.,z)
+        px=W/fw; q=s.crop(W,H,fw,*GC,24. if fw>140 else 200.,9.)
         if q is None: return
-        X,Y,p,sl,(w,h)=q; rgb,tau,warm=s.d.render(clock(s.t0+t),X,Y,p,min(K*p/(px*z),p/42.67*1.6)); u=S(np.log(fw/72.)/np.log(140/72.)); e=1-u+u*np.clip((24.-np.hypot(X,Y))/9.,0,1)[...,None]**2; rgb=rgb*e*k; veil=((.6*np.clip(1-warm.clip(0,1)*1.5,0,1)+.4*np.exp(-tau))*np.clip(1-warm*3,0,1))[...,None]; veil=1-(1-veil)*e*k; r=cv2.resize(rgb,(w,h),interpolation=cv2.INTER_AREA); v=cv2.resize(veil.astype(np.float32),(w,h),interpolation=cv2.INTER_AREA); o[sl]=o[sl]*v.reshape(h,w,1)+r.reshape(h,w,3)*gain
+        X,Y,p,sl,(w,h)=q; rgb,tau,warm=s.d.render(clock(s.t0+t),X,Y,p,min(K*p/px,p/42.67*1.6)); u=S(np.log(fw/72.)/np.log(140/72.)); e=1-u+u*np.clip((24.-np.hypot(X,Y))/9.,0,1)[...,None]**2; rgb=rgb*e*k; veil=((.6*np.clip(1-warm.clip(0,1)*1.5,0,1)+.4*np.exp(-tau))*np.clip(1-warm*3,0,1))[...,None]; veil=1-(1-veil)*e*k; r=cv2.resize(rgb,(w,h),interpolation=cv2.INTER_AREA); v=cv2.resize(veil.astype(np.float32),(w,h),interpolation=cv2.INTER_AREA); o[sl]=o[sl]*v.reshape(h,w,1)+r.reshape(h,w,3)*gain
     def aura(s,o,W,H,fw,x,y,rc,R,q,az,seed,g):
-        z=GROW(fw); m=4; c=s.crop(W//m,H//m,fw,x,y,R*1.02,0.,z)
+        m=4; c=s.crop(W//m,H//m,fw,x,y,R*1.02,0.)
         if g<=0 or c is None: return
         X,Y,_,(a,b),_=c; f=np.zeros((H//m,W//m,3),np.float32); f[a,b]=_aura(X,Y,rc,R,q,az,seed,np.zeros((*X.shape,3),np.float32)); y0,y1,x0,x1=a.start*m,a.stop*m,b.start*m,b.stop*m; o[y0:y1,x0:x1]+=cv2.resize(f[a,b],(x1-x0,y1-y0),interpolation=cv2.INTER_CUBIC).clip(0)*g
     def paint(s,o,t,W,H,K,w,m31=True,g=1.):
-        fw=w/KPC; z=GROW(fw); deep=S(np.log(fw/160.)/np.log(12.)); gone=1-S(np.log(fw/7000.)/np.log(5.))   # 曝光加深；晕最后随星系一起缩没
+        fw=w/KPC; deep=S(np.log(fw/160.)/np.log(12.)); gone=1-S(np.log(fw/7000.)/np.log(5.))   # 曝光加深；晕最后随星系一起缩没
         s.aura(o,W,H,fw,*GC,22.,190.,1.,0.,3,.10*deep*gone*g); s.aura(o,W,H,fw,*M31,26.,230.,.80,.017,8,.11*deep*gone*g)
         for (x,y),R,bar,ci,az,sd,sf in ((LMC,2.15,.9,.55,.7,61,1.),(SMC,1.35,2.2,.5,1.9,83,.55)):
-            q=s.crop(W,H,fw,GC[0]+(x-GC[0])*z,GC[1]+(y-GC[1])*z,R*4.2,8.,z)
+            q=s.crop(W,H,fw,x,y,R*4.2,8.)
             if q and gone>0: A,B,p,sl,(a,b)=q; o[sl]+=cv2.resize(cloud(A,B,R,bar,ci,az,sd,sf)[...,:3],(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,3)*.85*g*gone
         draw(o,s.dw,fw/W); s.triang(o,W,H,fw,g*gone); s.milky(o,t,W,H,K,fw,g*(1+.8*deep))
         if m31: s.andro(o,W,H,fw,t,g*(1.45+.15*deep))
@@ -52,10 +51,10 @@ class Local:
         if b>0:
             for (x,y),c,f in ((GC,C(.92,.95,1.10),60.),(M31,C(1.05,.90,.72),80.),(M33,C(.70,.86,1.1),13.)): lens.stars(o,[x*W/fw+W/2],[H/2-y*W/fw],[c*f*b*g*K*K],1.6*max(K,.45)); lens.stars(o,[x*W/fw+W/2],[H/2-y*W/fw],[c*f*1.4*b*g*K*K],7.*max(K,.45))
     def triang(s,o,W,H,fw,g=1.):
-        q=s.crop(W,H,fw,*M33,13.,7.,GROW(fw))
+        q=s.crop(W,H,fw,*M33,13.,7.)
         if q and g>0: X,Y,p,sl,(a,b)=q; z=andromeda(X*2.5,Y*2.5,p/2.5,.0,ci=.34,az=-2.32,R0=5.,seed=205,ring=.35); z[...,:3]*=np.array([.62,.80,1.05],np.float32); o[sl]+=cv2.resize(z[...,:3],(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,3)*1.2*g
     def andro(s,o,W,H,fw,t,g=1.):
-        k=1-S(np.log(fw/9000.)/np.log(4.)); q=s.crop(W,H,fw,*M31,34.,7.,GROW(fw)) if k>0 else None
+        k=1-S(np.log(fw/9000.)/np.log(4.)); q=s.crop(W,H,fw,*M31,34.,7.) if k>0 else None
         if q is None: return
         X,Y,p,sl,(a,b)=q; z=andromeda(X,Y,p,-.02*t); d=S(np.log(fw/300.)/np.log(6.))
         if d>0: # 缩到几十个像素以后只剩大结构看得见：暖色核球、尘埃隔开的旋臂与外圈蓝色的恒星形成环。按同一套几何把它们的反差提出来，细节仍取自原图

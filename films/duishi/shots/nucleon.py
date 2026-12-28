@@ -48,14 +48,14 @@ class Matter:
             f*=2.15; a*=ti.select(c==0,1.45,ti.select(c==1,.62,.50))
         return ti.max(r,0.)
     @ti.func
-    def tube(s,P,j,pw): # 一根通量管：(以管半径为 1 的距离, 芯的密度)
-        A4=s.S0[j]; B4=s.S1[j]; A=v3(A4[0],A4[1],A4[2]); d=v3(B4[0],B4[1],B4[2])-A; l=d.norm(); Q=P-A; k=sat(Q.dot(d)/ti.max(l*l,1e-9)); R=s.SP[j][0]; q=(Q-d*k).norm()/R; nk=s.SP[j][3]; o=0.
+    def tube(s,P,j,pw): # 一根通量管：(以管半径为 1 的距离, 芯的密度, 离管子至少多远, 步子最多多大)。收细的地方管子只有一丝，步子要按那里真实的粗细走，才不会一步跨过去
+        A4=s.S0[j]; B4=s.S1[j]; A=v3(A4[0],A4[1],A4[2]); d=v3(B4[0],B4[1],B4[2])-A; l=d.norm(); Q=P-A; k=sat(Q.dot(d)/ti.max(l*l,1e-9)); R=s.SP[j][0]; q=(Q-d*k).norm()/R; nk=s.SP[j][3]; o=0.; fr=1.08*R*(q-1.5); th=9.
         if q<2.7:
-            c=d/l; u=v3(-c[1],c[0],1e-5).normalized(); v=c.cross(u); x=k*A4[3]+B4[3]; T=s.P[2]*2.; b=1-ss(1.6,2.7,q); en=ti.min(1.,ti.min(k*l,l-k*l)/.10)*b; sd=s.SP[j][1]*7.3
-            wb=u*(.060*n3(v3(x*4.2,T*.9,sd),61)+.022*n3(v3(x*11.,T*1.6,sd+3.),62))+v*(.045*n3(v3(x*4.2,T*.8,sd+9.),63)); h=ti.round(nk*.5); e=(1-k)*l/.085; e0=k*l/.085+ti.select(j==NS-3,0.,9.)
-            q=(Q-d*k-wb*en).norm()/(R*(1+.36*n3(v3(x*6.5,T*1.1,sd*.7),64)*en)*(1-.66*ti.max(ti.exp(-(.55*e)**2),ti.exp(-(.55*e0)**2)))*(1-ti.abs(nk-h*2)*ti.exp(-((k-.5-h*.5)/ti.select(ti.abs(nk)<1.,.14,.26))**2)*b))   # 两端钉住，管身起伏；越靠近夸克越细，最后散成一缕，没有圆头；快断时中间收细
-            if q<1.5: m=s.SP[j][2]; o=s.grain(v3(x+Q.dot(c)-k*l,Q.dot(u),Q.dot(v)),s.SP[j][1],q,m,pw,ss(-.55,.35,ti.max(Q.dot(c)-l,-Q.dot(c))/R))*(.55+.45*m)*(1-.72*ti.max(ti.exp(-(.75*e)**2),ti.exp(-(.75*e0)**2)))
-        return v2(q,o)
+            c=d/l; u=v3(-c[1],c[0],1e-5).normalized(); v=c.cross(u); x=k*A4[3]+B4[3]; T=s.P[2]*2.; b=1-ss(1.6,2.7,q); sd=s.SP[j][1]*7.3
+            wb=u*(.060*n3(v3(x*4.2,T*.9,sd),61)+.022*n3(v3(x*11.,T*1.6,sd+3.),62))+v*(.045*n3(v3(x*4.2,T*.8,sd+9.),63)); h=ti.round(nk*.5); wp=1-ti.abs(nk-h*2); w1=ti.select(h>.5,wp,1.); w0=ti.select(h<-.5,wp,1.); en=ti.min(1.,ti.min(k*l+.10*(1-w0),l-k*l+.10*(1-w1))/.10)*b; e=(1-k)*l/.085; e0=k*l/.085+ti.select(j==NS-3,0.,9.)
+            re=(R*(1+.36*n3(v3(x*6.5,T*1.1,sd*.7),64)*en)*(1-.66*ti.max(w1*ti.exp(-(.55*e)**2),w0*ti.exp(-(.55*e0)**2)))*(1-ti.abs(nk-h*2)*ti.exp(-((k-.5-h*.5)/ti.select(ti.abs(nk)<1.,.14,.28))**2)*b)); q=(Q-d*k-wb*en).norm()/re; fr=1.08*re*(q-1.5); th=ti.select(q<6.,.5*re,9.)   # 两端钉住，管身起伏；越靠近夸克越细，最后散成一缕，没有圆头；快断时中间收细，断开的那一刻正好细到零；断口那一头的收尾（w1、w0）随后才慢慢长出来，所以断开前后两格是连着的
+            if q<1.5: m=s.SP[j][2]; o=s.grain(v3(x+Q.dot(c)-k*l,Q.dot(u),Q.dot(v)),s.SP[j][1],q,m,pw,ss(-.55,.35,ti.max(Q.dot(c)-l,-Q.dot(c))/R))*(.55+.45*m)*(1-.72*ti.max(w1*ti.exp(-(.75*e)**2),w0*ti.exp(-(.75*e0)**2)))
+        return v4(q,o,fr,th)
     @ti.func
     def calm(s,D): return (1-ti.exp(-D*D*D*.20))*(1+.6*ti.exp(-((D-2.1)/.40)**2))   # 管子把涨落排开：芯外一圈安静，再往外堆起一道边
     @ti.func
@@ -86,20 +86,20 @@ class Matter:
         return v3(y,vis,dm)
     @ti.func
     def dens(s,p,px): # (密度, 沿光方向的法线分量, 雾, 离下一处物质至少多远)
-        w=s.P[0]; P=p*w; pw=px*w; u1=ti.min(w,1.); e=(.0022/ti.max(w,1.)+px*.7)*w; ld=v3(LD[0],LD[1],LD[2]); free=2.; hz=0.; wide=0.; top=0.; near=9.; d=0.; o=0.; fg=0.
+        w=s.P[0]; P=p*w; pw=px*w; u1=ti.min(w,1.); e=(.0022/ti.max(w,1.)+px*.7)*w; ld=v3(LD[0],LD[1],LD[2]); free=2.; hs=9.; hz=0.; wide=0.; top=0.; near=9.; d=0.; o=0.; fg=0.
         for i in range(NB):
             c=s.C[i]; x=P-v3(c[0],c[1],c[2]); r=x.norm()/c[3]; hz+=ti.exp(-(r/.80)**2)*ti.select(i==NB-1,.8*s.P[5],1.); y0=ti.exp(-(r/1.15)**2)*ti.select(i==NB-1,0.,1.); wide+=y0; top=ti.max(top,y0); near=ti.min(near,ti.select(i==NB-1,9.,r))
             if r>RL: free=ti.min(free,(r-RL)*c[3]+.01)
             else:
                 a0=v3(0.,0.,0.); bn=0.; th=0.; c0=0.; wl=0.; cd=0.; cm=0.; vis=1.; dep=0.; fl=0.; fc=0.
                 for it in range(2):
-                    Y=P+it*e*ld; X=x+it*e*ld; G=ti.select(i==0,Y,X); D=9.; co=0.
+                    Y=P+it*e*ld; X=x+it*e*ld; G=ti.select(i==0,Y,X); D=9.; co=0.; ft=.975
                     for j in range(4): # 第四根是介子：它离开以前，质子里的团块要给它让路。画面比管子窄得多时用变焦中心处的距离，不必逐点算
                         if w>.05 and (j<3 or i==0):
                             jj=ti.select(j<3,i*3+j,NS-3)
-                            if s.SP[jj][0]>0.: t=s.tube(Y,jj,pw); D=ti.min(D,t[0]); co=ti.max(co,t[1]*ti.select(j<3,1.,0.))
+                            if s.SP[jj][0]>0.: t=s.tube(Y,jj,pw); D=ti.min(D,t[0]); ft=ti.min(ft,t[2]); hs=ti.min(hs,t[3]); co=ti.max(co,t[1]*ti.select(j<3,1.,0.))
                     if it==0:
-                        c0=co; cd=ss(0.,.16,co)*(.55+1.25*co); h2=X[0]*X[0]+X[1]*X[1]; dep=c[2]+s.B[i]-.80*ti.max(h2-.10,0.)-P[2]; bn=((-.803*X[0]+.421*X[1])*1.6*ss(.06,.30,h2)+.421)/ti.sqrt(1+2.56*h2*ss(.06,.30,h2))-.421; free=ti.min(free,ti.max(ti.min(.13*(D-1.5),w),0.)+ti.select(D<1.5,0.,.004*u1)); cm=s.calm(mix(s.P[6],D,ss(.05,.12,w)))
+                        c0=co; cd=ss(0.,.16,co)*(.55+1.25*co); h2=X[0]*X[0]+X[1]*X[1]; dep=c[2]+s.B[i]-.80*ti.max(h2-.10,0.)-P[2]; bn=((-.803*X[0]+.421*X[1])*1.6*ss(.06,.30,h2)+.421)/ti.sqrt(1+2.56*h2*ss(.06,.30,h2))-.421; free=ti.min(free,ti.max(ti.min(ft,w),0.)+ti.select(D<1.5,0.,.004*u1)); cm=s.calm(mix(s.P[6],D,ss(.05,.12,w)))
                         if i<NB-1 and dep>-.17*u1:
                             rg=0.
                             if dep<.16*u1 or r>.60: rg=s.rough(G,i,px)*u1
@@ -123,7 +123,7 @@ class Matter:
                         for k3 in range(3): h3=v3(0.,0.,0.); h3[k3]=.03; ga[k3]=(n3((S+h3)*f+O,21+2*c)-a)/.03; gb[k3]=(n3((S+h3)*f+v3(T*.3,5.,0.),22+2*c)-b)/.03
                         A=ga.dot(ga); B=gb.dot(gb); G=ga.dot(gb); R=.013+pw*.45; l+=(1-.5*c)*ti.exp(-(B*a*a-2*G*a*b+A*b*b)/(A*B-G*G+1e-3)/(R*R))*(.013/R)**1.4
                 l*=k*(.10+.90*ss(.05,.5,n3(q*.7+v3(T*.5,0.,2.),25)))*1.7; d+=l; o+=l*.35; fg+=l
-        return v4(d,o/(d+1e-5),fg/(d+1e-5)*ti.exp(-.16*ti.max(.4-P[2],0.)*ss(.10,.40,w)),free/w)
+        return v4(d,o/(d+1e-5),fg/(d+1e-5)*ti.exp(-.16*ti.max(.4-P[2],0.)*ss(.10,.40,w)),ti.select(hs<s.dz*w,-ti.max(hs/w,.1*s.dz),free/w))   # 最后一项为负：旁边有比步子还细的管子，下一步只能走这么远
     @ti.kernel
     def bake(s):
         for I in ti.grouped(s.D): s.D[I]=s.dens(s.gp(I),2.2*s.ax/s.gn[0])[0]
@@ -146,7 +146,7 @@ class Matter:
         for y,x in s.img:
             p0=v2((x+.5-s.W/2)/s.W,(s.H/2-y-.5)/s.W); j=ti.math.fract(52.9829189*ti.math.fract(.06711056*x+.00583715*y)); T=1.; Cc=0.; z=s.P[3]-j*dz
             for k in range(520):
-                p=v3(p0[0],p0[1],z); d=s.dens(p,1./s.W+coc*ti.min(ti.abs(z),1.5)); h=ti.max(dz*(1+1.2*ss(.8,1.5,d[0])),d[3])
+                p=v3(p0[0],p0[1],z); d=s.dens(p,1./s.W+coc*ti.min(ti.abs(z),1.5)); h=ti.select(d[3]<0,-d[3],ti.max(dz*(1+1.2*ss(.8,1.5,d[0])),d[3]))
                 if d[0]>1e-3:
                     a=1-ti.exp(-d[0]*sig*h); u=.5+.5*d[1]; e=T*a; Cc+=e*(key*s.gs(s.Lt,p)*(HG+(1-HG)*(.16+1.05*u*u)+SPC*u**12)+amb*s.gs(s.Am,p))*d[2]*(1-ss(.75,1.,z/s.P[4])); T*=1-a
                     if T<.012: break
@@ -177,12 +177,12 @@ class Core(Shot):
         o=np.array(o)@R.T; s.rot=R.T; return o-o[0]+C0
     def segs(s,T,N): # 全部通量管。质子的一个夸克被拉远，管子绷紧、断开，断口生出一对新的夸克：一个留在质子里，另一个随被拉走的夸克成为介子，被旁边的核子吸收
         wob=lambda i:.018*np.array([np.sin(1.3*T+i*2.),np.cos(1.1*T+i*1.3),np.sin(.9*T+i)]); J=np.array([-.26,-.15,-.01])+wob(5); at=lambda a,l,z=0.:np.array([l*np.cos(np.radians(a)),l*np.sin(np.radians(a)),z])
-        pull=E(23.4,25.97,T); snap=T>25.99; rec=(.14+.86*(1-np.exp(-max(T-26.,0)/.40))) if snap else 0.; R=.12
+        pull=E(23.4,25.97,T); snap=T>25.99; rec=1-np.exp(-max(T-25.99,0)/.40); R=.12
         q0=J+at(202,.43,.02)+wob(0); q1=J+at(98,.44,.03)+wob(1); q2=J+at(-42+38*pull,.40+.36*pull,.02)+wob(2); d=q2-J; ln=np.linalg.norm(d); d/=ln; br=.5*ln; m=.40+.20*pull
         L=[(J,q0,.43,0.,R,0,.26,0),(J,q1,.44,0.,R,1,.26,0)]; ms=0.
-        if not snap: L.append((J,q2,m,0.,R*(1-.28*pull),2,.30+.70*pull**1.5,.80*E(24.6,25.97,T))); M=None
+        if not snap: L.append((J,q2,m,0.,R*(1-.28*pull),2,.30+.70*pull**1.5,.80*E(24.6,25.80,T)+.198*E(25.75,25.985,T))); M=None
         else:
-            a=br-(br-.24)*rec; b=br+(ln-.20-br)*rec; tp=.80*(1-rec)**1.5; r=R*(1-.28*(1-rec)); f=.7*(1-rec)+.30; go=N[NEAR]-q2+np.array([-.10,.02,-.30]); u=E(27.3,32.,T); mv=go*u+np.array([0,.10,0])*np.sin(np.pi*u)   # 断口先是两个尖，再收圆
+            a=br-(br-.24)*rec; b=br+(ln-.20-br)*rec; tp=.998*(1-rec)**1.5; r=R*(1-.28*(1-rec)); f=.7*(1-rec)+.30; go=N[NEAR]-q2+np.array([-.10,.02,-.30]); u=E(27.3,32.,T); mv=go*u+np.array([0,.10,0])*np.sin(np.pi*u)   # 断口先是两根细到看不见的尖，再往回缩、收圆
             L.append((J,J+d*a,m*.5,0.,r,2,f,2+tp)); M=(J+d*b+mv,q2+mv,m*.5,m*.5,r,2,f,-2-tp); ms=E(26.,27.5,T)
         for i in range(1,12):
             j=N[i]+wob(i+7)*.6

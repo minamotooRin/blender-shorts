@@ -149,9 +149,9 @@ class Disc:
         pw=smx(np.log(6e19),np.log(2.6e20),np.log(w))
         if stars>0:
             st=1-smx(np.log(1.4e20),np.log(3.6e20),np.log(w)); nr=1-smx(np.log(1500),np.log(9000),np.log(fw))
-            if st>0: o=starfield(o,fw,ts,seed=7,gain=stars*st*(1.6+.9*nr+1.3*(1-smx(np.log(250.),np.log(1100.),np.log(fw)))),K=K,dens=14,smax=.75+.55*nr,blue=.7,front=.12)
+            if st>0: o=starfield(o,fw,ts,seed=7,gain=stars*st*smx(np.log(1.0e18),np.log(1.7e18),np.log(w))*(1.6+.9*nr+1.3*(1-smx(np.log(250.),np.log(1100.),np.log(fw)))),K=K,dens=14,smax=.75+.55*nr,blue=.7,front=.12)
             s.clusters(o,fw,K,ts,stars)
-            if ac>0: s.near=s.near or Near(s.ctx.cache); s.near.draw(o,w,TN,K,ac*stars)
+            if ac>0: s.near=s.near or Near(s.ctx.cache); s.near.draw(o,w,K,ac*stars)
         if pw>0: # 分辨不出单颗恒星以后，换成随盘转动的恒星颗粒
             Gx,Gy=lens.grid(W,H,fk,-GCK[0],-GCK[1]); m=lambda a:cv2.warpAffine(a,np.float32([[pb*fk/W,0,(nw-1)/2-pb*fk/W*(W-1)/2],[0,pb*fk/W,(nh-1)/2-pb*fk/W*(H-1)/2]]),(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP); Q={k:m(q[k].astype(np.float32)) for k in ('warm','lagd','r')}; O,yd=s.g.grains(TM,Gx,Gy,W/fk,K,Q); tg=np.exp(-Q['r']/5.5)[...,None]; wc=C(1.16,.80,.44)*tg+C(.92,.86,.86)*(1-tg); e=.13+.87*tr[...,:3]
             o+=pw*1.35*(((np.minimum(O,Q['warm']*9+.02)-Q['warm'])*.30)[...,None]*wc+((np.minimum(yd,12)-Q['lagd'])*.68)[...,None]*C(.42,.70,1.32))*e; o=np.maximum(o,0)
@@ -175,11 +175,10 @@ class Disc:
 class Near:
     """太阳周围一百光年的恒星：与 nearstars.py 是同一份星表、同样的亮度，所以那一段的星空直接留在画面中央继续缩小"""
     def __init__(s,cache):
-        z=np.load(cache/'star_frame.npz'); r=np.random.default_rng(31); n=26000; L=150.; X=np.stack([r.uniform(-L/2,L/2,n),r.uniform(-L*.32,L*.32,n)],-1); u=r.random(n); M=np.interp(u,[0,.0015,.006,.02,.06,.13,.25,.55,.85,1.],[-1.5,.3,1.8,3.2,4.8,6.4,8.6,11.2,13.6,16.]); T=np.interp(M,[-1.5,.5,2.,3.5,4.8,6.4,8.5,11,16],[9500,9000,7800,6600,5800,4900,3900,3300,2800]); gi=r.random(n)<.004; T=np.where(gi,r.uniform(3800,4900,n),T); M=np.where(gi,r.uniform(-.8,1.6,n),M); k=np.hypot(X[:,0],X[:,1])>1.; V=r.normal(0,1,(n,2))[k]*22e3*3.156e7*1e4/LY
-        s.X=np.vstack([z['X'][:,:2],X[k]]); s.V=np.vstack([z['V'][:,:2],V]); s.c=bbody(np.append(z['T'],T[k])); s.f=np.minimum(10**(-.4*(np.append(z['M'],M[k])-4.83)*.92),190.)*np.append(np.ones(len(z['M'])),np.full(k.sum(),.55)); s.X=np.vstack([s.X,[0,0]]); s.V=np.vstack([s.V,[0,0]]); s.f=np.append(s.f,1.); s.c=np.vstack([s.c,bbody(np.array([5772.]))])
+        import neighbours; s.when=neighbours.when; X,V,M,T,n=neighbours.load(cache); s.X=np.vstack([X,[0,0]]); s.V=np.vstack([V,[0,0]]); s.c=bbody(np.append(T,5772.)); s.f=np.append(np.minimum(10**(-.4*(M-4.83)*.92),190.)*np.where(np.arange(len(M))<n,1.,.55),1.)
         q=np.hypot(s.X[:,0],s.X[:,1]*1.45); s.f*=1-lens.sm(44.,74.,q)
-    def draw(s,o,w,T,K,a):
-        H,W=o.shape[:2]; u=W*LY/w; gain=K*K*9*(1.6e17/w)**.22*(1e18/max(w,1e18))**1.7; hi=4.*(max(w,2e17)/2e17)**1.2; X=(s.X[:,0]+s.V[:,0]*(T-176.))*u+W/2; Y=H/2-(s.X[:,1]+s.V[:,1]*(T-176.))*u; f=s.f*a; v=(f>2e-3)&(X>-40)&(X<W+40)&(Y>-40)&(Y<H+40); X,Y,c,F=X[v],Y[v],s.c[v],f[v]; f=F*gain
+    def draw(s,o,w,K,a):
+        H,W=o.shape[:2]; u=W*LY/w; gain=K*K*9*(1.6e17/w)**.22*(1e18/max(w,1e18))**1.7; hi=4.*(max(w,2e17)/2e17)**1.2; yr=s.when(w); X=(s.X[:,0]+s.V[:,0]*yr)*u+W/2; Y=H/2-(s.X[:,1]+s.V[:,1]*yr)*u; f=s.f*a; v=(f>2e-3)&(X>-40)&(X<W+40)&(Y>-40)&(Y<H+40); X,Y,c,F=X[v],Y[v],s.c[v],f[v]; f=F*gain
         for e,sg in ((1.05,.72*max(K,.6)),(.26,np.clip(2.2*K*F**.16,1.,9*K)),(.20,np.clip(7*K*F**.20,1.,34*K))): lens.stars(o,X,Y,c*(f*e)[:,None],sg)
         b=np.where(F>hi)[0]
         if len(b): lens.spikes(o,X[b],Y[b],c[b]*(f[b]*.034/K)[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.2,2,W*.030)*lens.sm(hi,2.3*hi,F[b]),.85*max(K,.6))

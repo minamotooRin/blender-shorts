@@ -425,7 +425,7 @@
    ],
    "module": "gluon",
    "clock_of": "nucleon",
-   "lead": 1.0,
+   "lead": 3.28,
    "tail": 1.2,
    "clock": "1e-23 秒",
    "basis": "实验与格点计算，外观转译"

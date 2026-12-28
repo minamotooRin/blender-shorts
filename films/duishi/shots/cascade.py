@@ -71,6 +71,7 @@ def look(w): # 随画面宽度平滑变化的成像参数。同一种材质，�
        (mix(.10,.15,b),0.,mix(.08,up(.45,1.7,c),b),mix(.20,.30,b),mix(2.5,2.0,b),mix(.07,.10,b)+.35*px,mix(.55,.62,b),mix(.80,.70,b))]      # 每行：相融的半径、（空）、浓度、从边缘到变浓的深度、表层比里面浓多少、步长、反照率、透光。表层略浓，侧着看过去光路长，轮廓就亮
     return dict(mat=M,cell=mix(.05,.55,b)*(1+1.2*c),margin=.02+.06*a+.12*b,side=mix(.56,.95,b)*up(1.,.40,c),back=mix(3.7,3.4,b)*up(1.,.40,c),amb=.010,spec=mix(.70,.36,b),rim=up(2.2,1.3,c),ds=.006+.03*b,coc=.024,cmax=.026,sigcore=110.,alcore=1.7,fr=up(24.,2.6,e_(1.,40.,w)),ruf=mix(.10,.18,b),fog=.012,ms=.16,ra=.045,pool=.24,dust=.13,splat=e_(60.,240.,w))
 mix=lambda a,b,t:a+(b-a)*t
+wane=lambda a,b,w:float(np.exp(-5.7*np.clip(np.log(w/a)/np.log(b/a),0.,1.)**2))      # 东西收细退场时，权重也一路降到零：同一种材质会柔和地融成一片，半径缩到零仍留着一团光；只收半径、到头再删，那团光就在一格里没了。画面宽从 a 到 b，外形匀匀地往里退
 class Cascade(Shot):
     def setup(s):
         lumen.init(); s.R=gel.Gel(s.W,s.H); s.f=s.ctx.film; g=np.random.default_rng(5); s.g=g
@@ -149,16 +150,16 @@ class Cascade(Shot):
         def put(a,ra,b,rb,kind,tone,core=0.,wt=1.,ex=0.):
             n=len(a); f=lambda x:np.broadcast_to(np.asarray(x,float),n)
             if n: P.append(np.c_[a,f(ra),b,f(rb)]); Q.append(np.stack([f(x) for x in (kind,tone,core,wt,ex)],-1))
-        act=float(lens.sm(-3.3,.1,t)); crowd,cord,(idx,m,an,wx,wy,wz)=s.crowd(T,w,act); near=1-e_(45.,110.,w); side=1-e_(5.,14.,w); fl=s.lig.flash(tr)
+        act=float(lens.sm(-3.3,.1,t)); crowd,cord,(idx,m,an,wx,wy,wz)=s.crowd(T,w,act); near=1-e_(45.,110.,w); side=1-e_(5.,14.,w); thin=wane(76.,109.,w); fl=s.lig.flash(tr)
         for c,r,tn,wt,ex in crowd: put(c,r,c,r,3,tn,0.,wt,ex)
         X=s.lig.pose(s.lig.iso(tr)); home=np.array([wx[0],wy[0],wz[0]])
-        if w<85: k=1-e_(38.,85.,w); a,b=ligand(*X,tau,home-[0,0,.42],.10*e_(3.,12.,w)+.32*fl+.55*float(lens.sm(4.2,6.,tr))*e_(5.,16.,w)); a[:,[3,7]]*=k; b[:,2]*=k; P.append(a); Q.append(b)      # 缩到看不清以后渐渐化进蛋白的光里
-        if cord and near>.01: n_=len(cord[0]); kr=.052+.040*((np.arange(n_+1)*.618)%1); put(cord[0],kr[:-1]*near,cord[1],kr[1:]*near,1,cord[3],0.,cord[2]*(w>6. or e_(3.,6.,w)))      # 螺旋露在膜外的一头，由环一个接一个连起来
+        if w<85: k=1-e_(38.,85.,w); a,b=ligand(*X,tau,home-[0,0,.42],.10*e_(3.,12.,w)+.32*fl+.55*float(lens.sm(4.2,6.,tr))*e_(5.,16.,w)); a[:,[3,7]]*=k; b[:,2]*=k; b[:,3]*=wane(58.,85.,w); P.append(a); Q.append(b)      # 缩到看不清以后渐渐化进蛋白的光里
+        if cord and near>.01: n_=len(cord[0]); kr=.052+.040*((np.arange(n_+1)*.618)%1); put(cord[0],kr[:-1]*near,cord[1],kr[1:]*near,1,cord[3],0.,cord[2]*thin*(w>6. or e_(3.,6.,w)))      # 螺旋露在膜外的一头，由环一个接一个连起来
         def chain(c,r,j,main,tone,ex,k,vis=None): # 主链一节粗一节细，像真实的电子密度那样断断续续，不是一根匀粗的管子；侧链从它身上长出去
             r=np.where(main,r*(.50+.62*((np.arange(len(r))*.618)%1)),r)
             ok=(j>=0)&(np.linalg.norm(c-c[j],axis=1)<.40); ok=ok if vis is None else ok&vis
-            for q,rr,kind,wt in ((ok&main&main[j],r,1,1.),(ok&~(main&main[j]),r*side,2,1.)):
-                if kind==2 and side<.02: continue
+            for q,rr,kind,wt in ((ok&main&main[j],r,1,thin),(ok&~(main&main[j]),r*side,2,thin*wane(6.,13.4,w))):
+                if wt<.004: continue
                 i=np.flatnonzero(q); put(c[j[i]],rr[j[i]]*k,c[i],rr[i]*k,kind,tone,0.,wt,ex)
         if near>.01:
             c,r,j,mn=s.U[0]; d=rt.shake(c*10+[0,0,4.2],s.d0,X[0],s.lig.X0,tr,tau,s.ap)/10; h=s.H0[5]-s.H0.mean(0); d[:,:2]+=(s.hx==5)[:,None]*h/np.hypot(*h)*.50*act*lens.sm(-.9,1.2,c[:,2])[:,None]; chain(c+d+home,r,j,mn,s.tone[0],.35*act,near)      # 第 6 根螺旋慢慢向外摆开
@@ -172,11 +173,11 @@ class Cascade(Shot):
                 ck,sk=np.cos(an[k]),np.sin(an[k]); c=np.stack([c[:,0]*ck-c[:,1]*sk,c[:,0]*sk+c[:,1]*ck,c[:,2]],-1)+.009*np.sin(tau*(3.+s.ph[i,0]*.3)+np.arange(len(c))[:,None]*1.7+[0.,2.,4.]); chain(c+o,r,j,mn,s.tone[i],0.,near,vis)
         for b,q in s.bodies(t,w): # 转导蛋白和磷酸二酯酶：一团水合的软壳，里面几段螺旋
             k=b[:,4]<1000; put(b[k,:3],b[k,3],b[k,:3],b[k,3],3,q[k,3],0.,1.,q[k,1]); i=np.flatnonzero((b[1:,4]==b[:-1,4])&(b[1:,4]>=1000))
-            if near>.01: u=.42+.55*((np.arange(len(b))*.618)%1); put(b[i,:3],b[i,3]*u[i]*near,b[i+1,:3],b[i+1,3]*u[i+1]*near,1,q[i,3],0.,1.,q[i,1])
+            if near>.01: u=.42+.55*((np.arange(len(b))*.618)%1); put(b[i,:3],b[i,3]*u[i]*near,b[i+1,:3],b[i+1,3]*u[i+1]*near,1,q[i,3],0.,thin,q[i,1])
         if w<9: # 水分子：慢慢漂、慢慢翻身
             c,h,ph=s.wat; k=1-e_(4.,9.,w); T_=tau; c=c+.05*np.sin(T_*.9+ph[:,:3])+.035*np.sin(T_*1.7+ph[:,3:]); u=h[:,0]+.5*np.sin(T_*.8+ph[:,:3]); v=h[:,1]+.5*np.sin(T_*1.1+ph[:,3:]); u=u/np.linalg.norm(u,axis=1,keepdims=True); v=v-(v*u).sum(1)[:,None]*u; v=v/np.linalg.norm(v,axis=1,keepdims=True)
-            put(c,.082*k,c,.082*k,2,.35)
-            for sg in (1,-1): e=c+.092*(.61*u+sg*.79*v); put(c,.050*k,e,.046*k,2,.35)
+            put(c,.082*k,c,.082*k,2,.35,0.,wane(5.,9.,w))
+            for sg in (1,-1): e=c+.092*(.61*u+sg*.79*v); put(c,.050*k,e,.046*k,2,.35,0.,wane(5.,9.,w))
         return np.concatenate(P),np.concatenate(Q)
     def frame(s,t,w):
         T=s.shot['t0']+t-57; nm=w*1e9; G=np.zeros((16,3),np.float32); G[:,:2]=s.Gp; G[:,2]=T-s.Gt; P,Q=s.actors(T,nm); zf=-.42+1.50*e_(2.4,8.,nm); P=persp(P,nm,zf); k=look(nm); k['zf']=zf      # 焦点从分子慢慢移到蛋白顶上

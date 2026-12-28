@@ -16,7 +16,7 @@ class Coma:
         B=cat(2,1,1.,far=0.,fe=1.); B[:,2]=(21.,25.); B[:,6]=(3.9,3.1); B[:,3:5]=[[.98,.17],[.94,.34]]; B[:,5]=(.68,.84); B[:,15:18]=C(1.05,.76,.47); B[:,18]=0; B[:,0]=(A4889[0],A4874[0]); B[:,1]=(A4889[1],A4874[1]); s.B=B; s.r=r.normal(0,1,(16,70,2)); s.f=r.pareto(1.5,(16,70))+.2
     def pos(s,ma): k=np.clip((ma-s.t0)/s.dt,0,len(s.P)-1.001); i=int(k); f=k-i; return s.P[i]*(1-f)+s.P[i+1]*f,(s.P[i+1]-s.P[i])/s.dt
     def members(s,o,px,ma,cx=0.,cy=0.,K=1.,gain=1.):
-        p,v=s.pos(ma); G=s.G.copy(); G[:,0]=p[:,0]; G[:,1]=p[:,1]; G[:,20]=gain*s.wt; W,H=o.shape[1],o.shape[0]; m=max(px*W/2200.,1.)**.52; G[:,2]*=m; h=blur_icl(o,px,cx,cy,gain*m); B=s.B.copy(); B[:,2]*=m**.7; B[:,20]=gain;   # 画面越宽，成员画得相对越大一点，免得缩进一个像素里；看上去仍然一直在缩小
+        p,v=s.pos(ma); G=s.G.copy(); G[:,0]=p[:,0]; G[:,1]=p[:,1]; G[:,20]=gain*s.wt; W,H=o.shape[1],o.shape[0]; m=max(px*W/2200.,1.)**.52; h=blur_icl(o,px,cx,cy,gain*m); B=s.B.copy(); B[:,20]=gain   # 成员的大小永远照真实比例；画面越宽曝光越深的只有弥散光（m）
         draw(o,G,px,cx,cy); draw(o,B,px,cx,cy,ext=9.)
         s.arcs(o,px,cx,cy,K,gain)
         for q,i in enumerate(s.sp): # 被吹出来的气体尾巴：一串新星团和电离氢的细丝
