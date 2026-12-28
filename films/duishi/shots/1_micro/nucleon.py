@@ -2,17 +2,17 @@
 材料与开场的弦相同：被一盏侧光照亮的黑绸。每一根丝是一条色场线，从一个夸克出发，落在另一个夸克上；场线的条数守恒，所以越靠近夸克丝越密，密到一点上就是绸面被挑起的那个尖。
 夸克没有测出过大小，不画成球；尖也不自己发光，它亮，是因为所有的丝都收在那里，把侧光全接住了。
 三个夸克靠得近时，场铺满中间，是一张绷在三个尖上的帆；离得远，场收成 Y 形；一个夸克被拉远，场拧成一束，断开处生出一对新夸克：断开前那一束正好细到一点，断开后这一点分成两个尖，两格之间是连着的。
-核子外面的薄雾是测量到的电荷分布：质子由里到外一路变淡；中子的里层为正、外层为负，中间隔着一道过零的暗缝。质子和中子的差别只画在这里。"""
+核子外面的薄雾是测量到的电荷分布，没有边：质子由里到外一路变淡；中子里层亮得集中，隔着一道过零的暗处，外面只剩极淡的一层。相邻核子的雾融在一起。质子和中子的差别只画在这里。"""
 import numpy as np, cv2, taichi as ti
 from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.silver import silver, n3; from shortkit.tix import *
 from strings import Veil
 E=lambda a,b,t:float(lens.sm(a,b,t)); S_=lambda a,b,x:E(np.log(a),np.log(b),np.log(x))
 KEYL=(-.80,.50,.36)      # 侧光：与后面电子云的侧光同一个方向
-NM=13; NR=512; RM=1.3      # 12 个核子加一个介子；径向表的格数和长度（飞米）
+NM=13; NR=512; RM=2.2      # 12 个核子加一个介子；径向表的格数和长度（飞米）
 def charge():
-    """质子、中子的电荷密度随半径的变化：由实测的电形状因子（Kelly 2004 的拟合式）做傅里叶变换。质子里外都是正的；中子里层为正，约 .65 飞米处过零，外层为负。最外面那层薄纱标出测得的大小（均方根半径 .84 飞米，中子画成同样大），真实的边缘是渐渐没掉的"""
+    """质子、中子的电荷密度随半径的变化：由实测的电形状因子（Kelly 2004 的拟合式）做傅里叶变换。质子里外都是正的，由里到外按指数渐渐没掉，没有边。中子里层为正，约 .65 飞米处过零，外层是极淡的一圈负电，照实画几乎看不见，提亮了七倍"""
     hc,M=.19733,.93892; q=np.linspace(1e-4,60,30000); Q=(q*hc)**2; u=Q/4/M**2; Gp=(1-.24*u)/(1+10.98*u+12.82*u**2+21.97*u**3); Gn=1.70*u/(1+3.30*u)/(1+Q/.71)**2; r=np.maximum(np.arange(NR)/(NR-1)*RM,.02)
-    f=lambda G:np.array([np.trapezoid(q*q*G*np.sinc(q*x/np.pi)*np.exp(-(q/45)**4),q) for x in r])/(2*np.pi**2); p,n=f(Gp),f(Gn); g=lambda x:(np.maximum(x,0)/1.52)**.75; e=1-np.clip((r-.70)/.30,0,1)**2*(3-2*np.clip((r-.70)/.30,0,1)); k=np.exp(-((r-.84)/.085)**2); return np.stack([.86*g(p)*e+.17*k,1.35*g(n)+.17*k],1)
+    f=lambda G:np.array([np.trapezoid(q*q*G*np.sinc(q*x/np.pi)*np.exp(-(q/45)**4),q) for x in r])/(2*np.pi**2); p,n=f(Gp),f(Gn); g=lambda x:(np.maximum(x,0)/1.52)**.75; e=1-np.clip((r-1.3)/(RM-1.35),0,1)**2*(3-2*np.clip((r-1.3)/(RM-1.35),0,1)); return np.stack([g(p)*e,(1.10*g(n)+7.*g(-n))*e],1)
 @ti.func
 def bez(A,B,K,o,t): a=(1-t)*(1-t); b=2*o*t*(1-t); c=t*t; return (A*a+K*b+B*c)/(a+b+c)
 @ti.data_oriented
@@ -77,18 +77,22 @@ class Flux(Veil):
         return g
     # ---------- 薄雾 ----------
     @ti.func
-    def rho(s,P): # (朝外的方向, 浓度)
-        o=0.; G=v3(0.)
-        for i in range(12):
-            c=s.M[i]; d=P-c.xyz; r=ti.max(d.norm(),1e-4)
-            if r<RM*.99: x=r/RM*(NR-1); k=ti.cast(x,ti.i32); f=x-k; m=ti.cast(c[3],ti.i32); a=s.tab[k][m]; b=s.tab[k+1][m]; o+=a*(1-f)+b*f; G+=d/r*(a*(1-f)+b*f)
+    def rho(s,P,ph): # (朝外的方向, 浓度)。位置先轻轻揉一揉，雾就没有正圆的轮廓；两个核子挨近的地方另有一层把它们连起来的雾：核子之间交换介子，密度本来就不落到零
+        o=0.; G=v3(0.); m=1e9
+        for i in range(12): m=ti.min(m,(P-s.M[i].xyz).norm_sqr())
+        if m<RM*RM*1.2:
+            q=P*1.05; P1=P+(.30*ss(.15,1.1,ti.sqrt(m)))*v3(n3(q+v3(3.1,ph,1.7),81),n3(q+v3(ph,7.3,-2.2),82),n3(q+v3(-4.4,1.9,ph),83)); H=0.; hm=0.
+            for i in range(12):
+                c=s.M[i]; d=P1-c.xyz; r=ti.max(d.norm(),1e-4); h=ti.exp(-r*r/.95); H+=h; hm=ti.max(hm,h); G+=d/r*h*.25
+                if r<RM*.99: x=r/RM*(NR-1); k=ti.cast(x,ti.i32); f=x-k; m_=ti.cast(c[3],ti.i32); a=s.tab[k][m_]; b=s.tab[k+1][m_]; o+=a*(1-f)+b*f; G+=d/r*(a*(1-f)+b*f)
+            o+=.42*(H-hm)
         return v4(G[0],G[1],G[2],o)
     @ti.kernel
-    def mlight(s,w:ti.f32,k:ti.f32): # 雾自己挡住的光，算在低分辨率的光空间里
+    def mlight(s,w:ti.f32,k:ti.f32,ph:ti.f32): # 雾自己挡住的光，算在低分辨率的光空间里
         n=v3(28,96,96); L=s._ls[None]
         for y,x in ti.ndrange(96,96):
             c=0.
-            for z in range(28): q=v3((x+.5)/96-.5,(y+.5)/96-.5,.5-(z+.5)/28)*L; p=s.l[0]*q[0]+s.l[1]*q[1]+s.l[2]*q[2]; c+=s.rho(p*w)[3]*k*w*L/28; s.mg[z,y,x]=c
+            for z in range(28): q=v3((x+.5)/96-.5,(y+.5)/96-.5,.5-(z+.5)/28)*L; p=s.l[0]*q[0]+s.l[1]*q[1]+s.l[2]*q[2]; c+=s.rho(p*w,ph)[3]*k*w*L/28; s.mg[z,y,x]=c
     @ti.func
     def mget(s,p):
         L=s._ls[None]; q=v3((p.dot(s.l[0])/L+.5)*96-.5,(p.dot(s.l[1])/L+.5)*96-.5,(.5-p.dot(s.l[2])/L)*28-1.); q=ti.max(ti.min(q,v3(94.9,94.9,26.9)),v3(0.,0.,0.)); i=ti.cast(q,ti.i32); f=q-i; r=0.
@@ -102,7 +106,7 @@ class Flux(Veil):
             for d in range(s.D):
                 t=tau[d,y,x]; r=rad[d,y,x]
                 if k>0:
-                    p=v3(X,Y,(.5-(d+jt)/(s.D-1))*2*zh); q=s.rho(p*w)
+                    p=v3(X,Y,(.5-(d+jt)/(s.D-1))*2*zh); q=s.rho(p*w,ph)
                     if q[3]>.004:
                         g=v3(q[0],q[1],q[2]); Q=p*w; m=k*w*dz*q[3]*ti.max(1+.55*n3(v3(Q[0]*1.5+Q[1]*.6,Q[1]*2.3-Q[0]*.4,Q[2]*1.7+ph),71)+.40*n3(v3(Q[0]*2.2+Q[1]*1.6,Q[1]*6.1-Q[0]*2.4,Q[2]*3.3-ph),72)*(1-ss(4.,9.,w)),.15); f=sat((g.dot(L)/q[3]+.50)/1.50); e=key*ti.exp(-s.mget(p)-.8*s.getl(p)*s._ksh[None])*(.10+1.15*f*f); t+=m; r+=m*e
                 if t>1e-6: a=1-ti.exp(-t); C+=T*a*r/t; T*=1-a
@@ -177,7 +181,7 @@ class Core(Shot):
                     for l in range(3): v.sail(m,l,max(int(nv*h),16),len(g_),np.ascontiguousarray(g_),F,kap*a,tip)
             if m==0: v.accum()
         N=np.array(N); N[0]=s.mid; v.M.from_numpy(np.r_[np.c_[N,np.arange(12)%2],[[0,0,-99,0]]].astype(np.float32)); mk=.60*S_(.80,2.5,F)*(1+.8*S_(3.,9.,F))
-        if mk>0: v.mlight(F,mk)
+        if mk>0: v.mlight(F,mk,.11*T)
         ta,ra=v.tau.to_numpy(),v.rad.to_numpy(); c=np.zeros((s.H,s.W),np.float32); v.merge(c,ta,ra,F,mk,.95,.11*T); c*=1.25
         if tip>0: # 尖：每个夸克上丝都收成一点，一两个像素大小，被侧光照亮
             g=1.7*max(s.K,.45); y,x=np.mgrid[:s.H,:s.W]
