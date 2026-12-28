@@ -3,12 +3,12 @@
 import numpy as np, cv2
 from numba import njit, prange
 from gal_field import _vn, _fb, C
-@njit(fastmath=True)
+@njit(fastmath=True,cache=True)
 def _rg(x,y,s,n): # 脊线
     r=0.; a=1.; t=0.; w=1.
     for k in range(n): v=1-abs(2*_vn(x,y,s+k*13)-1)*1.5; v=max(v,0.); v*=v; r+=a*w*v; w=min(v*1.8,1.); t+=a; a*=.55; x,y=(x*.8-y*.6)*2.05+5.1,(x*.6+y*.8)*2.05+1.7
     return r/t
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def andromeda(X,Y,px,rot,ci=.66,az=.017,R0=5.8,seed=5,ring=1.):
     """X,Y 单位 kpc，以星系中心为原点；px 每 kpc 像素数；ci 倾角余弦；az 短轴方位。返回 线性光与遮挡率"""
     h,w=X.shape; o=np.zeros((h,w,4),np.float32); ca,sa=np.cos(az),np.sin(az); det=min(px/26.,1.); cr,sr=np.cos(rot),np.sin(rot)
@@ -32,7 +32,7 @@ def andromeda(X,Y,px,rot,ci=.66,az=.017,R0=5.8,seed=5,ring=1.):
             for c in range(3): o[i,j,c]=ed*(((old+halo)*(1.02,.86,.70)[c]+bul*(1.06,.80,.50)[c])*(f+(1-f)*e[c])+yb*(.42,.66,1.22)[c]*(.25+.75*e[c])+hii*(1.15,.34,.58)[c]*.6)
             o[i,j,3]=min(1-np.exp(-tau*.6-old*2.5-bul),1.)*ed
     return o
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def cloud(X,Y,R,bar,ci,az,seed,sfr):
     """麦哲伦云一类：偏心的棒、零散的恒星形成区、边缘不规整"""
     h,w=X.shape; o=np.zeros((h,w,4),np.float32); ca,sa=np.cos(az),np.sin(az); cb,sb=np.cos(bar),np.sin(bar)
@@ -45,7 +45,7 @@ def cloud(X,Y,R,bar,ci,az,seed,sfr):
             for c in range(3): o[i,j,c]=g*((d*.42*(1+.5*n1)+br*.60)*(1.,.88,.76)[c]+y*.62*(.50,.74,1.16)[c]+(hi*.55+dor)*(1.2,.42,.62)[c])*(1-(1-e)*(.6,.85,1.)[c])
             o[i,j,3]=0.
     return o
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def stream(X,Y,P,wd,am,seed,drift):
     """沿曲线 P 展开的气体长流：若干股细丝互相缠绕，越往尾端越宽越淡"""
     h,w=X.shape; o=np.zeros((h,w),np.float32); n=len(P); s=np.zeros(n)

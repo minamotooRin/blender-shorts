@@ -40,7 +40,7 @@ class Coma:
             c,z=np.cos(pa),np.sin(pa); u=(X-x)*c+(Y-y)*z; v=-(X-x)*z+(Y-y)*c; d=np.sqrt(q*u*u+v*v/q+rc*rc); a=b*q*u/d; e=b*v/q/d; t=1/np.sqrt(1+(u*u+v*v)/(520.*max(b,LK*60.)/168.)**2); a=a*t; e=e*t; ax+=a*c-e*z; ay+=a*z+e*c
         return (X-ax).astype(np.float32),(Y-ay).astype(np.float32)
 S_=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def _lensed(U,V,G,M):
     h,w=U.shape; O=np.zeros((h,w,3),np.float32)
     for i in prange(h):
@@ -53,7 +53,7 @@ def _lensed(U,V,G,M):
                 _shade(G,g,dx*G[g,3]+dy*G[g,4],-dx*G[g,4]+dy*G[g,3],9.,o); k=(1-r/25)**2*M[i,j]
                 for c in range(3): O[i,j,c]+=k*o[c]
     return O
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def _icl(X,Y,P,g):
     h,w=X.shape; o=np.zeros((h,w,3),np.float32)
     for i in prange(h):

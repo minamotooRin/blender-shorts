@@ -7,7 +7,7 @@ def band2(n,k0,seed,w=.35):
 def band3(n,k0,seed,w=.35):
     r=np.random.default_rng(seed); f=np.fft.fftfreq(n)*n; k=np.sqrt(f[:,None,None]**2+f[None,:,None]**2+(np.fft.rfftfreq(n)*n)[None,None]**2)
     a=sf.irfftn(sf.rfftn(r.standard_normal((n,n,n),dtype=np.float32),workers=4)*np.exp(-.5*((k-k0)/(k0*w))**2),s=(n,n,n),workers=4); return (a/a.std()).astype(np.float32)
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def samp2(T,u,v):
     """三次卷积采样周期贴图；u,v 以整张贴图为 1 个周期"""
     n=T.shape[0]; h,w=u.shape; o=np.empty((h,w),np.float32)

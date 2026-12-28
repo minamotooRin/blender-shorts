@@ -8,7 +8,7 @@ SIMS={'gal_movie':{'script':'sims/gal_movie.py','args':['1.5','960','390','745',
 S=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 GC=(6.885,-4.452); M31=(21.1,711.4); M33=(-135.3,713.9); LMC=(-15.9,-38.5); SMC=(-.1,-44.6)   # 相对太阳的投影位置，kpc
 def _gal(l,b,d): a=np.radians(l-32.89); r=d*np.cos(np.radians(b)); return r*np.cos(a),r*np.sin(a)
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def _aura(X,Y,rc,R,q,az,seed,o):
     """星系的恒星晕与外面更大更淡的热气体晕。沿半径自然淡没，没有边；星系自己的颜色从里到外由暖转冷"""
     h,w=X.shape; ca,sa=np.cos(az),np.sin(az)

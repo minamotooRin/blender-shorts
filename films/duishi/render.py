@@ -37,13 +37,16 @@ GPUS=a.gpu.split(',') if a.gpu else [None]
 if len(GPUS)>1: # 几个进程同时跑时平分处理器，免得互相抢
     for v in ('NUMBA_NUM_THREADS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','OPENCV_FOR_THREADS_NUM'): os.environ.setdefault(v,str(max(CORES//len(GPUS),2)))
 os.environ.setdefault('TI_SKIP_VERSION_CHECK','ON')
+from shortkit.paths import cache; CACHE=cache('duishi')
+def built(): # numba 编译好的代码存在缓存目录里，各个进程共用，省得每个镜头、每个进程都现编一遍。目录名是全部脚本的指纹：numba 自己只看函数所在的那个文件改没改，看不出它调用的别的文件改过
+    import hashlib; h=hashlib.sha1(); [h.update(p.read_bytes()) for d in (HERE/'shots',HERE/'sims',ROOT/'shortkit') for p in sorted(d.rglob('*.py'))]; return CACHE/'numba'/h.hexdigest()[:10]
+os.environ.setdefault('NUMBA_CACHE_DIR',str(built()))
 if a.gpu is not None: os.environ['SHORTS_GPU']='cpu' if a.gpu=='cpu' else 'gpu'; os.environ['CUDA_VISIBLE_DEVICES']='' if a.gpu=='cpu' else a.gpu
 from shortkit.stage import Film, Ctx, Inner
 import numpy as np
 F=Film(HERE); J=F.j; W,H=map(int,(a.res or f"{J['width']}x{J['height']}").split('x')); FPS=a.fps or J['fps']; OUT=Path(a.out); SPEC=f"{W}x{H}_{FPS:g}fps{'' if a.shutter==180 else f'_{a.shutter:g}deg'}"; FR=OUT/SPEC
 def run(script,args,env):
     e={**os.environ,**env,'PYTHONPATH':os.pathsep.join([str(ROOT),*shots(HERE),str(HERE/'sims')])}; print('>',script,*args,flush=True); subprocess.run([sys.executable,str(HERE/script),*args],check=True,env=e,cwd=CACHE)
-from shortkit.paths import cache; CACHE=cache('duishi')
 def stamp(k): # 脚本、参数或依赖改过，旧缓存就作废
     import hashlib; s=J['sims'][k]; h=hashlib.sha1(json.dumps([s['args'],s.get('env',{})],sort_keys=True).encode())
     for x in [s['script'],*s.get('deps',[])]: h.update((HERE/x).read_bytes())

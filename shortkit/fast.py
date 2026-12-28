@@ -123,7 +123,7 @@ def _absmean(lo,b):
         for j in range(lo.shape[1]): t+=abs(lo[i,j]-b[i,j])
         s+=t
     return s/lo.size
-@njit(fastmath=True,nogil=True,inline='always')
+@njit(fastmath=True,nogil=True,inline='always',cache=True)
 def _sm(a,b,x): t=min(max((x-a)/(b-a),0.),1.); return t*t*(3-2*t)
 @njit(fastmath=True,nogil=True,parallel=True,cache=True)
 def _nest(A,B,r,rq,lo,bl,dn,k,La,Lb,R,on,gone,soft,o):
