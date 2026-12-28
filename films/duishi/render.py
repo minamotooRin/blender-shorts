@@ -212,9 +212,10 @@ def plate(f):
         if p.exists() and not p.stat().st_size: raise RuntimeError(f'{p} 已在 --scrap 时清空；要重新合成，先删掉这一段的空文件，再渲一遍')
         im=grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32); im*=np.float32(2**lk['ev']); X.append((im,lk))
     im,g=blend(T,L,X); g=dict(g); g['ev']=0.; return im,g
-def passes(T,shutter=.2,step=.03): # 收尾放大的一格要叠前面哪几帧：[(画面宽的对数, 帧号), ...]
+OPEN=min(.2*a.shutter/180,1.)      # 收尾放大时快门开多少格：180 度时 .2 格
+def passes(T,shutter=OPEN,step=.03): # 收尾放大的一格要叠前面哪几帧：返回跨了多少个数量级、[(画面宽的对数, 帧号), ...]
     a,b=[np.log10(F.width(min(max(T+x*shutter/2/FPS,F.turn),F.seconds))) for x in (-1,1)]; d=a-b; n=int(np.clip(np.ceil(d/step),1,14)); return d,[(l,min(int(np.ceil(F.when(10**l)*FPS-.5)),int(round(F.turn*FPS))-1)) for l in (a-d*(j+.5)/n for j in range(n))]
-def rewind(T,shutter=.2,step=.03):
+def rewind(T,shutter=OPEN,step=.03):
     """收尾的极速放大：不另渲画面。把快门打开这段时间里经过的每个画面宽，都到前面拉远时的同一个宽度去取，叠在一起，就是真实的拖影。
     所以经过每一个尺度时看到的，就是拉远时那一刻的画面本身，明暗也一样，不另外调。
     shutter：快门开多少格；step：最多隔多少个数量级取一张。相邻两张之间，再各自沿半径匀开"""
@@ -254,7 +255,7 @@ def assemble(secs=5.,busy=None):
     busy：层帧还在渲时传入，返回真就再等；哪一小段的层帧齐了就先合哪一段（--stream）"""
     import hashlib; from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED; from multiprocessing import get_context
     N=int(round(F.seconds*FPS)); fs=[f for f in range(N) if inside(f)]; mp=OUT/f"{a.name}_{SPEC}{'_'+a.range+'s' if a.range else ''}.mp4"; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists() and RG is None]; back=lambda f:(f+.5)/FPS>=F.turn
-    T={f:[FR/k/f'{f:06d}.exr' for k,_ in F.layers((f+.5)/FPS) if F.key[k]['module']] for f in range(N)}; src={f:sorted({x for _,x in passes((f+.5)/FPS)[1]}) if back(f) else [f] for f in fs}; spare={x for f in fs if back(f) for x in src[f]}      # 收尾放大的每一格，要用到前面拉远时的好几帧
+    T={f:[FR/k/f'{f:06d}.exr' for k,_ in F.layers((f+.5)/FPS) if F.key[k]['module']] for f in range(N)}; src={f:sorted({x for _,x in passes((f+.5)/FPS)[2]}) if back(f) else [f] for f in fs}; spare={x for f in fs if back(f) for x in src[f]}      # 收尾放大的每一格，要用到前面拉远时的好几帧
     code=b''.join(x.read_bytes() for x in (Path(__file__),HERE/'film.json',*(ROOT/f'shortkit/{x}.py' for x in ('grade','fast','lens','stage'))))+repr((a.crf,a.encoder,[meta(q['module'])['LOOK'] for q in F.shots])).encode()
     n=max(int(round(secs*FPS)),1); D=OUT/'pieces'/mp.stem; D.mkdir(parents=True,exist_ok=True); P=[fs[i:i+n] for i in range(0,len(fs),n)]; need=[sorted({p for f in q for x in src[f] for p in T[x]}) for q in P]; M={}
     def name(i): h=hashlib.sha1(code+repr([p.stat().st_mtime_ns if p.exists() else 0 for p in need[i]]).encode()).hexdigest()[:12]; return D/f'{P[i][0]:06d}_{h}.mp4'

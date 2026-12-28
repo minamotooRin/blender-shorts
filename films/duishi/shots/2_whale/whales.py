@@ -278,7 +278,7 @@ class Whales(Shot):
         o=cv2.resize(np.stack([tau,sh,se],-1),(W,H),interpolation=cv2.INTER_LINEAR); out=out*(1-.45*(1-np.exp(-o[...,1:2]))); f=.94*(1-np.exp(-o[...,:1])); out=out*(1-f)+(C(.80,.92,1.06)*(.24+.88*o[...,2:3]))*f
         # 细水滴：比雾飞得直，落得也快
         nd=2600; bd=r.random(nd)**1.5*.5; a=d-bd; k=(a>0)&(a<1.25); sp=np.abs(r.normal(0,.20,nd))+.02; an=r.uniform(0,6.283,nd); vh=np.stack([np.cos(an),np.sin(an)],-1)*sp[:,None]; vv=6+6*r.random(nd); o=np.zeros((H,W,3),np.float32); px=fw/W
-        for e in (0.,.007,.014): a_=np.maximum(a-e,0); g=(1-np.exp(-1.5*a_))/1.5*vv; X=p[:2]+dr[:2]*g[:,None]+vh*g[:,None]+wind*.35*(a_**2)[:,None]-go*(a_-(1-np.exp(-2*a_))/2)[:,None]; c=(.10*np.exp(-a_*2.6)*r_par(nd))[:,None]*C(.92,1.,1.05)*(.012/px)**1.3; lens.stars(o,X[k,0]/px+W/2,H/2-X[k,1]/px,np.minimum(c[k],6).astype(np.float32),max(.55,.004/px))
+        for e in (0.,.007,.014): a_=np.maximum(a-e,0); g=(1-np.exp(-1.5*a_))/1.5*vv; X=p[:2]+dr[:2]*g[:,None]+vh*g[:,None]+wind*.35*(a_**2)[:,None]-go*(a_-(1-np.exp(-2*a_))/2)[:,None]; c=(.10*np.exp(-a_*2.6)*r_par(nd))[:,None]*C(.92,1.,1.05)*(.012/px)**1.3*max(W/1920,1.)**.7; lens.stars(o,X[k,0]/px+W/2,H/2-X[k,1]/px,np.minimum(c[k],6).astype(np.float32),max(.55*max(W/1920,1.),.004/px))
         return out+o
 r_par=lambda n:np.random.default_rng(77).pareto(2.2,n)
 @njit(parallel=True,fastmath=True,cache=True)

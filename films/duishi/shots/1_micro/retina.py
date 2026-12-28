@@ -5,7 +5,7 @@
 细到分辨不出的结构按面积平均并入下一级质感，不闪烁，也不靠虚焦收场。Fundus.draw(T,w) 也供鲸眼那一段使用。
 依据：视杆端面与切迹、反光膜的多边形细胞和暗点（毛细血管穿过反光膜处）、中央无血管区、血红蛋白吸收光谱；光子命中与电信号的亮度是转译。"""
 import os, numpy as np, cv2, taichi as ti
-from shortkit import lumen, lens; from shortkit.noise import Tex, fbm as nfbm; from shortkit.stage import Shot, Ctx, Inner; from shortkit.relief import *; from tissue import Tissue, KAPPA
+from shortkit import lumen, lens; from shortkit.noise import Tex, fbm as nfbm; from shortkit.stage import Shot, Ctx, Inner, detail; from shortkit.relief import *; from tissue import Tissue, KAPPA
 LOOK={'colour':[[0,{'ev':.9,'contrast':1.18,'sat':1.}],[3.,{'ev':.9,'contrast':1.18,'sat':1.1}]],'rods':[[0,{'ev':.9,'contrast':1.18,'sat':1.1}],[5.,{'ev':.9,'contrast':1.24,'sat':1.05}]],'neurons':[[0,{'ev':.9,'contrast':1.24,'sat':1.05}],[4.5,{'ev':.9,'contrast':1.24,'sat':.86}]],'capillaries':[[0,{'ev':.9,'contrast':1.24,'sat':.86}],[1.6,{'ev':.9,'contrast':1.24,'sat':.86}],[4.,{'ev':.9,'contrast':1.13,'sat':.97}]]}      # 开头与“信号级联”的收尾相同，末尾与鲸眼相同，中间反差略大；蓝绿色在血管一带最满，这里把饱和度压低一些
 SIMS={'neurons':{'script':'sims/neurons.py','args':['{cache}/neurons.npz'],'makes':'neurons.npz'},'capillaries':{'script':'sims/capillaries.py','args':['{cache}/capillaries.npz'],'makes':'capillaries.npz'}}
 OD=(13200.,-7000.)      # 视神经乳头：神经纤维和血管都朝它汇拢，它自己藏在瞳孔缘后面
@@ -137,7 +137,7 @@ class Fundus:
     """眼底。draw(T,w)：T 为全片秒数，w 为画面宽（米），返回 (H,W,3) 线性光；view(T,w) 返回还没有乘上照明的相对亮度"""
     def __init__(s,W,H,cache,film=None):
         import cascade; lumen.init(); s.core=Core(cache,film,W,H); fresh(); s.ca=ti.field(ti.f32,(5,1296,2304)); s.cb=ti.field(ti.f32,(7,1720,1720)); s.at={'a':None,'b':None}; s.cg=2**(cascade.LOOK['cascade'][-1][1]['ev']-.9); s.gl=Glow()
-        s.W,s.H,s.K=W,H,W/1920; s.Fl=ti.Vector.field(4,ti.f32,(H,W)); s.I4=ti.Vector.field(4,ti.f32,(H,W)); s.Ts=Tissue(W,H)
+        s.W,s.H,s.K,s.G=W,H,W/1920,detail(W); s.Fl=ti.Vector.field(4,ti.f32,(H,W)); s.I4=ti.Vector.field(4,ti.f32,(H,W)); s.Ts=Tissue(W,H)
         # 神经网：深处是树突和胞体，上面盖着一束束轴突，再上面是血管。正对着镜头的那一小块让开，镜头退过它们的高度时不会有东西贴着镜头扫过去
         d=np.load(cache/'neurons.npz'); G0,O0=d['seg'].astype(np.float32),d['soma'].astype(np.float32); g=np.random.default_rng(3); G=G0.copy(); O=O0.copy(); r=np.minimum(np.hypot(G[:,0],G[:,1]),np.hypot(G[:,4],G[:,5])); G=G[r>6]; G=fair(push(G,9.,45.),2,6,False); O=O[(O[:,3]>7.)&(np.hypot(O[:,0],O[:,1])>6)]; O[:,:4]=push(O[:,:4],9.,45.)
         n=int(max(G[:,10].max(),O[:,5].max()))+1; s.nn=n; t=np.full((n,2),999.,np.float32); r=np.hypot(G[:,0],G[:,1])
@@ -193,23 +193,23 @@ class Fundus:
         n=v2(noise3(v3(q*.055,z*.05),104),noise3(v3(q*.055+7.,z*.05),105)); w=v2(noise3(v3(q*.09,T*.22),106),noise3(v3(q*.09+3.,T*.22),107)); return -z*(.10*n+.012*w)+ss(2.,16.,q.norm())*(1.5*v2(noise2(q*.055,110),noise2(q*.055+9.,111))+.5*v2(noise2(q*.17,112),noise2(q*.17+9.,113)))      # 后一项让拼图不成行
     @ti.func
     def cap(s,q,d,h,k,em,px,T,w,hit0,z): # 端面的颜色：膜盘、它的薄膜干涉色、从下面顺着视杆透上来的光
-        r=d.norm(); fi=lod(px,.34); rp=q.norm(); rp+=ss(.20,.45,rp)*(.10*noise3(v3(q*3.1,1.7),64)+.05*noise3(v3(q*8.,1.7),65)); far=ss(1.6,7.,w); m=ti.max(ss(.185,1.08,rp),.85*far); L=v3(-.80,.50,.36).normalized(); Hv=(L+v3(0.,0.,1.)).normalized()
+        r=d.norm(); fi=lod(px*s.G,.34); rp=q.norm(); rp+=ss(.20,.45,rp)*(.10*noise3(v3(q*3.1,1.7),64)+.05*noise3(v3(q*8.,1.7),65)); far=ss(1.6,7.,w); m=ti.max(ss(.185,1.08,rp),.85*far); L=v3(-.80,.50,.36).normalized(); Hv=(L+v3(0.,0.,1.)).normalized()
         e=.80-r; g=d/(r+1e-5)
         if fi>0.: # 膜盘的轮廓和切迹
             e1=disc_sd(d,h,T); u=.008+.3*px; gx=disc_sd(d+v2(u,0.),h,T)-e1; gy=disc_sd(d+v2(0.,u),h,T)-e1; gg=-v2(gx,gy)/u; e=mix(e,e1,fi); g=mix(g,gg/(gg.norm()+.2),fi)
-        inn=ss(-.004-.6*px,.004+.6*px,e); bev=ti.exp(-ti.max(e,0.)/.045)*inn+(1-inn)*(ti.exp(-ti.max(em,0.)/.05)+.35*ti.exp(-ti.max(-e,0.)/.03)*-1.); und=v2(noise3(v3(q*1.7,T*.35),51),noise3(v3(q*1.7+5.,T*.35),52)); fine=v2(noise3(v3(q*17.,h*9.),53),noise3(v3(q*17.+3.,h*9.),54))*lod(px,.06)
+        inn=ss(-.004-.6*px,.004+.6*px,e); bev=ti.exp(-ti.max(e,0.)/.045)*inn+(1-inn)*(ti.exp(-ti.max(em,0.)/.05)+.35*ti.exp(-ti.max(-e,0.)/.03)*-1.); und=v2(noise3(v3(q*1.7,T*.35),51),noise3(v3(q*1.7+5.,T*.35),52)); fine=v2(noise3(v3(q*17.,h*9.),53),noise3(v3(q*17.+3.,h*9.),54))*lod(px*s.G,.06)
         n=v3(g*.9*bev+.10*und+.10*fine,1.).normalized(); dif=sat((n.dot(L)+.22)/1.22); tx=mix(.05,s.tex(q,d,h,px)*s.cg,ss(-.03,0.,e));  raft=sat(tx*2.6)
         sh=1.; 
         if w>1.4: # 旁边更高的视杆投下的影子：沿着侧光的方向看过去几步
             for i in range(5): t=.9+1.15*i; qs=q+v2(-.848,.530)*t; c=hexcell(qs/2.,40,.46); dd=v2(c[0],c[1])*2.; tp=s.top(qs-dd,c[3]); sh=ti.min(sh,1-ss(-.25,.9,(tp-z-t*.38))*ss(1.1,.8,dd.norm())*ss(1.4,5.,w))
         # 薄膜叠层的干涉色
         g2=v2(noise3(v3(q*1.15+2.,T*.10),71)+.45*noise3(v3(q*2.9,T*.15),73),noise3(v3(q*1.15+9.,T*.10),72)+.45*noise3(v3(q*2.9+4.,T*.15),74)); nm=v3(n[0]*.55+g2[0]*.42,n[1]*.55+g2[1]*.42,1.).normalized(); ch=ti.max(nm.dot(Hv),0.); lam=v3(.612,.549,.465)
-        t_=.232+.070*noise3(v3(q*.70+3.,T*.08),61)+.036*noise3(v3(q*1.9,T*.13),62)+.016*fbm3(v3(q*8.,T*.2),63,3)*lod(px,.12)+.030*r+.24*(ch-.86)+.09*(h-.5); f=v3(0.)
+        t_=.232+.070*noise3(v3(q*.70+3.,T*.08),61)+.036*noise3(v3(q*1.9,T*.13),62)+.016*fbm3(v3(q*8.,T*.2),63,3)*lod(px*s.G,.12)+.030*r+.24*(ch-.86)+.09*(h-.5); f=v3(0.)
         for a in ti.static(range(3)): x=.5+.5*ti.cos(6.2831853*2.*t_/lam[a]); f[a]=x*x*(.35+.65*x)+.06
         lu=f.dot(v3(.3,.55,.15)); f=mix(v3(lu*.8+.08),f*.9+.05,.62)
         # 每根视杆是一根光导纤维，反光膜的光从里面透出来
         me=1. if (q-d).norm()<.1 else 0.; hue=rnd2(k,8,8)-.5; amp=mix(.16+1.5*rnd2(k,7,8)**2.4,.62,me)*(1+.05*ti.sin(T*1.3+h*60.)+.03*ti.sin(T*2.3+h*200.)); th=hit0+.4+2.3*rnd2(k,2,31); on=1. if (rnd2(k,1,31)<.045 or me>.5) else 0.; th=mix(th,hit0,me); dt=T-th; amp*=1-.55*on*ss(0.,1.3,dt)*(1-.80*ss(1.8,4.6,dt))      # 被光子击中：慢慢暗下去，再慢慢回来
-        off=.12*v2(rnd2(k,11,8)-.5,rnd2(k,12,8)-.5); q2=(d-off).norm()/.93; spk=1+.34*noise3(v3(d*3.4,h*77.+T*.25),117)*lod(px,.30)+.18*noise3(v3(d*9.,h*40.),115)*lod(px,.11); w1=rnd2(k,13,8)**2.2*.9*(1-me); ax=rnd2(k,14,8)*3.1416+T*.05; x1=(d[0]*ti.cos(ax)+d[1]*ti.sin(ax))/.93; sg=.42+.22*rnd2(k,15,8)
+        off=.12*v2(rnd2(k,11,8)-.5,rnd2(k,12,8)-.5); q2=(d-off).norm()/.93; spk=1+.34*noise3(v3(d*3.4,h*77.+T*.25),117)*lod(px*s.G,.30)+.18*noise3(v3(d*9.,h*40.),115)*lod(px*s.G,.11); w1=rnd2(k,13,8)**2.2*.9*(1-me); ax=rnd2(k,14,8)*3.1416+T*.05; x1=(d[0]*ti.cos(ax)+d[1]*ti.sin(ax))/.93; sg=.42+.22*rnd2(k,15,8)
         mode=(mix(ti.exp(-(q2/sg)**2)*(.36/(sg*sg)),(x1*x1*3.6+.10)*ti.exp(-(q2/.52)**2)*1.9,w1)*.98+.22*ti.exp(-((q2-.72)/.24)**2)*(.6+.8*rnd2(k,9,8)))*spk; det=1-.45*(1-inn)+fi*.45*(raft-.45)*inn
         KL=v3(KF[0],KF[1],KF[2]); tc=mix(v3(1.),v3(1+1.1*hue,1+.10*hue,1-.6*hue),.6); C=KL*tc*(mode*amp*.92+.05)*det*m
         key=mix(v3(1.),v3(1.06,.86,.60),m); rose=mix(v3(1.),v3(.92,.62,.60),m*(1-.5*raft))      # 侧光偏暖；没见过强光的视紫红质本来是淡淡的玫瑰色
@@ -218,7 +218,7 @@ class Fundus:
         return C
     @ti.func
     def pool(s,p,w,D): # 从下面透上来的光不是平的：脉络膜的血管和色素在反光膜背后，亮处一片一片的，暗处沉成深蓝。看得见整个眼底以后，明暗交给瞳孔里那团光自己的样子
-        k=ss(70.,260.,w)*(1-ss(1100.,5600.,w)); a=.5+.5*fbm2l(p/520.+.35*v2(noise2(p/300.,121),noise2(p/300.+4.,122)),123,w/s.W/520.,3,.55); b=sat(a*1.45-.20); b=b*b*(3-2*b); g=ss(-.25,.45,noise2(p/900.+3.,124)+.4*noise2(p/330.,125)); return mix(v3(1.),mix(v3(.07,.12,.18),mix(v3(1.05,1.25,1.30),v3(2.5,1.42,.80),g*.75),b),k)      # 反光膜的颜色本来就不匀：有的地方偏蓝，有的地方偏金绿
+        k=ss(70.,260.,w)*(1-ss(1100.,5600.,w)); a=.5+.5*fbm2l(p/520.+.35*v2(noise2(p/300.,121),noise2(p/300.+4.,122)),123,w/s.W*s.G/520.,3,.55); b=sat(a*1.45-.20); b=b*b*(3-2*b); g=ss(-.25,.45,noise2(p/900.+3.,124)+.4*noise2(p/330.,125)); return mix(v3(1.),mix(v3(.07,.12,.18),mix(v3(1.05,1.25,1.30),v3(2.5,1.42,.80),g*.75),b),k)      # 反光膜的颜色本来就不匀：有的地方偏蓝，有的地方偏金绿
     @ti.func
     def bed(s,p,px,w): # 视杆细到分不清以后，看到的是反光膜本身：一块块多边形的细胞，里面嵌着细小的晶体，零星闪光
         k=1-ss(2600.,5600.,w); c=tapetum(p,px); c=mix(c,ti.max(v3(1.)+(c-1.)*1.75,v3(.05)),k); v=worley2(p/7.5,155,1.); g=lod(px,5.)*k*ti.pow(v[2],26.)*ti.exp(-(v[0]/.30)**2)*(1+.5*noise2(p/40.,156)); return v3(KT[0],KT[1],KT[2])*(c+g*v3(1.3,1.3,1.05))
@@ -226,7 +226,7 @@ class Fundus:
     def forest(s,off:ti.template(),out:ti.template(),T:ti.f32,w:ti.f32,hit0:ti.f32,n:ti.i32,gain:ti.f32): # 从针孔看下去，每条视线在一根根视杆之间往下走，直到碰上端面、侧壁或最底下的反光膜。out：颜色与高度
         D=KAPPA*w; KL=v3(KF[0],KF[1],KF[2]); KM=v3(KT[0],KT[1],KT[2])
         for y,x in out:
-            px=w/s.W; A=v4(0.); o=v2(off[y,x][0],off[y,x][1]); lc=lod(px,1.6); sp=ss(40.,66.,w)      # sp：从一点取样换到四点取样时，四个点从正中慢慢散开，换的那一帧画面不变
+            px=w/s.W; A=v4(0.); o=v2(off[y,x][0],off[y,x][1]); lc=lod(px*s.G,1.6); sp=ss(40.,66.,w)      # sp：从一点取样换到四点取样时，四个点从正中慢慢散开，换的那一帧画面不变
             for a in range(n*n):
                 p0=v2((x+.5+((a%n+.5)/n-.5)*sp-s.W*.5)*px,(s.H*.5-y-.5-((a//n+.5)/n-.5)*sp)*px)+o; tan=p0.norm()/D+1e-4; z=ti.min(1.7+5.*ss(9.,70.,p0.norm()*1.1),.72*D) if lc>0. else 0.; C=v3(0.); fog=0.; q=p0; hit=0; z1=0.; d=v2(0.); h=0.; k=0; em=0.; tp=0.; r=0.
                 if lc>0.:
@@ -248,13 +248,13 @@ class Fundus:
                     z1=z; dp=ti.exp(-fog*.10)
                     if hit==1: C=s.cap(q,d,h,k,em,px,T,w,hit0,z)
                     elif hit==2: # 侧壁：叠着上千层膜盘，横着一道道细纹；光从里面透出来，越深越暗
-                        t=tp-z; nr=d/(r+1e-5); V=-p0/(p0.norm()+1e-5); li=sat(nr.dot(v2(-.848,.530))*.9+.1); rb=.5+.5*ti.cos(6.2831853*(z/.115+.6*noise3(v3(q*2.,z*3.),108))); rb=mix(.5,rb,sat(1.6-px/(.115*tan+1e-4)*3.2)); big=.5+.5*noise3(v3(h*50.,0.,z*1.4),109); am=.30+1.1*rnd2(k,7,8)**2.
+                        t=tp-z; nr=d/(r+1e-5); V=-p0/(p0.norm()+1e-5); li=sat(nr.dot(v2(-.848,.530))*.9+.1); rb=.5+.5*ti.cos(6.2831853*(z/.115+.6*noise3(v3(q*2.,z*3.),108))); rb=mix(.5,rb,sat(1.6-px*s.G/(.115*tan+1e-4)*3.2)); big=.5+.5*noise3(v3(h*50.,0.,z*1.4),109); am=.30+1.1*rnd2(k,7,8)**2.
                         C=(KL*v3(1.30,.74,.80)*(.035+.75*am*ti.exp(-t*.42))*(.55+.55*rb+.35*big)*.62+v3(1.06,.78,.48)*li*ti.exp(-t*.60)*(.16+.16*rb))*ss(.4,1.6,q.norm()*ss(1.2,3.5,w)+.0)
                     else: C=KM*.10
                     C=C*dp+KM*v3(.55,1.,1.05)*(1-dp)*.085*ss(1.2,4.,w)      # 视杆之间的基质：略微浑浊的一层水光
                     C*=gain
-                    if lc<1.: C=C*lc+(1-lc)*s.bed(p0,px,w); z1*=lc
-                else: C=s.bed(p0,px,w)
+                    if lc<1.: C=C*lc+(1-lc)*s.bed(p0,px*s.G,w); z1*=lc
+                else: C=s.bed(p0,px*s.G,w)
                 C*=s.pool(p0,w,D)*(mix(1.,s.Ts.shadow(p0),.86*(1-.85*ss(1300.,5600.,w))) if w>32. else 1.)
                 A+=v4(C[0],C[1],C[2],z1)
             out[y,x]=A/(n*n)
@@ -263,7 +263,7 @@ class Fundus:
     def sheen(s,w:ti.f32,a:ti.template(),V:ti.template(),pool:ti.f32,vg:ti.f32,ex:v3): # 神经纤维层：轴突细到看不见以后，合成一片丝绸般的光泽，朝视盘汇拢，盖在最上面薄薄一层
         O=v2(OD[0],OD[1])
         for i,j in a:
-            px=w/s.W; p=v2((j+.5)*px-w*.5,(s.H*.5-i-.5)*px); o=p-O; ro=o.norm(); an=ti.atan2(o[1],-o[0]); an+=.10*ti.sin(an*2.2)*ss(16000.,9000.,ro)+.004*noise2(p/800.,165); f=fbm2l(v2(an*330.,ro/1500.),136,px/48.,5,.62); g=fbm2l(p/700.,166,px/700.,3); far=ss(260.,2400.,w); k=(.55+.35*g)*ss(.3,40.,p.norm())*far; c=v3(a[i,j][0],a[i,j][1],a[i,j][2]); y=sat(V[i,j][1]*1.2); k*=.45+.55*y
+            px=w/s.W; p=v2((j+.5)*px-w*.5,(s.H*.5-i-.5)*px); o=p-O; ro=o.norm(); an=ti.atan2(o[1],-o[0]); an+=.10*ti.sin(an*2.2)*ss(16000.,9000.,ro)+.004*noise2(p/800.,165); f=fbm2l(v2(an*330.,ro/1500.),136,px*s.G/48.,5,.62); g=fbm2l(p/700.,166,px*s.G/700.,3); far=ss(260.,2400.,w); k=(.55+.35*g)*ss(.3,40.,p.norm())*far; c=v3(a[i,j][0],a[i,j][1],a[i,j][2]); y=sat(V[i,j][1]*1.2); k*=.45+.55*y
             c=c*(1-.20*k)+v3(.018,.036,.034)*k*(1.+.80*f*(.12+.88*y)*ss(20.,300.,p.norm())); u=p/w; c*=ex*(1.06-vg*u.dot(u)); a[i,j]=v4(c[0],c[1],c[2],0.)
     def nerve(s,T,u): # 神经和血管：近大远小的圆头圆柱。快要贴到镜头上的部分化没；细到不足一个像素的加宽、变淡，总量不变
         D=KAPPA*u; px=u/s.W; P=[]; Q=[]; h=u*.28125; v,F=beat(T)

@@ -3,7 +3,7 @@
 越靠边越薄，逆光从薄处漏出来，自然就是一圈亮边；越往里越浓，看得见原子核、主链这些更密的芯。布光照暗场摄影的办法：一盏低低的侧光，一盏从背后斜射的强光，其余全是黑的。
 几何是一串圆头圆柱（一颗原子就是两端重合的圆柱），同一种材质之间柔和地融在一起；视线都是竖直的，近大远小在进来之前就乘进坐标里，所以按图块分好名单以后每个像素只看很少几个物体。
 景深：视线上的光按离焦的远近分进几层，各层按各自的弥散圆化开再归一，亮点会变成真正的光斑。没有随机采样，帧间稳定。长度单位纳米。"""
-import numpy as np, taichi as ti; from shortkit import lens
+import numpy as np, taichi as ti; from shortkit import lens; from shortkit.stage import detail
 from shortkit.tix import *; from shortkit.silver import n3
 LS=np.array([-.80,.50,.36]); LS/=np.linalg.norm(LS)      # 侧光：左上方，压得很低
 LB=np.array([.46,-.40,-.80]); LB/=np.linalg.norm(LB)      # 逆光：从右下方的背后射过来
@@ -12,7 +12,7 @@ NS=7      # 景深分几层
 @ti.data_oriented
 class Gel:
     def __init__(s,W,H,q=1.):
-        s.W,s.H=W,H; g=int(np.clip(W/9,72,176)*q); s.gn=(g,int(g*max(.60,H/W+.04)),56); f3=lambda n:ti.field(ti.f32,n); s.D,s.Ts,s.Tb,s.Am=[f3(s.gn) for _ in range(4)]
+        s.W,s.H,s.G=W,H,detail(W); g=int(np.clip(W/9,72,176)*q); s.gn=(g,int(g*max(.60,H/W+.04)),56); f3=lambda n:ti.field(ti.f32,n); s.D,s.Ts,s.Tb,s.Am=[f3(s.gn) for _ in range(4)]
         s.M=ti.field(ti.f32,(NM,8)); s.q=ti.field(ti.f32,40); s.S=ti.Vector.field(4,ti.f32,(NS,H,W)); s.t1=ti.Vector.field(4,ti.f32,(H,W)); s.t2=ti.Vector.field(4,ti.f32,(H,W)); s.Nn=ti.Vector.field(4,ti.f32,(H,W)); s.Hm=ti.Vector.field(4,ti.f32,(H,W)); s.half=[(ti.Vector.field(4,ti.f32,(H//k,W//k)),ti.Vector.field(4,ti.f32,(H//k,W//k))) for k in (2,4)]; s.Fg=ti.Vector.field(4,ti.f32,(NS,s.gn[0],s.gn[1]))
     # ---------- 名单 ----------
     def tiles(s,P,mg): # 每个图块里有谁。画幅四边各多留一截，画外的东西也要挡光。返回 (名单, 每块的起点, 每块的最高最低处)
@@ -55,7 +55,7 @@ class Gel:
     def rough(s,p,px): # 表面极轻的起伏，只推法线不改外形：让高光碎成水光，而不是塑料那种整片的亮斑
         r=v3(0.); f=s.q[16]; a=1.
         for o in range(4):
-            g=sat(1.6-px*f*3.)
+            g=sat(1.6-px*s.G*f*3.)
             if g>0.: u=turn(p*f,o)+3.7*o; u[2]+=s.q[17]*(1+.4*o); r+=a*g*v3(n3(u,21+o),n3(u+9.1,31+o),n3(u+17.3,41+o))
             f*=2.1; a*=.62
         return r
