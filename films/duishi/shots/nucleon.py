@@ -53,8 +53,8 @@ class Matter:
         if q<2.7:
             c=d/l; u=v3(-c[1],c[0],1e-5).normalized(); v=c.cross(u); x=k*A4[3]+B4[3]; T=s.P[2]*2.; b=1-ss(1.6,2.7,q); en=ti.min(1.,ti.min(k*l,l-k*l)/.10)*b; sd=s.SP[j][1]*7.3
             wb=u*(.060*n3(v3(x*4.2,T*.9,sd),61)+.022*n3(v3(x*11.,T*1.6,sd+3.),62))+v*(.045*n3(v3(x*4.2,T*.8,sd+9.),63)); h=ti.round(nk*.5); e=(1-k)*l/.085; e0=k*l/.085+ti.select(j==NS-3,0.,9.)
-            q=(Q-d*k-wb*en).norm()/(R*(1+.36*n3(v3(x*6.5,T*1.1,sd*.7),64)*en+.24*b*(ti.exp(-e*e)+ti.exp(-e0*e0)))*(1-ti.abs(nk-h*2)*ti.exp(-((k-.5-h*.5)/ti.select(ti.abs(nk)<1.,.14,.26))**2)*b))   # 两端钉住，管身起伏；夸克处鼓起一团；快断时中间收细
-            if q<1.5: m=s.SP[j][2]; o=s.grain(v3(x+Q.dot(c)-k*l,Q.dot(u),Q.dot(v)),s.SP[j][1],q,m,pw,ss(-.55,.35,ti.max(Q.dot(c)-l,-Q.dot(c))/R))*(.55+.45*m)
+            q=(Q-d*k-wb*en).norm()/(R*(1+.36*n3(v3(x*6.5,T*1.1,sd*.7),64)*en)*(1-.66*ti.max(ti.exp(-(.55*e)**2),ti.exp(-(.55*e0)**2)))*(1-ti.abs(nk-h*2)*ti.exp(-((k-.5-h*.5)/ti.select(ti.abs(nk)<1.,.14,.26))**2)*b))   # 两端钉住，管身起伏；越靠近夸克越细，最后散成一缕，没有圆头；快断时中间收细
+            if q<1.5: m=s.SP[j][2]; o=s.grain(v3(x+Q.dot(c)-k*l,Q.dot(u),Q.dot(v)),s.SP[j][1],q,m,pw,ss(-.55,.35,ti.max(Q.dot(c)-l,-Q.dot(c))/R))*(.55+.45*m)*(1-.72*ti.max(ti.exp(-(.75*e)**2),ti.exp(-(.75*e0)**2)))
         return v2(q,o)
     @ti.func
     def calm(s,D): return (1-ti.exp(-D*D*D*.20))*(1+.6*ti.exp(-((D-2.1)/.40)**2))   # 管子把涨落排开：芯外一圈安静，再往外堆起一道边

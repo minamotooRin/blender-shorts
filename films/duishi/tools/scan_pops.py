@@ -36,7 +36,7 @@ class Scan:
         if s.I and next(reversed(s.I))!=f-1: s.flush(); s.reset()
         s.I[f]=im.astype(np.float32); s.P[f]=[small(s.I[f],k) for k,_ in LV]
         for g in GAPS:
-            if f-g not in s.I or g>1 and s.wid(f)/s.wid(f-g)>1.35: continue      # 拉得太快时，几帧以前的画面放不到这一帧上比
+            if f-g not in s.I or g>1 and s.wid(f)/s.wid(f-g)>1.35 or s.wid(f)/s.wid(f-g)<.74: continue      # 拉得太快时，几帧以前的画面放不到这一帧上比；收尾放大得更快，画面都是拖影，用的又是前面查过的画面，也跳过
             D=s.I[f]-warp(s.I[f-g],s.wid(f)/s.wid(f-g)); m=int(D.shape[1]*.013)+1; D[:m]=D[-m:]=np.nan; D[:,:m]=D[:,-m:]=np.nan; s.D[g,f]=[small(D,k) for k,_ in LV]      # 最外一圈不算：那里是正在进画面的东西，变焦模糊也取不到画外
         s.keepers(f-NS); s.judge(f-NA)
         for q in [q for q in s.I if q<f-NA-2*NB]: s.I.pop(q); s.P.pop(q)
@@ -82,7 +82,7 @@ class Scan:
                 return
         s.crop(H); s.hits.append(H); T=sorted([o for o in s.hits if o['gap']==G],key=lambda o:-o['z'])[s.keep:]; [o.pop('img',None) for o in T]      # 只给最强的几十处留小图
     def moved(s,f,G,l,b): # 把前一帧的同一处挪一挪再比：挪一下就对得上，说明只是东西在动（蛋白互相滑过、鲸摆鳍），不是凭空出现。返回 剩下的差 ÷ 不挪时的差
-        k=s.wid(f)/s.wid(f-G); h,w=s.I[f].shape[:2]; e=.5-.5/k; x0,y0=int(w*(e+.012))+1,int(h*e+w*.012)+1; x1,y1=w-x0,h-y0      # 前一帧里有的那一片，画外的不参加
+        k=s.wid(f)/s.wid(f-G); h,w=s.I[f].shape[:2]; e=max(.5-.5/k,0.); x0,y0=int(w*(e+.012))+1,int(h*e+w*.012)+1; x1,y1=w-x0,h-y0      # 前一帧里有的那一片，画外的不参加
         r=int(w*(.02 if G==1 else .045)); m=int(w*.01); x0,x1=max(x0,int(b[0]*w)-m-r),min(x1,int(b[2]*w)+m+r); y0,y1=max(y0,int(b[1]*h)-m-r),min(y1,int(b[3]*h)+m+r)
         if x1-x0<6 or y1-y0<6: return 1.
         q=lambda a:cv2.GaussianBlur(np.nan_to_num(a.mean(-1)).astype(np.float32),(0,0),.5*LV[l][0]*w/960); A,B,A0=q(warp(s.I[f-G],k,(x0,y0,x1,y1))),q(s.I[f][y0:y1,x0:x1]),q(s.I[f-G][y0:y1,x0:x1]); H,W=B.shape; c0,c1=[int(np.clip(b[i]*w-x0+d,0,W)) for i,d in ((0,-m),(2,m))]; d0,d1=[int(np.clip(b[i]*h-y0+d,0,H)) for i,d in ((1,-m),(3,m))]

@@ -4,7 +4,7 @@
 
 | 短片 | 内容 | 状态 |
 | --- | --- | --- |
-| [对视](films/duishi/) | 从普朗克尺度一路拉远到整个可观测宇宙，4 分 30 秒，1080p，30 帧 | 按“严格单向变焦”重编，正在核对预览 |
+| [对视](films/duishi/) | 从普朗克尺度一路拉远到整个可观测宇宙，再极速放大回第一帧，5 分钟，1080p，30 帧 | 五分钟版的代码已完成，正在渲染 |
 
 ## 目录
 
@@ -21,7 +21,7 @@ shortkit/           公用工具
   stage.py          时间轴与镜头接口
   grade.py          统一成像：曝光、光晕、颗粒、胶片曲线
 films/<片名>/
-  film.json         唯一时间表：每段的起止帧和画面宽度
+  film.json         唯一时间表：变焦曲线，每段的画面宽度和起止帧
   render.py         统一入口
   shots/            每段一个脚本
   sims/             引力、气体等模拟
@@ -36,7 +36,7 @@ films/<片名>/
 python -m pip install -r requirements.txt
 python films/duishi/render.py --list                              # 全部镜头、起止时间和帧号
 python films/duishi/render.py --prepare                           # 下载数据、跑模拟，只需一次
-python films/duishi/render.py --peek jupiter@3.5 --res 960x540    # 看某段第 3.5 秒的一张图
+python films/duishi/render.py --peek whales@2.5 --res 960x540    # 看某段第 3.5 秒的一张图
 ```
 
 `--gpu` 写要用哪几块显卡，每块一个进程，自动分帧。中断后重跑同一条命令就接着渲：
