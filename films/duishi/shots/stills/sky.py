@@ -1,6 +1,6 @@
 """小笠原 2027-04-14 22:54 的夜空。北银极在天顶，所以高度角=银纬，方位沿地平线=银经，银河绕地平线一圈。
 生成等距柱状贴图：X=银经, Y=银纬(-90..90)。"""
-import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
+import sys, os; from pathlib import Path; D=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=shots(D)
 import numpy as np
 from shortkit.noise import *
 def make(w=4096,seed=1,stars=True):

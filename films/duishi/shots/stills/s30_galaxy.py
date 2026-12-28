@@ -1,7 +1,7 @@
 """第 30 段 银河正面。恒星盘、棒和气体都来自 galaxy_live.py 的动力学模拟；这里只负责发光与消光。
 年老恒星偏金，刚诞生的星团偏蓝白，电离氢区发洋红，尘埃吃掉蓝光后剩下红褐。背景里的点是银晕恒星、球状星团和远方星系。
 用法 python s30_galaxy.py 模拟.npz 输出.exr 宽 高 [画面宽kpc]"""
-import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
+import sys, os; from pathlib import Path; D=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=shots(D)
 import numpy as np, cv2; from shortkit import lumen; from shortkit.noise import *; from scipy.ndimage import map_coordinates, gaussian_filter
 z=np.load(sys.argv[1]); OUT,W,H=sys.argv[2],int(sys.argv[3]),int(sys.argv[4]); FW=float(sys.argv[5]) if len(sys.argv)>5 else 40.; e=lambda k,v:float(os.environ.get(k,v))
 d,age,L,star,LS=z['d'],z['age'],float(z['L']),z['star'],float(z['LS']); n=d.shape[0]; ns=star.shape[0]; w,h=W,H; px=W/FW; K=W/1920; rng=np.random.default_rng(5); T=Tex(1024,8,8); C=lambda *a:np.array(a,np.float32)

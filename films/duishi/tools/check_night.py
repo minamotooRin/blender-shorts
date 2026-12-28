@@ -7,7 +7,7 @@
 import argparse, os, sys
 from datetime import datetime
 import numpy as np
-HERE=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path[:0]=[os.path.dirname(os.path.dirname(HERE)),HERE,os.path.join(HERE,'shots')]
+HERE=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path[:0]=[os.path.dirname(os.path.dirname(HERE)),HERE]; from shortkit.paths import shots; sys.path[1:1]=shots(HERE)
 os.environ.setdefault('TI_SKIP_VERSION_CHECK','ON')
 from shortkit.stage import Film, Ctx, Inner; import earth
 def subsolar(y,m,d,ut): # 太阳直下点（纬度、经度，度）

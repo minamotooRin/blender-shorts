@@ -11,10 +11,12 @@
   {"name": "真空", "scale": "10⁻³³ – 10⁻¹⁸ 米", "refs": [
     "ZEUS Collaboration.  Limits on the Effective Quark Radius from Inclusive ep Scattering at HERA.  Phys. Lett. B 757, 468 (2016)"],
    "note": "这里没有已知的结构，不等于已经证明是空的。"},
-  {"name": "质子内部", "scale": "10⁻¹⁸ – 10⁻¹⁵ 米", "refs": [
+  {"name": "夸克与质子、中子", "scale": "10⁻¹⁸ – 10⁻¹⁵ 米", "refs": [
     "Bissey, F., et al.  Gluon Flux-Tube Distribution and Linear Confinement in Baryons.  Phys. Rev. D 76, 114512 (2007)",
-    "Bali, G. S., et al.  Observation of String Breaking in QCD.  Phys. Rev. D 71, 114513 (2005)"],
-   "note": "依据是静止重夸克的格点计算；真实质子里的夸克在飞快运动，没有一个静止的 Y。"},
+    "Bali, G. S., et al.  Observation of String Breaking in QCD.  Phys. Rev. D 71, 114513 (2005)",
+    "Kelly, J. J.  Simple Parametrization of Nucleon Form Factors.  Phys. Rev. C 70, 068202 (2004)",
+    "Atac, H., et al.  Measurement of the Neutron Charge Radius and the Role of Its Constituents.  Nat. Commun. 12, 1759 (2021)"],
+   "note": "夸克没有测出过大小，亮尖是场线收拢的地方，不是夸克的样子。场的形状依据静止重夸克的格点计算，真实的夸克在飞快运动。薄雾取自实测的电荷分布：质子里外都为正，中子里正外负；这是静止系里的读法。"},
   {"name": "碳原子核", "scale": "10⁻¹⁵ – 10⁻¹⁴ 米", "refs": [
     "Epelbaum, E., et al.  Structure and Rotations of the Hoyle State.  Phys. Rev. Lett. 109, 252501 (2012)",
     "Shen, S., et al.  Emergent Geometry and Duality in the Carbon Nucleus.  Nat. Commun. 14, 2777 (2023)"],

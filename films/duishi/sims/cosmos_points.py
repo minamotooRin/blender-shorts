@@ -21,6 +21,8 @@ def layers(x,y,z,T,B): # 真实的两层各取多厚：T 是长城那一层的�
     r=np.sqrt(x*x+y*y); a=(1-ss(26.,38.,abs(z+4.)))*(1-ss(80.,150.,r))*ss(34.,62.,np.sqrt((x-B[0])**2+(y-B[1]-6.)**2)); h=look(T[1],x,y); return max(a,1-ss(h-3.,h+4.,abs(z-look(T[0],x,y))))
 def tables(): # 长城附近取得厚一些：它是一张有起伏的面，薄了会缺一块
     g=(np.arange(GN)-GN//2)*GC_; x,y=np.meshgrid(g,g,indexing='ij'); e=1/(1+np.exp((np.abs(x-22)-108)/10))/(1+np.exp((np.abs(y-9-.10*x)-44)/9)); return np.stack([nearby.deep(x,y),14+15*e]).astype(np.float64)
+@njit(fastmath=True)
+def many(r): return 6.*min(1.,max((62./max(r,1.))**1.58,1/6.))      # 碗底正中镜头凑得近，每个粒子多插几个点；往外平滑减少，不能分档，否则档的边界看得见一圈
 def copies(M,c0,L,R,Z):
     k=int(np.ceil((R*1.5+L)/L))+1; g=np.arange(-k,k+1); a=np.stack(np.meshgrid(g,g,g,indexing='ij'),-1).reshape(-1,3); q=((a+.5)*L-c0)@M.T; h=np.abs(M).sum(1)*L/2; ok=(np.abs(q[:,0])<R+h[0])&(np.abs(q[:,1])<R+h[1])&(np.abs(q[:,2])<Z+h[2]); return (a[ok]*L).astype(np.float32)
 @njit(parallel=True)   # 不开 fastmath：开了会让长城附近的点整片丢失
@@ -35,9 +37,10 @@ def pick(pos,dens,N,L,M,c0,cp,g,H,off,ring,nc,cap,own,T,B):
                 if w<(-44. if own else -H-4) or w>(250. if own else H+4): continue
                 u=M[0,0]*x+M[0,1]*y+M[0,2]*z; v=M[1,0]*x+M[1,1]*y+M[1,2]*z; r=np.sqrt(u*u+v*v)
                 if r>ro: continue
-                a=i//(N*N); b=i//N%N; c=i%N; nk=nc
-                if own: r_=r; nk=nc*6 if r_<62 else nc*2 if r_<125 else nc
+                a=i//(N*N); b=i//N%N; c=i%N; nk=nc; fr=1.
+                if own: mm=nc*many(r); nk=int(np.ceil(mm)); fr=mm-(nk-1)
                 for k in range(nk):
+                    if k==nk-1 and fr<1. and h3(i*131+k,10)>fr: continue
                     f0=h3(i*131+k,1); f1=h3(i*131+k,2); f2=h3(i*131+k,3); sx=sy=sz=sl=0.
                     for e in range(8):
                         da,db,dc=e>>2,(e>>1)&1,e&1; j=((a+da)%N)*N*N+((b+db)%N)*N+(c+dc)%N; G=(f0 if da else 1-f0)*(f1 if db else 1-f1)*(f2 if dc else 1-f2); d0=pos[j,0]-pos[i,0]; d1=pos[j,1]-pos[i,1]; d2=pos[j,2]-pos[i,2]; sx+=G*(d0-L*np.round(d0/L)); sy+=G*(d1-L*np.round(d1/L)); sz+=G*(d2-L*np.round(d2/L)); sl+=G*np.log10(max(dens[j],1e-2))
@@ -83,8 +86,8 @@ if __name__=='__main__':
     X+=dx/np.maximum(s0,1); w=((X+O).astype(np.float32),dens,L); del dx,s0
     trails=flows(X,dens,L)
     q=(np.hypot(X[:,0],X[:,1])<5)&(np.abs(X[:,2])<30); print('银河周围五兆秒差距内的粒子',q.sum())
-    nc=5; o=level(w,np.eye(3),O,1.,22.,0.,(0.,0.,190.,245.),nc,60e6,own=True); r=np.hypot(o[:,0],o[:,1])
-    m=np.where(r<62,6,np.where(r<125,2,1)); x,y=o[:,0],o[:,1]; e=1-np.clip((r-80)/70,0,1); hw=LK(TAB[1],x,y); T=2*hw+64*e*e*(3-2*e); add(o,1/(nb(w)*44.*(T/44.)**.55*nc),0,m)
+    nc=5; o=level(w,np.eye(3),O,1.,22.,0.,(0.,0.,190.,245.),nc,130e6,own=True); r=np.hypot(o[:,0],o[:,1])
+    m=6*np.clip((62/np.maximum(r,1))**1.58,1/6,1); x,y=o[:,0],o[:,1]; e=1-np.clip((r-80)/70,0,1); hw=LK(TAB[1],x,y); T=2*hw+64*e*e*(3-2*e); add(o,1/(nb(w)*44.*(T/44.)**.55*nc),0,m)
     near=np.stack([o[r<150][:,0],o[r<150][:,1],o[r<150][:,3]],1)[::2]
     def lump(n,R,c,ax,top,seed): # 模拟里最近两个团的核心不够锐，再补一团细的
         g=np.random.default_rng(seed); R=R*np.sqrt((1-g.random(n)*.9996)**(-1/1.05)-1); R=np.minimum(R,8.); v=g.normal(size=(n,3)); v/=np.linalg.norm(v,axis=1)[:,None]; q=v*R[:,None]*ax+c; return np.concatenate([q,np.clip(top-1.1*np.log10(1+R/.36)+g.normal(0,.1,n),.4,3.)[:,None]],1).astype(np.float32)

@@ -1,7 +1,7 @@
 """第 22 段 地球：2027-04-14 22:54 日本时间，从父岛天顶方向看整个半球。北在上，月光从西边照来，北极圈内已是白昼。
 陆地颜色用 NASA Blue Marble，地形用晕渲图（随 basemap-data 安装），城市灯光用 NASA Black Marble 2016 真实夜景（放在 data/，取法见 docs/data.md）；云由球面流场卷出，不代表当天真实天气。
 用法 python s22_earth.py 输出.exr 宽 高 [画面宽/地球直径]"""
-import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
+import sys, os; from pathlib import Path; D=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=shots(D)
 import numpy as np, cv2, importlib.util; from shortkit import lumen; from shortkit.noise import *
 OUT,W0,H0=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); FW=float(sys.argv[4]) if len(sys.argv)>4 else 1.90; e=lambda k,v:float(os.environ.get(k,v)); SS=int(e('SS','2')); W,H=W0*SS,H0*SS; px=2*FW/W; T=Tex(1024,8,8); rng=np.random.default_rng(6); C=lambda *a:np.array(a,np.float32); K=W/1920
 B=lambda a,s:cv2.GaussianBlur(np.asarray(a,np.float32),(0,0),max(s*K,.3)); sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1)); rad=np.radians
@@ -46,7 +46,7 @@ hv=moon+c0; hv/=np.linalg.norm(hv); sp=np.clip(P@hv,0,1); rough=np.exp((sp-1)/.2
 rgb=(day+night+amb)*on[...,None]
 # ---------- 城市灯光：NASA Black Marble 2016（VIIRS 昼夜波段）的真实夜景 ----------
 PL={'父岛':(27.05,142.15),'东京':(35.68,139.69),'北京':(39.9,116.4),'加尔各答':(22.6,88.4),'德里':(28.6,77.2),'孟买':(19.1,72.9),'悉尼':(-33.9,151.2),'北极点':(89.9,0.)}; print('太阳高度角',{k:round(float(np.degrees(np.arcsin(vec(*v)@sun))),1) for k,v in PL.items()})
-DATA=os.environ.get('SHORTS_DATA',os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','data'))
+DATA=os.environ.get('SHORTS_DATA',str(D/'data'))
 def night_lights(km): # km: 每个像素覆盖的公里数，先按它预滤波，缩小时才不会闪烁
     for nm in ('BlackMarble_2016_3km_gray_geo.tif','BlackMarble_2016_3km_gray.jpg','BlackMarble_2016_01deg_gray_geo.tif','BlackMarble_2016_01deg_gray.jpg'):
         f=os.path.join(DATA,nm)

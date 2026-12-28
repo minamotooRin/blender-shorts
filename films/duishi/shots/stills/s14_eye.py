@@ -2,7 +2,7 @@
 结构参照座头鲸的水下实拍：睑裂里几乎全是深褐近黑的虹膜，看不到眼白；眼睑厚而松，褶子从眼后绕到眼前。皮肤的起伏和肤色在 eyeskin.py，鲸皮、母子两段用的也是它。
 画面放宽到 20 厘米以上时，外圈另有一块粗一些的皮肤，与细的缝成一张网。
 用法 python s14_eye.py 输出.exr 宽 高 采样"""
-import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
+import sys, os; from pathlib import Path; D=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=shots(D)
 from shortkit.blender import *; from shortkit.noise import *; import sky, cv2
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 OUT,W,H,SPP=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]); ev=lambda k,v:float(os.environ.get(k,v)); Q=ev('Q','1'); C=lambda *a:np.array(a,np.float32); sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1))

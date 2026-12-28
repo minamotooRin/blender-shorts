@@ -4,10 +4,10 @@
 拉尼亚凯亚：每个星系身后拖着一条极淡的流痕，是它一百多亿年里被引力带着走过的路（sims/cosmos_points.py 的 flows）。曝光慢慢放长，流痕便从星系身上一点点长出来，再随着画面张开缩没。
 颜色有依据：星系团里以年老的红黄色椭圆星系为主，纤维上多是还在造星的蓝色星系；离我们越远看到的越早、越红；碗口一线暗橙是最古老的光。长度单位 Mpc。"""
 import numpy as np, cv2, taichi as ti
-from shortkit import lens, lumen; from shortkit.lens import C, blur
+from shortkit import lens, lumen; from shortkit.lens import C, blur; from shortkit.tix import ss
 MPC=3.0857e22; RS=800.; BETA=.5/np.tan(np.radians(27.)); C0=((3.254,1.469),(-1.36,-4.25))      # 后发座与室女座：它们的成员由 gal_coma.py、gal_virgo.py 逐个画，这里让开
 FULL=RS*(BETA+.27)/(.27*BETA)   # 碗口正好占画面高 96% 时的画面宽：全片拉远的终点
-TG=.16      # 流痕的亮度
+TG=.085      # 流痕的亮度
 HS=np.array([.62,.42,.26,.15,.09])*1.95*1.45
 S=lambda a,b,x:float(np.clip((x-a)/(b-a),0,1)**2*(3-2*np.clip((x-a)/(b-a),0,1))); L=lambda a,b,w:S(np.log(a),np.log(b),np.log(w))
 fil,mid,gold,core=C(.13,.34,.92),C(.54,.54,.96),C(1.,.56,.20),C(1.,.86,.62)
@@ -30,7 +30,7 @@ class Cosmos:
     @ti.func
     def put(s,F,I,J,f,e,v): F[J,I]+=v*(1-f)*(1-e); F[J,I+1]+=v*f*(1-e); F[J+1,I]+=v*(1-f)*e; F[J+1,I+1]+=v*f*e
     @ti.kernel
-    def splat(s,px:ti.f32,D:ti.f32,kp:ti.f32,NP:ti.f32,gs:ti.f32,b1:ti.f32,vd:ti.f32,cr:ti.f32):
+    def splat(s,px:ti.f32,D:ti.f32,kp:ti.f32,NP:ti.f32,gs:ti.f32,b1:ti.f32,vd:ti.f32,cr:ti.f32,own:ti.f32,wall:ti.f32):
         for I in ti.grouped(s.acc): s.acc[I]=ti.Vector([0.]*5); s.bk[I]=ti.Vector([0.]*5); s.st[I]=0.; s.sb[I]=0.
         for i in range(s.n):
             q=s.P[i]; u=1-kp*q[2]/D
@@ -39,7 +39,11 @@ class Cosmos:
                 if a>=0 and b>=0 and a<s.W-1 and b<s.H-1:
                     I=ti.cast(ti.floor(a),ti.i32); J=ti.cast(ti.floor(b),ti.i32); x=a-I; y=b-J; d=s.D[i]; l=s.L[i]; k=0 if d<0 else 1 if d<.4771 else 2 if d<.9542 else 3 if d<1.4771 else 4
                     nx,ny,nz=-q[0],-q[1],RS-q[2]; vx,vy,vz=-q[0]*kp,-q[1]*kp,D-q[2]*kp; cs=(nx*vx+ny*vy+nz*vz)/ti.sqrt((nx*nx+ny*ny+nz*nz+1e-6)*(vx*vx+vy*vy+vz*vz)); cs=ti.pow(ti.max(cs,.10),.95)   # 碗壁侧着看会叠得很厚，压住一部分
-                    m=s.A[i]*f*f/(px*px); g=m*cs; lum=NP*m*ti.pow(10.,-cr*ti.max(d-.6,0.)+vd*(ti.min(d,1.6)-.35)); pr=ti.min(lum/(s.K*s.K),.6); hh=s.h(i,11); fl=0.
+                    m=s.A[i]*f*f/(px*px)
+                    if l==0 and q[0]*q[0]+q[1]*q[1]<40000.:      # 正对镜头的两层：我们自己这一层随拉远慢慢退暗，后面的宇宙长城才显得出来；长城这张薄片上的星系按巡天的疏密再提一点
+                        if q[2]<45.: m*=1-own*(1-ss(120.,170.,ti.sqrt(q[0]*q[0]+q[1]*q[1])))
+                        else: m*=1+wall/((1+ti.exp((ti.abs(q[0]-22)-100)/10))*(1+ti.exp((ti.abs(q[1]-9-.10*q[0])-30)/8)))
+                    g=m*cs; lum=NP*m*ti.pow(10.,-cr*ti.max(d-.6,0.)+vd*(ti.min(d,1.6)-.35)); pr=ti.min(lum/(s.K*s.K),.6); hh=s.h(i,11); fl=0.
                     if hh<pr*1.5: fl=gs*cs*ti.min(ti.pow(pr/hh,.667),45.)*ti.min(1.,(1.5-hh/pr)*1.6)
                     if l==0: s.put(s.acc,I,J,x,y,ti.Vector([g*(k==0),g*(k==1),g*(k==2),g*(k==3),g*(k==4)])); 
                     else:
@@ -77,7 +81,7 @@ class Cosmos:
         o=(web*.95*(.12+.88*k1)*(.03+.97*k0**1.5))[...,None]*c+G[...,None]*(c*.6+fil*.4)*(.32*(.35+.65*k1)*(.12+.88*k0))+(p*.13*(.55+.45*k0))[...,None]*(c*.65+.35*C(1,.95,.9))+h[...,None]*gold*(.42*(.10+.90*k1)*k0); l=o.max(-1,keepdims=True)+1e-6; return o*(3.4*(1-np.exp(-l/3.4))/l)*dim,m
     def main(s,w,T=0.):
         """画面宽 w（Mpc）时的画面。T 不用：这时银幕一秒已是上亿年，动的只有镜头"""
-        w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)))
+        w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)),.62*L(170,420,w),1.1*L(150,420,w)*(1-.5*L(900,2600,w)))
         o,m=s.shade(s.acc.to_numpy(),s.st.to_numpy(),px,w,float(np.interp(np.log(w),np.log([60.,250.,900.,3500.]),[.30,.40,.70,1.02])),soft=.06+.95*(1-L(45,600,w))); b1=L(60,420,w)
         th,r,xr=s.theta(w,D); u=np.clip(th/(np.pi/2),0,1)[...,None]; old=u**2.2
         if b1>0: b,_=s.shade(s.bk.to_numpy(),s.sb.to_numpy(),px,w,1.05); b=blur(b,.7*K); o=o*(1-.12*b1)+b*(C(.46,.47,.66)*b1*(1-.45*k2))   # 更远的两层：暗一些、偏紫一些、略虚

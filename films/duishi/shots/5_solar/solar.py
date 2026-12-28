@@ -3,20 +3,20 @@
 所有天体都按真实大小：地球和月球先是圆面，随后收成光点；其余行星从入画起就只是光点，位置和亮度按星历（sims/solar_table.py）。
 地球的自转小图由 python solar.py 输出.npz 预先渲出，用的就是地球段（earth.py）的着色。"""
 import sys, os
-if __name__=='__main__': _h=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[os.path.join(_h,'..','sims')]
+if __name__=='__main__': _h=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[os.path.join(_h,'..','..','sims')]
 import numpy as np, cv2; from types import SimpleNamespace as NS
 from shortkit import lumen, lens; from shortkit.lens import C; from shortkit.stage import Shot
 from solar_main import SolarMain, AU, RE, sm, lsm
 _L={'ev':.3,'contrast':1.20,'sat':1.10}
 LOOK={'moon':[[0,{'ev':.7,'contrast':1.12,'sat':1.}],[5,{'ev':.3,'contrast':1.20,'sat':1.10}]],'bluedot':{'ev':.3,'contrast':1.20,'sat':1.10},'sun':{'ev':.3,'contrast':1.20,'sat':1.10},'giants':{'ev':.3,'contrast':1.20,'sat':1.10},'kuiper':{'ev':.3,'contrast':1.20,'sat':1.10},'heliosphere':{'ev':.3,'contrast':1.20,'sat':1.10}}
-SIMS={'solar_table':{'script':'sims/solar_table.py','args':['{cache}/solar_table.npz'],'makes':'solar_table.npz'},'solar_maps':{'script':'sims/solar_maps.py','args':['{cache}'],'makes':'solar_maps/ok','needs':['planet_maps']},'planet_maps':{'script':'tools/fetch_maps.py','args':[],'makes':'maps/ok'},'earth_spin':{'script':'shots/solar.py','args':['{cache}/earth_spin.npz'],'makes':'earth_spin.npz','deps':['shots/earth.py','shots/thunder.py','film.json'],'needs':['ocean_flow','isles']}}
+SIMS={'solar_table':{'script':'sims/solar_table.py','args':['{cache}/solar_table.npz'],'makes':'solar_table.npz'},'solar_maps':{'script':'sims/solar_maps.py','args':['{cache}'],'makes':'solar_maps/ok','needs':['planet_maps']},'planet_maps':{'script':'tools/fetch_maps.py','args':[],'makes':'maps/ok'},'earth_spin':{'script':'shots/5_solar/solar.py','args':['{cache}/earth_spin.npz'],'makes':'earth_spin.npz','deps':['shots/4_earth/earth.py','shots/4_earth/thunder.py','film.json'],'needs':['ocean_flow','isles']}}
 unit=lambda v:np.asarray(v,float)/np.linalg.norm(v)
 SPIN=4.7   # 自转小图的长度（这一段自己的秒）；再往后地球已经只剩几个像素
 def spin_radius(w): return max(2*RE/w*1920,16.)   # 小图里地球的半径（像素）：4K 也够用
 def bake(out):
     """从地球段的最后一刻接着渲：同一颗地球继续自转，云继续走，不含星空和镜头柔光"""
     from pathlib import Path; from shortkit.stage import Film, Ctx, Inner; import earth
-    F=Film(Path(__file__).resolve().parent.parent); q=F.key['earth']; f=Inner(F,'earth'); mk=Inner(F,'moon'); n=420; R=196.; S=earth.Earth(Ctx(f,n,n,30),f.key['earth']); S.town=lambda *a:None
+    F=Film(Path(__file__).resolve().parents[2]); q=F.key['earth']; f=Inner(F,'earth'); mk=Inner(F,'moon'); n=420; R=196.; S=earth.Earth(Ctx(f,n,n,30),f.key['earth']); S.town=lambda *a:None
     got={}; S.sky=lambda o,fw:got.update(o=o.copy()); d={}; y,x=np.mgrid[:n,:n]; r=np.hypot(x+.5-n/2,y+.5-n/2)/R; k=np.clip((1.062-r)/.03,0,1)[...,None]; m=int(SPIN*30)
     for i in range(-3,m):
         t=mk.real(146+(i+.5)/30); S.frame(t-q['t0'],n/R*RE); a=np.dstack([got['o']*k,np.clip((1.-r)*R*.7+.5,0,1)]).astype(np.float32); z=min(1.,spin_radius(F.width(t))/R); h=int(np.ceil(n*z/2))*2

@@ -106,7 +106,7 @@ def video(p,W,H): # 顺序解码；缩小用面积平均
     q.wait()
 def looks(F,key): # 该段的成像参数，与 render.py 的 look() 相同
     g={}
-    for n in ast.parse((HERE/'shots'/(F.key[key]['module']+'.py')).read_text(encoding='utf-8')).body:
+    for n in ast.parse(next((HERE/'shots').glob(f"*/{F.key[key]['module']}.py")).read_text(encoding='utf-8')).body:
         if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='LOOK': g=ast.literal_eval(n.value).get(key,{})
     b={'ev':0.,'contrast':1.12,'sat':1.}
     if isinstance(g,dict): return lambda t:{**b,**g}

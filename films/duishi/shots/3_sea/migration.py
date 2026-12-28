@@ -2,7 +2,7 @@
 import numpy as np, taichi as ti
 from shortkit import lens; from shortkit.tix import v3; import nightsea, pelagic, whale_motion as wm
 LOOK={'migration':[[0,{'ev':.55,'contrast':1.15,'sat':1.}],[7.8,{'ev':.65,'contrast':1.15,'sat':1.}]]}
-SIMS={'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py','shots/whale_motion.py']}}
+SIMS={'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/stills/s16_whales.py','shots/2_whale/humpback.py','shots/2_whale/whale_motion.py']}}
 @ti.data_oriented
 class Migration(nightsea.NightSea):
     @ti.kernel

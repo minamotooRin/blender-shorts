@@ -11,7 +11,8 @@
 分帧靠占位文件：同时开多少个进程、开在几台共享磁盘的机器上都可以，不会重复渲染；中断后重跑同一条命令即可续渲。"""
 import argparse, ast, functools, importlib, json, os, subprocess, sys, time, socket
 from pathlib import Path
-HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str(ROOT),str(HERE),str(HERE/'shots'),str(HERE/'sims')]
+HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str(ROOT),str(HERE),str(HERE/'sims')]
+from shortkit.paths import shots; sys.path[1:1]=shots(HERE)
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
 ap.add_argument('--list',action='store_true'); ap.add_argument('--prepare',action='store_true'); ap.add_argument('--adopt',metavar='数据名',help='认领已有的缓存，不再重算；名字用逗号隔开'); ap.add_argument('--frames',metavar='镜头'); ap.add_argument('--peek',nargs='*',metavar='镜头@秒'); ap.add_argument('--assemble',action='store_true'); ap.add_argument('--checks',nargs='?',const='all',metavar='镜头'); ap.add_argument('--still',nargs='*')
 ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；cpu 表示只用处理器'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16')
@@ -46,11 +47,12 @@ def sim(k,force=False):
     finally: lk.unlink(missing_ok=True)
 RG=tuple(float(x) for x in a.range.split('-')) if a.range else None
 def inside(f): return RG is None or RG[0]<=(f+.5)/FPS<RG[1]
-def ready(q): return bool(q['module']) and (HERE/'shots'/(q['module']+'.py')).exists()
+def where(module): return next((HERE/'shots').glob(f'*/{module}.py'),None)      # 镜头脚本按尺度分在 shots/ 的子目录里
+def ready(q): return bool(q['module']) and where(q['module']) is not None
 @functools.lru_cache(None)
 def meta(module): # 读镜头脚本顶部的 LOOK（成像参数）和 SIMS（需要的模拟数据），不必导入整个脚本
-    o={'LOOK':{},'SIMS':{}}; f=HERE/'shots'/(module+'.py')
-    if f.exists():
+    o={'LOOK':{},'SIMS':{}}; f=where(module)
+    if f:
         for n in ast.parse(f.read_text(encoding='utf-8')).body:
             if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','') in o: o[n.targets[0].id]=ast.literal_eval(n.value)
     return o

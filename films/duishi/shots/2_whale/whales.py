@@ -4,7 +4,7 @@ import os, sys, numpy as np, cv2, scipy.fft as sf, taichi as ti; from numba impo
 from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import Tex, band2; from shortkit.raster import Raster, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
 import humpback as hb, whale_motion as wm; from humpback import ROOT; from gaze import Gaze; from barnacles import Barnacles
 LOOK={'whales':{'ev':.55,'contrast':1.15,'sat':1.}}
-SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz','deps':['shots/s14_eye.py','shots/eyeskin.py']},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/s16_whales.py','shots/humpback.py','shots/whale_motion.py']}}
+SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz','deps':['shots/stills/s14_eye.py','shots/2_whale/eyeskin.py']},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/stills/s16_whales.py','shots/2_whale/humpback.py','shots/2_whale/whale_motion.py']}}
 C=lens.C; TW,TH=28.5,28.5*9/16; NH=min(os.cpu_count() or 4,8); RW,RH,RFW=2048,1152,36.
 az,el=np.radians(166),np.radians(50); LD=np.array([np.cos(el)*np.cos(az),np.cos(el)*np.sin(az),np.sin(el)]); L_=v3(*[float(x) for x in LD]); HX=(float(np.cos(az)*.40),float(np.sin(az)*.40)); HD=v2(*[float(x) for x in wm.HEAD])
 sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1))

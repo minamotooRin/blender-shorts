@@ -127,7 +127,7 @@
  ],
  "stills": {
   "eye": {
-   "script": "shots/s14_eye.py",
+   "script": "shots/stills/s14_eye.py",
    "args": [
     "{out}",
     "{w}",
@@ -146,7 +146,7 @@
    "needs": []
   },
   "whales": {
-   "script": "shots/s16_whales.py",
+   "script": "shots/stills/s16_whales.py",
    "args": [
     "{out}",
     "{w}",
@@ -161,7 +161,7 @@
    "needs": []
   },
   "earth": {
-   "script": "shots/s22_earth.py",
+   "script": "shots/stills/s22_earth.py",
    "args": [
     "{out}",
     "{w}",
@@ -175,7 +175,7 @@
    "needs": []
   },
   "galaxy": {
-   "script": "shots/s30_galaxy.py",
+   "script": "shots/stills/s30_galaxy.py",
    "args": [
     "{cache}/galaxy.npz",
     "{out}",
@@ -242,7 +242,7 @@
   {
    "key": "gluon",
    "name": "质子内部",
-   "shows": "三个夸克和一束 Y 形的胶子场，暗色半透明；一个夸克被拉远，场绷断，断口生出一对新夸克",
+   "shows": "一张绸从画外收到一个亮尖上，那是一个夸克；另外两个进来，三个尖绷着一张帆；一个被拉远，场拧成一束、绷断，断口生出一对新夸克；薄雾裹住三个尖，成为一个质子",
    "start": 16.522,
    "end": 29.226,
    "frames": [496, 876],
@@ -257,7 +257,7 @@
   {
    "key": "nucleus",
    "name": "碳原子核",
-   "shows": "另外十一个核子从画面边缘进来，四个一组聚成三团 α 粒子，再缩成黑暗里的一粒",
+   "shows": "中子从右边进来，里层亮、外圈一道薄边，中间隔着暗缝；十二个核子四个一组聚成三团 α 粒子，再缩成黑暗里的一粒",
    "start": 29.226,
    "end": 33.367,
    "frames": [877, 1000],
@@ -271,7 +271,7 @@
   {
    "key": "emptiness",
    "name": "原子的空",
-   "shows": "三个数量级里几乎什么都没有，只有一层越来越厚的淡雾",
+   "shows": "三个数量级里几乎什么都没有，只剩黑暗里的一粒核",
    "start": 33.367,
    "end": 41.461,
    "frames": [1001, 1243],
@@ -285,7 +285,7 @@
   {
    "key": "electrons",
    "name": "电子云",
-   "shows": "匀雾里析出颗粒，成为碳原子的电子云；上下两层 π 云从画面边缘包进来，与相邻原子连成一条链",
+   "shows": "碳原子的电子云从画外收进来：里外两层球壳，三个 sp² 瓣和上下两瓣 π 云，一盏侧光照出明暗，再与相邻原子连成一条链",
    "start": 41.461,
    "end": 50.51,
    "frames": [1244, 1514],

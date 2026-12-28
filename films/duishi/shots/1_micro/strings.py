@@ -239,6 +239,6 @@ class Strings(Shot):
     def long(s): return [k for k,z in enumerate(s.tab) if z[2]>20]
 make=Strings
 if __name__=='__main__':
-    """单看一张（先把仓库根目录加进 PYTHONPATH）：python films/duishi/shots/strings.py 输出.png 秒 [宽x高]。秒可以是负数，表示片尾落回来的那几秒"""
+    """单看一张（先把仓库根目录加进 PYTHONPATH）：python films/duishi/shots/1_micro/strings.py 输出.png 秒 [宽x高]。秒可以是负数，表示片尾落回来的那几秒"""
     import sys; from pathlib import Path; from shortkit import grade; from shortkit.stage import Film
-    W,H=map(int,(sys.argv[3] if len(sys.argv)>3 else '960x540').split('x')); F=Film(Path(__file__).resolve().parent.parent); t=float(sys.argv[2]); full=F.width; F.width=lambda x:full(x if x>=0 else F.seconds+x); im=Strings(SimpleNamespace(film=F,W=W,H=H,fps=30,q=1.,K=W/1920),{'t0':0.}).shoot(t); cv2.imwrite(sys.argv[1],(grade.grade(im,**LOOK['foam_storm'])[...,::-1]*255+.5).astype(np.uint8))
+    W,H=map(int,(sys.argv[3] if len(sys.argv)>3 else '960x540').split('x')); F=Film(Path(__file__).resolve().parents[2]); t=float(sys.argv[2]); full=F.width; F.width=lambda x:full(x if x>=0 else F.seconds+x); im=Strings(SimpleNamespace(film=F,W=W,H=H,fps=30,q=1.,K=W/1920),{'t0':0.}).shoot(t); cv2.imwrite(sys.argv[1],(grade.grade(im,**LOOK['foam_storm'])[...,::-1]*255+.5).astype(np.uint8))

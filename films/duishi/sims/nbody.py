@@ -23,7 +23,7 @@ def kgrid(n,cell):
 t0=time.time(); rng=np.random.default_rng(SEED)
 near=sys.argv[7:]==['near']; N0=min(160,N) if near else N; w=rng.standard_normal((N0,)*3,dtype=np.float32); dk=sf.rfftn(w,workers=4)
 if N0<N: # 受约束的模拟：长波永远取自同一份 160 格的随机数，所以低分辨率校准过的位置，换到高分辨率仍然对得上；再细的波另取一份
-    lo=dk*np.float32((N/N0)**1.5); w=np.random.default_rng(SEED+1).standard_normal((N,N,N),dtype=np.float32); dk=sf.rfftn(w,workers=4); h=N0//2; i=np.r_[0:h,N-h+1:N]; j=np.r_[0:h,N0-h+1:N0]; dk[np.ix_(i,i,np.arange(h))]=lo[np.ix_(j,j,np.arange(h))]; del lo
+    lo=dk*np.float32((N/N0)**1.5); w=np.random.default_rng(SEED+1).standard_normal((N,N,N),dtype=np.float32); dk=sf.rfftn(w,workers=4); n0=N0//2; i=np.r_[0:n0,N-n0+1:N]; j=np.r_[0:n0,N0-n0+1:N0]; dk[np.ix_(i,i,np.arange(n0))]=lo[np.ix_(j,j,np.arange(n0))]; del lo
 del w
 kx,ky,kz=kgrid(N,L/N); k2=kx**2+ky**2+kz**2; k2[0,0,0]=1
 k=np.sqrt(k2); dk*=np.sqrt(A*k**ns*T(k)**2*(N/L)**3).astype(np.float32); dk[0,0,0]=0

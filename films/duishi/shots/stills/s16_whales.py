@@ -1,7 +1,7 @@
 """第 16 段 母与子：月夜的小笠原海面，从天顶正下看，画面宽 28.5 米。座头鲸母子贴着水面滑行，翼尖和尾鳍搅动的浮游生物发出蓝绿光。
 俯视 + 平行投影 = 每个像素只有一条竖直视线，所以水的折射、吸收、焦散和倒影都能直接算出来，不需要随机采样。
 用法 python s16_whales.py 输出.exr 宽 高 [画面宽米]"""
-import sys, os; sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *['..'] * 3)), os.path.dirname(os.path.abspath(__file__))]
+import sys, os; from pathlib import Path; D=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=shots(D)
 import numpy as np, cv2, scipy.fft as sf; from shortkit import lumen; from shortkit.noise import *; from shortkit.raster import *
 OUT,W0,H0=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); FW=float(sys.argv[4]) if len(sys.argv)>4 else 28.5; e=lambda k,v:float(os.environ.get(k,v)); SS=int(e('SS','2')); W,H=W0*SS,H0*SS; px=FW/W; T=Tex(1024,8,8); rng=np.random.default_rng(4); C=lambda *a:np.array(a,np.float32)
 B=lambda a,m:cv2.GaussianBlur(np.asarray(a,np.float32),(0,0),max(m/px,.3)) if m/px<40 else cv2.resize(cv2.GaussianBlur(cv2.resize(np.asarray(a,np.float32),(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),m/px/8),(W,H),interpolation=cv2.INTER_LINEAR)

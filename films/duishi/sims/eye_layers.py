@@ -1,7 +1,7 @@
-"""鲸眼的几层底图，供鲸眼、鲸皮、母与子三段逐帧合成（shots/gaze.py）。用法 python sims/eye_layers.py 输出.npz [宽] [采样倍率]
+"""鲸眼的几层底图，供鲸眼、鲸皮、母与子三段逐帧合成（shots/2_whale/gaze.py）。用法 python sims/eye_layers.py 输出.npz [宽] [采样倍率]
 眼睑的形状来自软组织模拟（lidsim.py），褶皱再揉开；斑驳与细密的平行皮纹取自一张活体灰鲸的近照（assets/，出处见那里的 README）。
 皮肤三层（画面宽 36、13、5.5 厘米），睑裂里透明；眼球两层（6.4、3.2 厘米），不带倒影。月光的倒影、水面的光斑、海水都不在里面，由 gaze.py 逐帧算。"""
-import os, sys, time, math; from pathlib import Path; D=Path(__file__).resolve().parents[1]; sys.path[:0]=[str(D.parents[1]),str(D/'shots'),str(D/'sims')]
+import os, sys, time, math; from pathlib import Path; D=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=[*shots(D),str(D/'sims')]
 import numpy as np, cv2; from scipy.ndimage import gaussian_filter, map_coordinates; from shortkit.blender import *; from shortkit.noise import *; import eyeskin, gaze, lidsim as ls; from lidsim import bare, ell, sc
 C=lambda *a:np.array(a,np.float32); sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1)); T,T4=eyeskin.tex(); ze=lambda r:np.interp(r,np.linspace(0,12,4801),ls.ZQ)
 # ---------- 皮肤上的微观起伏（材料坐标，厘米）----------

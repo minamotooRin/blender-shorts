@@ -1,7 +1,7 @@
 """眼睑软组织：一张厚皮，中间一道睑裂，盖在眼球上。先在闭眼时铺平（多余的皮都在），再由提肌把睑缘和褶线拉上去，褶子由皮肤自己堆出来。单位厘米。"""
 import sys, time, numpy as np, cv2; from pathlib import Path; from scipy.ndimage import gaussian_filter
 from numba import njit, prange
-D=Path(__file__).resolve().parents[1]; sys.path[:0]=[str(D.parents[1]),str(D/'shots')]
+D=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=shots(D)
 from shortkit.noise import Tex
 sm=lambda t:np.clip(t,0,1)**2*(3-2*np.clip(t,0,1))
 import eyeskin; ZQ=np.interp(np.linspace(0,12,4801),eyeskin.q,eyeskin.prof).astype(np.float64)

@@ -4,7 +4,7 @@
 
 | 短片 | 内容 | 状态 |
 | --- | --- | --- |
-| [对视](films/duishi/) | 从普朗克尺度一路拉远到整个可观测宇宙，再极速放大回第一帧，5 分钟，1080p，30 帧 | 五分钟版的代码已完成，正在渲染 |
+| [对视](films/duishi/) | 从普朗克尺度一路拉远到整个可观测宇宙，再极速放大回第一帧，5 分 20 秒，1080p，30 帧 | 画面定稿中 |
 
 ## 目录
 
@@ -23,9 +23,13 @@ shortkit/           公用工具
 films/<片名>/
   film.json         唯一时间表：变焦曲线，每段的画面宽度和起止帧
   render.py         统一入口
-  shots/            每段一个脚本
-  sims/             引力、气体等模拟
-  docs/             分镜表、技术说明、样张
+  shots/            镜头脚本，按尺度从小到大分子目录
+  sims/             引力、气体、水流等模拟，结果进缓存
+  tools/            取外部数据、刷新时间表和分镜表、逐块查突变
+  credits/          片尾与参考文献
+  assets/  data/    随仓库的素材；要手动下载的数据放这里
+  docs/             分镜表、技术说明、数据来源、样张
+  archive/          没用上的方案：代码、一张样子、为什么不用
 ```
 
 ## 开始使用
@@ -36,7 +40,7 @@ films/<片名>/
 python -m pip install -r requirements.txt
 python films/duishi/render.py --list                              # 全部镜头、起止时间和帧号
 python films/duishi/render.py --prepare                           # 下载数据、跑模拟，只需一次
-python films/duishi/render.py --peek whales@2.5 --res 960x540    # 看某段第 3.5 秒的一张图
+python films/duishi/render.py --peek whales@2.5 --res 960x540    # 看某段第 2.5 秒的一张图
 ```
 
 `--gpu` 写要用哪几块显卡，每块一个进程，自动分帧。中断后重跑同一条命令就接着渲：
@@ -58,7 +62,7 @@ python films/duishi/render.py --assemble                                        
 ## 约定
 
 - 渲染帧、模拟缓存和 `.blend` 不进版本库，都能由脚本重新生成。缓存默认在各短片的 `cache/`，可用环境变量 `SHORTS_CACHE` 改到别的磁盘。
-- 新短片：在 `films/` 下新建文件夹，照 `films/duishi/` 的结构放 `film.json`、`render.py`、`shots/` 和 `docs/`。
+- 新短片：在 `films/` 下新建文件夹，照 `films/duishi/` 的结构放 `film.json`、`render.py`、`shots/` 和 `docs/`；放弃的方案移进 `archive/`，不留在 `shots/` 里。
 - 用到外部数据时，在该短片的 `docs/` 里写明来源和许可。
 
 ## 许可

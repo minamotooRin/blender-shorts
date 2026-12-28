@@ -1,4 +1,4 @@
-"""下载父岛一带的真实地形（AWS 开放数据 Terrain Tiles，terrarium 编码；陆地主要来自 SRTM，海底来自 ETOPO1/GEBCO，出处见 docs/data.md）。
+"""下载父岛一带的真实地形（AWS 开放数据 Terrain Tiles，terrarium 编码；陆地主要来自 SRTM，海底来自 ETOPO1，出处见 docs/data.md）。
 存成 cache/chichijima_dem.npz：z 高程（米），x、y 相对父岛鲸所在点的距离（米）。
 用法 python tools/fetch_terrain.py"""
 import sys; from pathlib import Path; from concurrent.futures import ThreadPoolExecutor
