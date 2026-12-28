@@ -39,7 +39,7 @@ from shortkit.stage import Film, Ctx, Inner
 import numpy as np
 F=Film(HERE); J=F.j; W,H=map(int,(a.res or f"{J['width']}x{J['height']}").split('x')); FPS=a.fps or J['fps']; OUT=Path(a.out); FR=OUT/f'{W}x{H}_{FPS:g}fps'
 def run(script,args,env):
-    e={**os.environ,**env,'PYTHONPATH':str(ROOT)}; print('>',script,*args,flush=True); subprocess.run([sys.executable,str(HERE/script),*args],check=True,env=e,cwd=CACHE)
+    e={**os.environ,**env,'PYTHONPATH':os.pathsep.join([str(ROOT),*shots(HERE),str(HERE/'sims')])}; print('>',script,*args,flush=True); subprocess.run([sys.executable,str(HERE/script),*args],check=True,env=e,cwd=CACHE)
 from shortkit.paths import cache; CACHE=cache('duishi')
 def stamp(k): # 脚本、参数或依赖改过，旧缓存就作废
     import hashlib; s=J['sims'][k]; h=hashlib.sha1(json.dumps([s['args'],s.get('env',{})],sort_keys=True).encode())

@@ -3,7 +3,7 @@
 所有天体都按真实大小：地球和月球先是圆面，随后收成光点；其余行星从入画起就只是光点，位置和亮度按星历（sims/solar_table.py）。
 地球的自转小图由 python solar.py 输出.npz 预先渲出，用的就是地球段（earth.py）的着色。"""
 import sys, os
-if __name__=='__main__': _h=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[os.path.join(_h,'..','..','sims')]
+if __name__=='__main__': from pathlib import Path; D=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(D.parents[1])); from shortkit.paths import shots; sys.path[1:1]=[*shots(D),str(D/'sims')]
 import numpy as np, cv2; from types import SimpleNamespace as NS
 from shortkit import lumen, lens; from shortkit.lens import C; from shortkit.stage import Shot
 from solar_main import SolarMain, AU, RE, sm, lsm
