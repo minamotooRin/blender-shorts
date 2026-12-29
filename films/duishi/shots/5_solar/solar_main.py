@@ -19,8 +19,8 @@ class Sky:
     """背景恒星。开头与地球段（earth.py 的 sky）逐颗相同：成对数分布的若干层，拉远时向中心收拢；
     随后恒星的收拢慢慢停下来（它们实在太远），只剩地球在缩小；太阳退成一颗星以后，它们用七秒慢慢重新跟上变焦，到近邻恒星入画时已与它们完全同速：满天的星是同一片、同一个速度往中心收，前后没有错动。曝光渐渐放开，更细更密的银河系星点和它们连成的淡淡星云浮出来"""
     N=3072; SPAN=3.2      # 星云底图覆盖的范围，以 160 秒时的星空宽度为 1
-    def __init__(s,W,H,K,film):
-        s.W,s.H,s.K=W,H,K; F=film; T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.960*lens.sm(171.,176.2,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE; s.fr=s.width(171.)/RE      # fr：重新跟上变焦的那一刻，星空有多宽
+    def __init__(s,W,H,K,film,top=24): # top：只画前几层（离开太阳系以后，更稀的那几层由 starsea.py 接着铺）
+        s.W,s.H,s.K,s.top=W,H,K,top; F=film; T=np.arange(140,210,.01); l=np.log([F.width(t) for t in T]); g_=.040+.960*(1-lens.sm(146.,150.6,T))+.960*lens.sm(171.,176.2,T); s.T,s.g=T,g_; d=np.r_[0,np.diff(l)*g_[1:]]; s.l=np.cumsum(d); s.l+=np.log(F.width(146.))-np.interp(146.,T,s.l); s.f0=s.width(157.)/RE; s.fr=s.width(171.)/RE; s.per=s.width(190.)/F.width(190.)/RE      # fr：重新跟上变焦的那一刻，星空有多宽
         r=np.random.default_rng(9); s.a=[]; g=np.random.default_rng(82); s.b=[]; s.cloud(g)
         for k in range(24): n=9000; u=r.random(n)[:,None]; s.a.append((r.uniform(-.5,.5,(n,2)).astype(np.float32),((C(1.15,.85,.60)*(1-u)+C(.70,.88,1.25)*u)*np.minimum(r.pareto(1.25,n)*.16+.05,14)[:,None]).astype(np.float32)))
         s.f=[(np.maximum(c.max(1),1e-3)/.45)[:,None] for _,c in s.a]
@@ -42,7 +42,7 @@ class Sky:
     def layers(s,im,S_,fw,gain,sg,wide=0.):
         """wide：把亮暗差距再拉开多少。开头为零，与地球段逐颗相同；曝光放开以后，暗的更暗，亮的几颗带上细细的星芒"""
         W,H=s.W,s.H; fr=min(fw,s.fr)
-        for k,(p,c) in enumerate(S_):
+        for k,(p,c) in enumerate(S_[:s.top]):
             S=2.**(k*.8-1); e=np.log2(S*2/fr); a=sm(0.,.45,e)*(1-sm(1.0,1.9,e))
             if a<=0 and (fw<=fr or e<1): continue
             q=p*S*2; x=q[:,0]/fw*W+W/2; y=H/2-q[:,1]/fw*W; g=(np.abs(x-W/2)<W/2+4)&(np.abs(y-H/2)<H/2+4)
@@ -55,6 +55,8 @@ class Sky:
             if wide: # 亮星的光晕与星芒随亮度连续变化
                 f=c.max(1)/(s.K*s.K); b=np.where(f>26.)[0]; h=lens.sm(26.,95.,f[b])
                 if len(b): lens.stars(im,x[b],y[b],c[b]*(.42*h)[:,None],np.full(len(b),2.6*s.K)); lens.stars(im,x[b],y[b],c[b]*(.30*h)[:,None],np.full(len(b),9.*s.K)); lens.spikes(im,x[b],y[b],c[b]*(.045*h)[:,None]/max(s.K,.3),(3.+13.*h)*s.K*np.minimum(f[b]/50,3.)**.4,.62*max(s.K,.6))
+    def rest(s,w): # 画面宽 w 米、星空早已完全跟上变焦以后：只剩这些星还在往中间收、越来越暗（星海 starsea.py 从它最稀的一层以外接着铺）
+        K=s.K; im=np.zeros((s.H,s.W,3),np.float32); fw=w*s.per; s.layers(im,s.a,fw,1.35*K**2*1.35,.62*max(K,.8),.42); im+=lens.blur(im,1.3*K)*.35; s.layers(im,s.b,fw,K*K*2.3,.56*max(K,.62),.42); return im
     def draw(s,T,dim=1.):
         K=s.K; W,H=s.W,s.H; im=np.zeros((H,W,3),np.float32); fw=s.width(T)/RE; e=sm(146.,151.,T); cl=1-sm(.32,1.5,np.log(fw/s.f0)) if fw>s.f0 else 1.; s.layers(im,s.a,fw,1.35*K**2*(1+.35*e)*dim,.62*max(K,.8),.42*e); im+=lens.blur(im,1.3*K)*.35
         if e>0:

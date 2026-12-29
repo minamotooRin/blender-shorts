@@ -10,7 +10,7 @@ S=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 class Galaxy(Shot):
     def setup(s): s.d=Disc(s.ctx.cache/'gal_movie.npz'); s.g=deep(s.ctx.cache,-6,-3); s.sp=Spin(s.ctx.film)
     def paint(s,T,w,bg=1.): # T：全片秒数
-        W,H,K=s.W,s.H,s.K; fw=w/KPC; s.d.rot,G=s.sp.at(T); X,Y=lens.grid(W,H,fw,-G[0],-G[1]); px=W/fw; rgb,tau,warm=s.d.render(s.sp.clock(T),X,Y,px,K)
+        W,H,K=s.W,s.H,s.K; fw=w/KPC; s.d.rot,G=s.sp.at(T); X,Y=lens.grid(W,H,fw,-G[0],-G[1]); px=W/fw; rgb,tau,warm=s.d.render(s.sp.clock(T),X,Y,px,K,fw)
         if bg>0: veil=.6*np.clip(1-warm.clip(0,1)*1.5,0,1)+.4*np.exp(-tau); o=np.zeros_like(rgb); s.g.paint(o,fw/W); o*=(veil*np.clip(1-warm*3,.0,1))[...,None]; s.d.halos(o,X,Y,px,K,veil); rgb+=o*bg+C(.0030,.0036,.0062)*bg
         b=np.minimum(rgb,6); return rgb+lens.blur(b,9*K)*.07+lens.blur(b,45*K)*.06
     def frame(s,t,w): return s.paint(s.ctx.film.real(s.shot['t0']+t),w)

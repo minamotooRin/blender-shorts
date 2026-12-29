@@ -5,9 +5,10 @@
 恒星场是分层的：每一层恒星的间距是上一层的两倍，拉远时暗星融进弥散光，亮星留下。"""
 import numpy as np, cv2, taichi as ti
 from numba import njit, prange
+from shortkit.stage import Inner
 from shortkit import lens; from shortkit.lens import C, bbody
 from shortkit.tix import *; from rnoise import *
-from gal_disc import Disc as GalDisc; from spin import Spin, rot
+from gal_disc import Disc as GalDisc; from spin import Spin, rot; import starsea
 LY=9.4607e15; KPC=3261.56   # 光年/千秒差距
 GCK=(6.885,-4.452); GC=(GCK[0]*KPC,GCK[1]*KPC)          # 银心在画面里的位置（千秒差距；光年。右、上）
 def gal(l,d): a=np.radians(l-32.89); return d*np.cos(a),d*np.sin(a)   # 银经、距离 → 画面坐标
@@ -27,7 +28,7 @@ def smx(a,b,x): return float(lens.sm(a,b,x))
 @ti.data_oriented
 class Disc:
     def __init__(s,ctx,ss=1):
-        s.sp=Spin(ctx.film); s.R=ti.field(ti.f32,5); s.th,s.G=0.,np.array(GC); s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.g=GalDisc(ctx.cache/'gal_movie.npz'); s.big=s.near=None; s.q=None; s.qw=0.; s.im=ti.Vector.field(3,ti.f32,(s.H,s.W)); s.wh=None; s.wd=ti.field(ti.f32,()); s.tr=None; s.cl=field(CLOUD.reshape(-1,6))
+        s.sp=Spin(ctx.film); s.R=ti.field(ti.f32,5); s.th,s.G=0.,np.array(GC); s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.g=GalDisc(ctx.cache/'gal_movie.npz'); s.big=s.near=s.sky=None; s.hz=starsea.Haze(s.W,s.H); s.q=None; s.qw=0.; s.im=ti.Vector.field(3,ti.f32,(s.H,s.W)); s.wh=None; s.wd=ti.field(ti.f32,()); s.tr=None; s.cl=field(CLOUD.reshape(-1,6))
         s.bh,s.bw=int(s.H*1.25)+4,int(s.W*1.25)+4; s.b=ti.Vector.field(4,ti.f32,(s.bh,s.bw)); s.mg=int(round(s.W*.06)); s.BW,s.BH=s.W+2*s.mg,s.H+2*s.mg; s.tr=ti.Vector.field(4,ti.f32,(s.BH,s.BW)); s.lh,s.lw=s.BH//3+1,s.BW//3+1; s.l=ti.Vector.field(2,ti.f32,(s.lh,s.lw)); r=np.random.default_rng(8)
         s.f1,s.f2,s.f3,s.f4=[ti.Vector.field(4,ti.f32,(s.BH,s.BW)) for _ in range(4)]; s.f5=ti.field(ti.f32,(s.BH,s.BW)); s.PN=7; z=[(max(s.BH>>k,1),max(s.BW>>k,1)) for k in range(s.PN)]; o=np.cumsum([0]+[h*w for h,w in z]); s.py=ti.Vector.field(2,ti.f32,int(o[-1])); s.po=ti.field(ti.i32,(s.PN,3)); s.pz=z
         s.po.from_numpy(np.array([(o[k],*z[k]) for k in range(s.PN)],np.int32)); s.NR=256; s.rg=ti.Vector.field(4,ti.f32,s.NR); s.rh=ti.Vector.field(4,ti.f32,s.NR); s.Lw,s.Lh=160,90; s.lg=ti.Vector.field(4,ti.f32,(s.Lh,s.Lw)); s.lr=ti.Vector.field(2,ti.f32,(s.Lh,s.Lw))
@@ -135,13 +136,12 @@ class Disc:
                 col=col*(1-.93*cen)+(v3(.052,.030,.021)*d+v3(.014,.020,.034)*e)/1.35*cen
             s.im[y,x]=col*1.35+v3(.0012,.0015,.0028)
     @ti.kernel
-    def _thru(s,fw:ti.f32,am:ti.f32,ac:ti.f32):
+    def _thru(s,fw:ti.f32,am:ti.f32):
         """恒星要用的：尘埃的透过率和恒星的疏密。连画面四周的余量一起算，画外的亮星照样取得到自己那一处的值，星芒先进画面时才不会忽明忽暗"""
         px=fw/s.W; wd=s.wd[None]
         for y,x in s.tr:
-            P=s.wld(v2((x-s.mg+.5)/s.W-.5,(s.H/2-(y-s.mg)-.5)/s.W)*fw); F1=s.f1[y,x]; F2=s.f2[y,x]; F4=s.f4[y,x]; c1=s.f3[y,x][0]; tau=F1[0]; rf=F1[1]; warm=F2[0]; blue=F2[1]; dens=1.
-            if fw<2500.: q2=v2(P[0],P[1]*1.45).norm()+7.*F4[2]; dens=mix(ss(42.,72.,q2),1.,1-ac)
-            s.tr[y,x]=v4(ti.exp(-.70*tau-.75*rf),ti.exp(-1.12*tau-1.10*rf),ti.exp(-1.75*tau-1.55*rf),(mix(.55,.10+.45*wd,am)+ti.min(warm*2.2+blue*2.2,1.8)*mix(1.,mix(.25+1.5*ss(-.55,.75,F4[0]+.5*c1),1.,wd),am)+.30*am*(1-wd)*ss(-.3,.9,F4[0]))*dens)
+            P=s.wld(v2((x-s.mg+.5)/s.W-.5,(s.H/2-(y-s.mg)-.5)/s.W)*fw); F1=s.f1[y,x]; F2=s.f2[y,x]; F4=s.f4[y,x]; c1=s.f3[y,x][0]; tau=F1[0]; rf=F1[1]; warm=F2[0]; blue=F2[1]
+            s.tr[y,x]=v4(ti.exp(-.70*tau-.75*rf),ti.exp(-1.12*tau-1.10*rf),ti.exp(-1.75*tau-1.55*rf),(mix(.55,.10+.45*wd,am)+ti.min(warm*2.2+blue*2.2,1.8)*mix(1.,mix(.25+1.5*ss(-.55,.75,F4[0]+.5*c1),1.,wd),am)+.30*am*(1-wd)*ss(-.3,.9,F4[0])))
     def draw(s,w,T,stars=1.,gain=1.,TN=181.):
         """w：画面宽（米）；T：全片秒数，管转动；TN：脚本自己的钟，只管近处气体的翻动。返回线性光"""
         s.place(T); W,H,K=s.W,s.H,s.K; fw=w/LY; fk=fw/KPC; g=smx(np.log(3.0e20),np.log(5.0e20),np.log(w))
@@ -156,16 +156,20 @@ class Disc:
         lg,lr=_lights(np.c_[gx,gy,G[:,2:]].astype(np.float32),fw,H/W,s.Lw,s.Lh); s.lg.from_numpy(lg); s.lr.from_numpy(lr)
         ac=1-smx(np.log(1.2e18),np.log(6e18),np.log(w)); s.wd[None]=smx(np.log(1700.),np.log(7000.),np.log(fw)); s._rho(fw,s.qw*KPC,nw,nh,am,*GC,n); D=s.f1.to_numpy()[...,:2]; z=[D]
         for h_,w_ in s.pz[1:]: z.append(cv2.resize(z[-1],(w_,h_),interpolation=cv2.INTER_AREA))
-        s.py.from_numpy(np.concatenate([q_.reshape(-1,2) for q_ in z])); s._lit(fw,am,un,*GC,TN-176.,ac); s._thru(fw,am,ac); o=s.im.to_numpy(); tb=s.tr.to_numpy(); tr=tb[s.mg:s.mg+H,s.mg:s.mg+W]; tb=lens.blur(tb,1.6*max(K,.6)); ts=lambda X,Y:_pick(tb,X+s.mg,Y+s.mg)      # 给恒星取值：先抹平一两个像素再插值，尘带边上的星才不会一格亮一格暗
+        s.py.from_numpy(np.concatenate([q_.reshape(-1,2) for q_ in z])); s._lit(fw,am,un,*GC,TN-176.,ac); s._thru(fw,am); o=s.im.to_numpy(); tb=s.tr.to_numpy(); tr=tb[s.mg:s.mg+H,s.mg:s.mg+W]; tb=lens.blur(tb,1.6*max(K,.6)); ts=lambda X,Y:_pick(tb,X+s.mg,Y+s.mg)      # 给恒星取值：先抹平一两个像素再插值，尘带边上的星才不会一格亮一格暗
+        a=smx(np.log(1.0e18),np.log(4e18),np.log(w)); l=starsea.level(w)      # a：从太阳附近的空处走进尘埃里
+        if l>0: o=o+s.hz.draw(W,H,fw,s.th,s.O)*(l*(1-a+a*tr[...,:3]))
         pw=smx(np.log(6e19),np.log(2.6e20),np.log(w))
         if stars>0:
-            st=1-smx(np.log(1.4e20),np.log(3.6e20),np.log(w)); nr=1-smx(np.log(1500),np.log(9000),np.log(fw))
-            if st>0: o=starfield(o,fw,ts,seed=7,gain=stars*st*smx(np.log(1.0e18),np.log(1.7e18),np.log(w))*(1.6+.9*nr+1.3*(1-smx(np.log(250.),np.log(1100.),np.log(fw)))),K=K,dens=14,smax=.75+.55*nr,blue=.7,front=.12,view=s)
+            e=smx(np.log(1.0e18),np.log(2.5e19),np.log(w)); a2=np.float32([e,e,e,smx(np.log(1.2e18),np.log(1.2e20),np.log(w))]); tz=lambda X,Y:(lambda t:1-a2+a2*np.clip(t,0,None))(ts(X,Y)); starsea.field(o,fw,K,s.th,s.O,tz,gain=starsea.GAIN*(1+e*(1-.6*smx(np.log(2.5e19),np.log(2e20),np.log(w))))*stars)
+            if w<4e18: # 太阳系段那片星空最后几层，还没缩到看不见
+                if s.sky is None: from solar_main import Sky; s.sky=Sky(W,H,K,Inner(s.ctx.film.f,'nearstars'),starsea.NEAR)
+                o=o+s.sky.rest(w)
             s.clusters(o,fw,K,ts,stars)
             if ac>0: s.near=s.near or Near(s.ctx.cache); s.near.draw(o,w,K,ac*stars,s.scr)
         if pw>0: # 分辨不出单颗恒星以后，换成随盘转动的恒星颗粒
             Gx,Gy=lens.grid(W,H,fk,*(-s.G/KPC)); m=lambda a:cv2.warpAffine(a,np.float32([[pb*fk/W,0,(nw-1)/2-pb*fk/W*(W-1)/2],[0,pb*fk/W,(nh-1)/2-pb*fk/W*(H-1)/2]]),(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP); Q={k:m(q[k].astype(np.float32)) for k in ('warm','lagd','r')}; O,yd=s.g.grains(TM,Gx,Gy,W/fk,K,Q); tg=np.exp(-Q['r']/5.5)[...,None]; wc=C(1.16,.80,.44)*tg+C(.92,.86,.86)*(1-tg); e=.13+.87*tr[...,:3]
-            o+=pw*1.35*(((np.minimum(O,Q['warm']*9+.02)-Q['warm'])*.30)[...,None]*wc+((np.minimum(yd,12)-Q['lagd'])*.68)[...,None]*C(.42,.70,1.32))*e; o=np.maximum(o,0)
+            So,Sy=s.g.speck(O,yd,Q,fk); o+=pw*1.35*(So[...,None]*wc+Sy[...,None]*C(.42,.70,1.32))*e; o=np.maximum(o,0)
         e=am*smx(np.log(1.2e19),np.log(5e19),np.log(w))
         if e>0: # 边缘的景深：越靠画面四角，焦点越浅
             u=np.hypot(*np.meshgrid((np.arange(W)+.5)/W*2-1,((np.arange(H)+.5)/H*2-1)*.72)); m=(lens.sm(.80,1.24,u)*e)[...,None]; o=o*(1-m)+lens.blur(o,2.*K)*m
@@ -186,8 +190,7 @@ class Disc:
 class Near:
     """太阳周围一百光年的恒星：与 nearstars.py 是同一份星表、同样的亮度，所以那一段的星空直接留在画面中央继续缩小"""
     def __init__(s,cache):
-        import neighbours; s.when=neighbours.when; X,V,M,T,n=neighbours.load(cache); s.X=np.vstack([X,[0,0]]); s.V=np.vstack([V,[0,0]]); s.c=bbody(np.append(T,5772.)); s.f=np.append(np.minimum(10**(-.4*(M-4.83)*.92),190.)*np.where(np.arange(len(M))<n,1.,.55),1.)
-        q=np.hypot(s.X[:,0],s.X[:,1]*1.45); s.f*=1-lens.sm(44.,74.,q)
+        import neighbours; s.when=neighbours.when; X,V,M,T=neighbours.load(cache); s.X=np.vstack([X,[0,0]]); s.V=np.vstack([V,[0,0]]); s.c=bbody(np.append(T,5772.)); s.f=np.append(np.minimum(10**(-.4*(M-4.83)*.92),190.),1.)
     def draw(s,o,w,K,a,scr):
         H,W=o.shape[:2]; u=W*LY/w; gain=K*K*9*(1.6e17/w)**.22*(1e18/max(w,1e18))**1.7; hi=4.*(max(w,2e17)/2e17)**1.2; yr=s.when(w); X,Y=scr(s.X[:,0]+s.V[:,0]*yr,s.X[:,1]+s.V[:,1]*yr); X=X*u+W/2; Y=H/2-Y*u; f=s.f*a; v=(f>2e-3)&(X>-40)&(X<W+40)&(Y>-40)&(Y<H+40); X,Y,c,F=X[v],Y[v],s.c[v],f[v]; f=F*gain
         for e,sg in ((1.05,.72*max(K,.6)),(.26,np.clip(2.2*K*F**.16,1.,9*K)),(.20,np.clip(7*K*F**.20,1.,34*K))): lens.stars(o,X,Y,c*(f*e)[:,None],sg)
@@ -208,44 +211,5 @@ def _lights(G,fw,ar,Lw,Lh):
                 q=1-d2/(49*R*R); w=G[i,3]*q*q/(.16+d2/(R*R)); d=np.sqrt(d2); e=w/np.sqrt(d2+.02*R*R); sx+=u*e; sy+=v*e; t+=w; sd+=w*d; sr+=w*R
             a[y,x,0]=sx; a[y,x,1]=sy; a[y,x,2]=t; b[y,x,0]=sd/(t+1e-9); b[y,x,1]=sr/(t+1e-9)
     return a,b
-@njit(fastmath=True,cache=True)
-def _cells(fw,ar,k,seed,n,out,cx,cy):
-    """第 k 层：格子边长 2^k，每格 n 颗星；位置、光度、色温都由格子编号散列决定"""
-    c=2.**k; i0=int(np.floor((cx-fw/2)/c)); i1=int(np.floor((cx+fw/2)/c)); j0=int(np.floor((cy-fw*ar/2)/c)); j1=int(np.floor((cy+fw*ar/2)/c)); q=0
-    for j in range(j0,j1+1):
-        for i in range(i0,i1+1):
-            h=np.uint32(((i*73856093)^(j*19349663)^((k+64)*83492791)^(seed*2654435761))&0xffffffff)
-            for m in range(n):
-                v=[0.]*5
-                for a in range(5):
-                    h=np.uint32((h^(h>>np.uint32(16)))*np.uint32(0x45d9f3b)); h=np.uint32((h^(h>>np.uint32(16)))*np.uint32(0x45d9f3b)); h=np.uint32(h^(h>>np.uint32(16))); h=np.uint32(h+np.uint32(0x9e3779b9)); v[a]=(h&np.uint32(0xffffff))/16777216.
-                if q<out.shape[0]:
-                    out[q,0]=(i+v[0])*c; out[q,1]=(j+v[1])*c; out[q,2]=v[2]; out[q,3]=v[3]; out[q,4]=v[4]; q+=1
-    return q
-_buf=np.zeros((400000,5),np.float64)
-TC=np.array([3000.,3400.,3900.,4500.,5300.,6200.,7600.,9500.,13000.,20000.]); CC=bbody(TC)
-def _hash01(b): return np.modf(b[:,2]*7919.13+b[:,3]*331.7)[0]
 def _pick(a,X,Y): # 双线性取值，画外夹住
     return cv2.remap(a,np.asarray(X,np.float32)[:,None]-.5,np.asarray(Y,np.float32)[:,None]-.5,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)[:,0] if len(X)<32000 else np.concatenate([_pick(a,X[i:i+30000],Y[i:i+30000]) for i in range(0,len(X),30000)])
-def starfield(o,fw,ts=None,seed=1,gain=1.,K=1.,near=0.,cx=0.,cy=0.,dens=4,spk=True,blue=.5,lo=-7.6,front=.45,smax=1.,view=None):
-    """分层星场。fw 与 cx、cy 同单位；ts(X,Y) 给出该处的尘埃透过率和恒星面密度。front：在尘埃前面的恒星比例。
-    间距比画面宽三十倍的层也照样取：那里的星本来就在画面外，拉远时才会从边缘进来，不会整层忽然出现"""
-    H,W=o.shape[:2]; bw,ba=fw,H/W; scr=lambda x,y:(x-cx,y-cy)
-    if view: # 天空转过了一个角度：取能盖住整个画面的一块
-        scr=view.scr; cx,cy=rot(-view.O[0],-view.O[1],-view.th); c_,s_=abs(np.cos(view.th)),abs(np.sin(view.th)); bw=fw*(c_+s_*H/W); ba=fw*(s_+c_*H/W)/bw
-    L=np.log2(fw); BX=[];BY=[];BC=[];BF=[]
-    for k in range(int(np.floor(L+lo)),int(np.ceil(L))+6):
-        e=k-L; n=_cells(bw,ba,k,seed,dens,_buf,cx,cy); b=_buf[:n]
-        if n==0: continue
-        fade=float(np.clip((e-lo)/1.4,0,1)); f=2.**(1.62*min(e,-.6))*fade*np.minimum(.16*b[:,2]**-1.22,30.)*48   # 间距越大的一层越亮；层内再按幂律拉开，最亮的比最暗的亮几百倍，免得满天都是一样大的点
-        X,Y=scr(b[:,0],b[:,1]); X=X/fw*W+W/2; Y=H/2-Y/fw*W; ci=np.clip(1.+(b[:,3]**(1.05-.5*blue))*9,0,9.99).astype(int); c=CC[ci]*.86+.14
-        if ts is not None:
-            t=np.clip(ts(X,Y),0,None); bb=lens.sm(1.2,7.,.16*b[:,2]**-1.22)[:,None]; t[:,:3]+=(1-t[:,:3])*bb*.55; fr=(b[:,4]<front)[:,None]; c=np.where(fr,c*(.55+.45*t[:,:3]),c*t[:,:3]); u=_hash01(b); q_=np.clip(t[:,3],0,2.2); a_=lens.sm(-.06,.24,q_*1.05-u); f=f*(.35+.65*q_)*(a_+(1-a_)*.6*bb[:,0])     # 疏密跟着盘面走：星云状的星集里挤满，暗处真的空。最亮的那些星不挑地方，尘埃也只压暗它们一半：它们多半离得近
-        f=f*gain; v=f>1e-3; X,Y,c,f=X[v],Y[v],c[v],f[v]; s=.62*max(K,.6); lens.stars(o,X,Y,c*(f*K*K)[:,None],s)
-        q=f>1.5; g=lens.sm(1.5,2.9,f[q])     # 亮星的光晕随亮度渐显渐隐
-        if q.any(): lens.stars(o,X[q],Y[q],c[q]*(f[q]*g*.40*K*K)[:,None],np.clip(1.9*K*(f[q]/5)**.18,.7,5*K)); lens.stars(o,X[q],Y[q],c[q]*(f[q]*g*.16*K*K)[:,None],np.clip(6*K*(f[q]/5)**.2,1.5,22*K))
-        BX.append(X);BY.append(Y);BC.append(c);BF.append(f)
-    if spk:
-        X,Y,c,f=np.concatenate(BX),np.concatenate(BY),np.concatenate(BC),np.concatenate(BF); i=np.where(f>17*gain)[0]; g=lens.sm(17.,38.,f[i]/gain)     # 星芒的长短和明暗都随星的亮度连续变化，没有名额，也就不会一帧里忽然消失
-        if len(i): lens.spikes(o,X[i],Y[i],c[i]*(f[i]*g*.030)[:,None],np.clip(W*.0055*(f[i]/20/gain)**.5*smax,1.5,W*.03)*(.35+.65*g),.75*max(K,.6))
-    return o
