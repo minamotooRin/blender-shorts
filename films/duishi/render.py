@@ -183,7 +183,7 @@ def blend(T,L,X):
     if len(L)>1:
         q=F.key[L[1][0]]; a0,a1=L[1][1]; u=(T-a0)/(a1-a0); R=1.30/.45*F.width(a0)/F.width(T); v=float(np.clip((u-.6)/.4,0,1)) if q.get('match') else 0.; k=float(np.clip(u*1.4,0,1)); k=k*k*(3-2*k)
         im=lens.nest(im,X[1][0],R,seed=q['no'],gone=1-v*v*(3-2*v)); g={n:g[n]*(1-k)+X[1][1][n]*k for n in g}
-    return im,g
+    return im,{**g,'grain':.018*float(np.clip((min(T,F.seconds-T)*FPS-.5)/8,0,1))}      # 胶片颗粒在头尾八格里收掉，第一帧和最后一帧是真正的全黑
 def compose(f):
     """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位。没有淡入淡出：最后一帧接得上第一帧"""
     from shortkit import grade

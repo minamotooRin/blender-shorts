@@ -239,7 +239,7 @@ class Strings(Shot):
         if w>180: q=s.fog(T,w); o=q+o*np.exp(-.8*q)
         return o.astype(np.float32)
     def net(s,t,w):
-        l=np.log10(w); K=float(np.interp(l,*s.EXPO))*sm(0.,.95,t)*sm(0.,.10,t); now=s.tau(t); v=s.v; un=sm(.15,1.7,t)      # 开头一秒：先亮起弦的前沿，绸面随后铺开
+        l=np.log10(w); K=float(np.interp(l,*s.EXPO))*sm(.02,.95,t)*sm(.02,.12,t); now=s.tau(t); v=s.v; un=sm(.15,1.7,t)      # 开头一秒：先亮起弦的前沿，绸面随后铺开
         q1,q2=s.shutter(t-s.T1,1.5,.30),s.shutter(t-s.T2,1.0,.24); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
         v.set(kd=.55*K,ks=2.4*K,ks2=.75*K,amb=(.010+.05*(1-q1)**2)*K,ksh=.9*q1+.4*(1-q1),rim=(.12+.40*(1-q1)**2)*K)
         px=w/s.W; pl=w*v._ls[None]/v.LW; core=.0045*(1+.9*sm(0.,.3,l)); cw=max(.004,1.1*px); C=s.cells(t,w); O=(0.,0.,0.); P2=tuple(s.P2)
