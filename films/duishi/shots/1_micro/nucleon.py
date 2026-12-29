@@ -28,6 +28,8 @@ seen=lambda T:float(passes(T)) if T<=SEEN else float(np.interp(T,TT,PV)+passes(S
 CH0,CH1,CHV=27.4,30.0,1.25
 def churn(T): # 雾翻涌的钟。光迹叠满以后，单独的一趟已经看不出来，雾却不能就此停住：叠成的密度接着翻，核子接着晃。从光迹还看得见的时候慢慢起步，到 CH1 走匀
     x=np.clip((T-CH0)/(CH1-CH0),0,1); return float(CHV*((CH1-CH0)*(x**3-x**4/2)+max(T-CH1,0)))
+def slide(T): # 切片在纵深里挪了多少格（取小数）。画面宽到七飞米以前，切片的间距跟着画面长，雾最细的那层纹理随之闪动；此后间距不再变，闪动会在一两格里停住。所以从那时起让切片自己慢慢往里挪，再用四秒匀匀地停下
+    g=np.linspace(29.6,34.6,501); r=4.6*np.array([E(29.55,29.95,x)*(1-E(30.1,34.4,x)) for x in g]); return float((.5+np.interp(T,g,np.r_[0,np.cumsum((r[1:]+r[:-1])/2)*(g[1]-g[0])]))%1)
 class Paths:
     """每个核子里三个夸克的轨迹：以“趟”计的时间的光滑函数，质心不动（谐振子夸克模型的两个内部坐标），另有一个慢慢涨缩的总尺度，长时间平均下来就是由里到外平滑减弱、没有边的密度"""
     def __init__(s,seed=45):      # 这一组起步时三个尖张得开，头一趟就看得出三道光迹
@@ -112,10 +114,10 @@ class Mist:
                 r=(Q-c.xyz).norm(); m=1 if i==MES else 0; g=ti.select(m==1,.78,1.); x=ti.min(r/g/RT*(NR-1),NR-1.01); k=ti.cast(x,ti.i32); f=x-k; v=(s.tab[0,k]*(1-f)+s.tab[0,k+1]*f)/g**3; h=ti.exp(-(r/.62)**2); v+=.11*ti.exp(-(r/1.0)**2); o+=c[3]*v*ti.select(i%2==0 or m==1,1+.05*(1-h),1+.07*h-.05*(1-h))
         return o
     @ti.kernel
-    def fill(s,w:ti.f32,zh:ti.f32,ls:ti.f32,wi:ti.f32,wa:ti.f32,am:ti.f32,T:ti.f32,k:ti.f32,ph:ti.f32):
+    def fill(s,w:ti.f32,zh:ti.f32,ls:ti.f32,wi:ti.f32,wa:ti.f32,am:ti.f32,T:ti.f32,k:ti.f32,ph:ti.f32,of:ti.f32):
         px=w/s.w; kw=k*w*2*zh/s.d; kl=k*w*ls/s.LD
         for z,y,x in s.den:
-            p0=v3((x+.5)/s.w-.5,(s.h*.5-y-.5)/s.w,(.5-(z+.5)/s.d)*2*zh); P=p0*w; d=s.getd(p0,zh)
+            p0=v3((x+.5)/s.w-.5,(s.h*.5-y-.5)/s.w,(.5-(z+of)/s.d)*2*zh); P=p0*w; d=s.getd(p0,zh)
             if wi>0.: d+=wi*s.field(P)
             if wa>0.: d+=wa*s.mean(P,ph)
             e=ti.min(1.,ti.min(ti.min(z+.5,s.d-z-.5)/6.,1.)); d*=e
@@ -137,12 +139,12 @@ class Mist:
     @ti.func
     def lit(s,p,ls,ks): t=s.getl(p,ls)*ks; return .82*ti.exp(-t)+.16*ti.exp(-.28*t)+.012      # 直射光，雾里散开的光，和一点点底
     @ti.kernel
-    def march(s,zh:ti.f32,ls:ti.f32,ks:ti.f32):
+    def march(s,zh:ti.f32,ls:ti.f32,ks:ti.f32,of:ti.f32):
         for y,x in s.img:
             T=1.; C=0.
             for z in range(s.d):
                 a=s.den[z,y,x]; s.tz[z,y,x]=T
-                if a>1e-5: p=v3((x+.5)/s.w-.5,(s.h*.5-y-.5)/s.w,(.5-(z+.5)/s.d)*2*zh); e=1-ti.exp(-a); C+=T*e*s.lit(p,ls,ks); T*=1-e
+                if a>1e-5: p=v3((x+.5)/s.w-.5,(s.h*.5-y-.5)/s.w,(.5-(z+of)/s.d)*2*zh); e=1-ti.exp(-a); C+=T*e*s.lit(p,ls,ks); T*=1-e
             s.img[y,x]=v2(C,T)
     @ti.kernel
     def trail(s,P:ti.types.ndarray(),zh:ti.f32,ls:ti.f32,ks:ti.f32): # 每行：位置，质量（已换成一个像素上的光学厚度），虚实（0 到 3）
@@ -235,7 +237,7 @@ class Core(Shot):
         v.dep.fill(0.); v.sd.fill(0.)
         if C:
             c=np.concatenate(C).astype(np.float32); c[:,:3]/=F; c[:,3]/=F**3; v.drop(np.ascontiguousarray(c),zh,ls); v.soft()
-        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst*(1-E(26.7,27.15,T)),wa*M0,am,T,kap,.11*T+.42*churn(T)); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
+        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst*(1-E(26.7,27.15,T)),wa*M0,am,T,kap,.11*T+.42*churn(T),slide(T)); v.march(zh,ls,ks,slide(T)); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
         if L:
             l=np.concatenate(L).astype(np.float32); l[:,3]*=kap/(F/s.W)**2; v.fx.fill(0.); v.trail(np.ascontiguousarray(l),zh,ls,ks); b=v.fx.to_numpy(); K=max(s.K,.33); e=sum(cv2.GaussianBlur(b[i],(0,0),q*K) for i,q in enumerate((1.2,3.4,9.6,27.))); c=c+(1-np.exp(-1.2*(1-np.exp(-p/.13))*e))*1.0
         tip=(1-S_(6.,17.,F))*tip

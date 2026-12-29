@@ -195,7 +195,7 @@ def plate(f):
     T=(f+.5)/FPS; L=F.layers(T); X=[]
     for key,_ in L: p=FR/key/f'{f:06d}.exr'; lk=look(key,T-F.key[key]['t0']); X.append(((grade.load(str(p)) if p.exists() else np.zeros((H,W,3),np.float32))*2**lk['ev'],lk))
     im,g=blend(T,L,X); g=dict(g); g['ev']=0.; return im,g
-def rewind(T,shutter=.3,step=.03):
+def rewind(T,shutter=.2,step=.03):
     """收尾的极速放大：不另渲画面。把快门打开这段时间里经过的每个画面宽，都到前面拉远时的同一个宽度去取，叠在一起，就是真实的拖影。
     所以经过每一个尺度时看到的，就是拉远时那一刻的画面本身，明暗也一样，不另外调。
     shutter：快门开多少格；step：最多隔多少个数量级取一张。相邻两张之间，再各自沿半径匀开"""
