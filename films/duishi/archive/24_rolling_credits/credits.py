@@ -34,7 +34,7 @@ def scroll():
         return o
     def tok(p):
         import re; return re.findall(r'[A-Za-z0-9À-ž’\'().,:;/–\-+&%@“”]+[，。；：、）！？]*\s*|\s+|[^\sA-Za-z0-9][，。；：、）！？]*',p)      # 标点跟着前一个字走，不落到行首
-    text(W/2,y,J['title'],'t',INK,mid=True); y+=112; text(W/2,y,J['lead'],'lead',SOFT,mid=True); y+=230; y0=y+22; dots=[]
+    text(W/2,y,J.get('title','对 视'),'t',INK,mid=True); y+=112; text(W/2,y,J['lead'],'lead',SOFT,mid=True); y+=230; y0=y+22; dots=[]
     for L in J['levels']:
         text(A,y,L['name'],'n',INK,right=True); scale(A,y+52,L['scale'],SOFT); dots.append(y+24); z=y+4
         for r in L['refs']:

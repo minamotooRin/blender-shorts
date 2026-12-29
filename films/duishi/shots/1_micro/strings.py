@@ -4,12 +4,17 @@
 快门就是分辨率：弦有多大，取决于用多短的时间去看它。两次事件都是快门猛然收短、绸面被吸回裸弦，再放开。
 相接与分裂：把两条弦的左行、右行函数首尾剪接，仍是精确解；折点以光速向两侧跑开，等于拨了一下弦。
 拉远以后，长短不一的闭弦沿纤维铺成网，正中那条的走向与宇宙长城的脊线相同。这是构图上的呼应，不是理论结论。
+网有边，边上疏疏落落。它一直缩，缩成正中的一个点：弦理论里的粒子就是远看的弦，所以这个点就是下一段的夸克；网外的雾也就是夸克四周的那团雾（nucleon.py），从弦网的边上一直连过来，每个尺度上都一样。
+第一帧全黑，弦的前沿先亮起来，绸面再从它身后铺开。片尾落回来，画的是拉远时同一个画面宽、同一个时刻的弦，所以是原样倒着走，最后回到全黑。
 做法：世界面上每个样点重量相同，沉积到画面上，就是按停留时间曝光；先沿光的方向沉积一遍求自阴影，再沿视线分层合成。没有随机采样，所以没有噪点。"""
 import numpy as np, taichi as ti, cv2
 from scipy.interpolate import CubicSpline; from scipy.spatial import Voronoi; from scipy.spatial.transform import Rotation as Ro
 from types import SimpleNamespace
-from shortkit import lens, lumen; from shortkit.stage import Shot; from shortkit.tix import v2, v3, sat, ss
-LOOK={'foam_storm':{'ev':1.05,'contrast':1.2},'foam_desert':{'ev':1.05,'contrast':1.2},'landing':{'ev':1.05,'contrast':1.2}}
+from shortkit import lens, lumen; from shortkit.stage import Shot, Ctx, Inner; from shortkit.silver import silver; from shortkit.tix import v2, v3, sat, ss
+LOOK={'foam_storm':{'ev':1.05,'contrast':1.2},'foam_desert':{'ev':1.05,'contrast':1.2},'landing':{'ev':1.05,'contrast':1.2}}      # 与“夸克”一段的成像参数不同，雾借过来时按 FOG 折算
+FOG=2.**(.1-1.05)
+FAR=900.     # 画面宽到多少 U 以后，弦网按这个宽度拍好，再缩小放回正中，直到成为一个点
+TIP=.45      # 缩成一个点以后有多亮，与 nucleon.TIP 相同
 U=1e-35      # 本镜头的长度单位（米），约 0.6 个普朗克长度
 NT=8192      # 每条弦的左行、右行函数各取多少个样
 NK=40        # 最多几种弦
@@ -158,9 +163,9 @@ def spin(r,T): # 把 x 轴转到 T，再绕它随意滚一个角度
     q=np.stack([0*T[:,0],-T[:,2],T[:,1],1+T[:,0]],1); q/=np.linalg.norm(q,axis=1,keepdims=True)+1e-9; return (Ro.from_quat(q)*Ro.from_euler('x',r.uniform(0,2*np.pi,(len(T),1)))).as_quat()
 # ---------- 镜头 ----------
 class Strings(Shot):
-    """只是 (t, w) 的函数，不带任何上一帧的状态。片尾倒着落回来（t 从负数走到 0）时，正好停在第一帧上"""
+    """只是 (t, w) 的函数，不带任何上一帧的状态。片尾倒着落回来（t 是负数）时，按画面宽找到拉远时的那一刻"""
     RINGS=((2,20),(3,21),(2,22),(3,24),(2,26),(3,30),(2,30),(3,31))      # 短闭弦的种类：(泛音次数, 种子)
-    EXPO=(1.,1.2,1.37,1.49,1.61,1.73,1.86,2.,2.08,2.16,2.26,2.38),(1.,.86,.80,.97,1.33,1.48,1.42,1.16,.95,.87,.83,.86)      # 光圈：(画面宽的对数, 曝光)。群弦多少随拉远变化，用它把亮度调平，7 秒以后一路缓缓暗下去
+    EXPO=(1.0,1.2,1.37,1.49,1.61,1.73,1.86,2.0,2.08,2.16,2.26,2.38,2.6,2.8,2.954),(0.997,0.854,0.787,0.941,1.258,1.34,1.182,0.823,0.76,0.72,0.66,0.61,0.58,0.62,0.68)      # 光圈：(画面宽的对数, 曝光)。群弦多少随拉远变化，用它把亮度调平，7 秒以后一路缓缓暗下去；整张网收进画面以后再略开一点
     P2=np.array([3.3,4.7,.8])      # 分裂的那一条放在哪里
     SPLIT=.85      # 分开以后，两条各自退开的速度
     def setup(s):
@@ -207,27 +212,42 @@ class Strings(Shot):
         k=r.poisson(l*w*1.5); i=np.repeat(np.arange(len(l)),k); u=r.random(len(i)); u+=.10*np.sin(2*np.pi*u); rings(p[i]+(q-p)[i]*u[:,None]+r.normal(size=(len(i),3))*(.3+1.1*w[i]*r.random(len(i)))[:,None],T[i],.14+.72*r.random(len(i))**3.5,.26+.58*w[i])
         n=4200; rings(r.uniform(-1,1,(n,3))*B,np.tile([1.,0,0],(n,1)),.12+.4*r.random(n)**3,.3)      # 空洞里零星几条
         d=np.concatenate(O); L=np.array([z[2] for z in s.tab])[d[:,2,0].astype(int)]; x=d[:,0,:3]; keep=(np.linalg.norm((x-[.25,-.45,0])*[.87,.74,.8],axis=1)>2.4)&(np.linalg.norm((x-s.P2)*[.62,1,.8],axis=1)>2.2)|(L>20)      # 给两位主角让开
-        e=np.min([np.linalg.norm((x-c[j])*[1,1,.6],axis=1) for j in range(0,2000,50)],0); keep&=(L>20)|(e>3.6)|(d[:,2,1]/L<.3)&(np.linalg.norm(x-c[100],axis=1)>4.5)&(d[:,0,3]>.36); keep&=np.linalg.norm(x-[-13.46,7.12,4.58],axis=1)>.3; return d[keep]      # S 近旁的短弦抽疏，只留几条看得清绸面的；太小、太圆的像水珠，左上那条纤维旁的一颗也去掉
+        e=np.min([np.linalg.norm((x-c[j])*[1,1,.6],axis=1) for j in range(0,2000,50)],0); keep&=(L>20)|(e>3.6)|(d[:,2,1]/L<.3)&(np.linalg.norm(x-c[100],axis=1)>4.5)&(d[:,0,3]>.36); keep&=np.linalg.norm(x-[-13.46,7.12,4.58],axis=1)>.3
+        a=np.arctan2(x[:,1],x[:,0]); e=np.sqrt((x[:,0]/1.18)**2+x[:,1]**2+(x[:,2]*1.3)**2); g=e*(1+.09*np.sin(3*a+1.)+.08*np.sin(5*a+2.6)+.06*np.sin(9*a+.4)+.05*np.sin(16*a+3.)); keep&=r.random(len(x))<np.exp(-(np.maximum(g-70,0)/52.)**1.7)      # 网的边：越往外越疏，参差不齐，不是一块四方的布
+        o=-.35*np.log(np.maximum(e,110.)/110.); c_,s_=np.cos(o),np.sin(o); x0=d[:,0,0].copy(); d[:,0,0],d[:,0,1]=x0*c_-d[:,0,1]*s_,x0*s_+d[:,0,1]*c_; d[:,1]=(Ro.from_euler('z',o[:,None])*Ro.from_quat(d[:,1])).as_quat()      # 边上的弦跟着网外的雾微微旋开
+        return d[keep]      # S 近旁的短弦抽疏，只留几条看得清绸面的；太小、太圆的像水珠，左上那条纤维旁的一颗也去掉
     def cells(s,t,w): # 画面里的群弦，浓淡随深度渐隐
         h=s.v._zh[None]; d=s.crowd; R=np.where(np.isin(d[:,2,0],s.long),9.*d[:,0,3],1.3*d[:,0,3]); m=(np.abs(d[:,0,0])<.52*w+R)&(np.abs(d[:,0,1])<.30*w+R)&(np.abs(d[:,0,2])<h*w); j=np.nonzero(np.isin(d[:,2,0],s.sk))[0]; q=s.edge[d[j,2,0].astype(int)-s.sk[0]]; m[j]=(np.maximum(np.abs(q[...,0])/(.52*w+1.),np.abs(q[...,1])/(.30*w+1.))<1).any(1); d=d[m].copy(); z=d[:,0,2]/(h*w); f=1-np.clip((np.abs(z)-.25)/.7,0,1)**1.5; f=f*f*(3-2*f); d[:,2,1]+=s.tau(t)*.9/d[:,0,3]; d[:,2,2]=f; d[:,3,3]*=f*np.where(z<0,np.exp(1.1*z),1.); d[:,3,3]*=np.where(np.isin(d[:,2,0],s.sk),1+.9*sm(1.45,1.9,np.log10(w)),1.); return d[f>.004]      # 拉远以后，正中的 S 仍要认得出来
     @staticmethod
-    def shutter(u,a,b,on=True): # 快门：慢慢收短，猛然放开，带一点回弹
-        if not on: return 1.
+    def shutter(u,a,b): # 快门：慢慢收短，猛然放开，带一点回弹
         return float(1-sm(-a,-.02,u)**1.5) if u<0 else float(1-np.exp(-(u/b)**2)+.18*np.exp(-((u-2.2*b)/(.9*b))**2))
-    @staticmethod
-    def key(w): return 1/(1+(w/150)**2.2)*(1-sm(np.log10(150),np.log10(700),np.log10(w)))      # 细到看不见以后，均匀的介质不散射光，画面自己暗下去
+    def fog(s,T,w): # 网外的雾：夸克四周的那一团，与下一段是同一个函数。钉在世界里，从网的边上往外才有
+        import nucleon
+        if s.core is None: f=s.ctx.film; f=getattr(f,'f',f); g=Inner(f,'gluon'); s.gl=g; s.core=nucleon.Core(Ctx(g,s.W,s.H,s.ctx.fps),g.key['gluon'])
+        o=s.core.frame(s.gl.c(T)-s.core.shot['t0'],w*U,tip=False)*FOG
+        if w<4000: X,Y=lens.grid(s.W,s.H,w); o*=lens.sm(np.log(95.),np.log(420.),np.log(np.hypot(X/1.3,Y)+1.))[...,None]
+        return o
+    core=None
     def frame(s,t,w):
-        t+=s.t0; w/=U; l=np.log10(w); K=s.key(w)*float(np.interp(l,*s.EXPO)); now=s.tau(t); v=s.v
-        if s.key(w)<.006: return np.zeros((s.H,s.W,3),np.float32)
-        q1,q2=s.shutter(t-s.T1,1.5,.30,t>0),s.shutter(t-s.T2,1.0,.24,t>0); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
+        t+=s.t0; w/=U; t=s.ctx.film.when(w*U) if t<0 else t; f=s.ctx.film; T=t      # 片尾：回到拉远时画面同样宽的那一刻
+        if w<=FAR: o=s.net(t,w)
+        else: # 整张网都在画面里了：按 FAR 拍好，缩小放回正中，小到两三个像素以后换成一个点
+            k=FAR/w; a=sm(3.2/s.W,1.1/s.W,k); o=np.zeros((s.H,s.W,3),np.float32)
+            if a<1: g=max(k,.6/s.W); M=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); o=cv2.warpAffine(lens.blur(s.net(t,FAR),.42/g),M,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)*(1-a)*min((1/k)**.45,5.)      # 越缩越密，也越亮
+            if a>0: # 与 nucleon.py 画的那个尖一样大小
+                r=1.7*max(s.K,.45); y,x=np.mgrid[:s.H,:s.W]; c=1.9*a*TIP*np.exp(-((x+.5-s.W/2)**2+(y+.5-s.H/2)**2)/(2*r*r)*1.6); o+=silver(c*np.clip(c,1e-6,None)**.38*1.45*FOG)
+        if w>180: q=s.fog(T,w); o=q+o*np.exp(-.8*q)
+        return o.astype(np.float32)
+    def net(s,t,w):
+        l=np.log10(w); K=float(np.interp(l,*s.EXPO))*sm(0.,.95,t)*sm(0.,.10,t); now=s.tau(t); v=s.v; un=sm(.15,1.7,t)      # 开头一秒：先亮起弦的前沿，绸面随后铺开
+        q1,q2=s.shutter(t-s.T1,1.5,.30),s.shutter(t-s.T2,1.0,.24); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
         v.set(kd=.55*K,ks=2.4*K,ks2=.75*K,amb=(.010+.05*(1-q1)**2)*K,ksh=.9*q1+.4*(1-q1),rim=(.12+.40*(1-q1)**2)*K)
-        v.set(zs=.78-(.68*sm(.55,.85,l)*(1-sm(1.4,1.9,l)) if t<0 else 0.))      # 纵深的两端各有一段淡没。片尾落得极快，这一段放宽，身后的长绸才是慢慢沉下去，不是一两帧里断掉
         px=w/s.W; pl=w*v._ls[None]/v.LW; core=.0045*(1+.9*sm(0.,.3,l)); cw=max(.004,1.1*px); C=s.cells(t,w); O=(0.,0.,0.); P2=tuple(s.P2)
         def sheet(m,k,t0,t1,E,q,C=O,D=O,now=now): # 一张世界面，只画曝光还够得着的那一段
             t0=max(t0,now-4*E); p=(px if m else pl)*.62; L=s.tab[k][2]
             if t1-t0>1e-5: v.sheet(m,k,0.,L,t0,t1,int(np.clip(L/p,64,20000)),int(np.clip((t1-t0)/p*.8,4,9000)),now,E,px*1.3,.55/(.55+.45*q),core*(1+5*(1-q)),cw,w,v3(*C),v3(*D))
         for m in (0,1):
-            v.clear(m); E=(.50-.10*sm(.25,.66,l)+.16*sm(.75,1.2,l))*(.016+.984*q1)
+            v.clear(m); E=(.50-.10*sm(.25,.66,l)+.16*sm(.75,1.2,l))*(.016+.984*q1)*(.03+.97*un)
             for k in (0,1): sheet(m,k,-1e9,min(now,TM),E,q1)
             sheet(m,2,0,now-TM,E,q1,now=now-TM)
             if w>4: E=.42*(.22+.78*q2); D=s.out; n2=1.9*(now-s.TS); sheet(m,5,-1e9,min(n2,0),E,q2,P2,now=n2); sheet(m,3,0,n2,E,q2,P2,tuple(D),n2); sheet(m,4,0,n2,E,q2,P2,tuple(-D),n2)      # 小的弦走得快
@@ -240,6 +260,6 @@ class Strings(Shot):
     def long(s): return [k for k,z in enumerate(s.tab) if z[2]>20]
 make=Strings
 if __name__=='__main__':
-    """单看一张（先把仓库根目录加进 PYTHONPATH）：python films/duishi/shots/1_micro/strings.py 输出.png 秒 [宽x高]。秒可以是负数，表示片尾落回来的那几秒"""
+    """单看一张（先把仓库根目录加进 PYTHONPATH）：python films/duishi/shots/1_micro/strings.py 输出.png 秒 [宽x高]。秒可以是负数，表示离片尾还有几秒"""
     import sys; from pathlib import Path; from shortkit import grade; from shortkit.stage import Film
     W,H=map(int,(sys.argv[3] if len(sys.argv)>3 else '960x540').split('x')); F=Film(Path(__file__).resolve().parents[2]); t=float(sys.argv[2]); full=F.width; F.width=lambda x:full(x if x>=0 else F.seconds+x); im=Strings(SimpleNamespace(film=F,W=W,H=H,fps=30,q=1.,K=W/1920),{'t0':0.}).shoot(t); cv2.imwrite(sys.argv[1],(grade.grade(im,**LOOK['foam_storm'])[...,::-1]*255+.5).astype(np.uint8))

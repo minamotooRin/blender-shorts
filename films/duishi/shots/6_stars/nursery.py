@@ -8,5 +8,5 @@ class Nursery(Shot):
     def setup(s): lumen.init(); s.d=Disc(s.ctx)
     def shoot(s,t): # 快门开得比别处短：满画面的星要是一粒粒尖锐的光，不是一道道短划
         s.rate,q=.6*getattr(s,'rate',1.),getattr(s,'rate',1.); o=Shot.shoot(s,t); s.rate=q; return o
-    def frame(s,t,w): return s.d.main(w,s.shot['t0']+t)
+    def frame(s,t,w): T=s.shot['t0']+t; return s.d.main(w,s.ctx.film.real(T),T)
 make=Nursery

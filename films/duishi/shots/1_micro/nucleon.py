@@ -11,6 +11,8 @@ KEYL=(-.80,.50,.36)      # 侧光：与后面电子云的侧光同一个方向
 SG=.078      # 场管的半径（飞米）。格点算出来约 .38；照实画，三个尖就全淹在一团里，画面取细到五分之一
 RMS=.80      # 夸克到核子中心的方均根距离（飞米）：介于测得的质量半径和电荷半径之间
 NS=10; NM=13; NR=256; RT=2.6      # 场管最多几段；12 个核子加一个介子；径向表的格数和长度
+LT=float(np.log(2.5e-5/SG))      # 比这更小的地方，雾的旋臂松开，近乎沿径向：那里一格就缩小三分之一，旋得紧的话，缩小看上去会像在飞转
+DIM=.25; TIP=.45      # 还看不出夸克的那十几个数量级里，雾有多浓、正中那个尖有多亮
 SNAP=25.99; OPEN=26.55      # 场绷断的一刻；快门打开、不再合上的一刻
 # 碳 12 的 12 个核子：每四个一组、边长 1.76 飞米的四面体就是一个 α 粒子（两个质子两个中子），三个 α 排成边长 3.8 飞米的三角形。坐标以第 0 个核子（前面一直在看的那个质子）为原点，它在最前面；双数是质子，单数是中子
 NUC=np.array([[0,0,0],[1.71,-.08,.44],[.82,1.43,.62],[1.21,.82,-.99],[-1.79,-2.35,-2.36],[-.49,-3.13,-1.46],[-.82,-1.41,-1.23],[-.11,-1.98,-2.74],[-1.72,1.05,-2.26],[-3.45,1.28,-2.01],[-2.3,2.04,-.92],[-2.52,.29,-.89]])
@@ -19,9 +21,13 @@ def turnz(a): c,k=np.cos(a),np.sin(a); return np.array([[c,-k,0],[k,c,0],[0,0,1]
 def arm(f): x=(f/1.49)**.6; return .42*x/(1+x**3)**(1/3)      # 三个夸克离得多远：起先挨得近，彼此几乎自由，随后散开到平常的距离
 def passes(T): x=np.maximum(np.asarray(T,float)-OPEN,0); return .75*x*x*np.exp(1.55*x)      # 快门打开以后，夸克一共来回了多少趟。钟随拉远越走越快
 TT=np.linspace(OPEN,OPEN+6,4000); PT=passes(TT); when=lambda p:np.interp(p,PT,TT)
+F0=1.6e-5      # 画面宽小于这个数（飞米）以后，四周的雾在每个尺度上都一样，按 F0 来画，只把花纹的相位接着往里推。这样从弦网一直到夸克，雾一刻不停地往中间缩
 SEEN=27.45; RATE=8.      # 从这一刻起，看得见的光迹改按每秒 8 趟往前走，相邻两帧还接得上；真正的钟早已一帧好几趟，照实画就只剩一帧一换的划痕。叠起来的密度始终按真正的钟算
 VT=np.gradient(PT,TT); VT=np.where(TT<=SEEN,VT,RATE+(np.interp(SEEN,TT,VT)-RATE)*np.exp(-np.maximum(TT-SEEN,0)/.25)); PV=np.r_[0,np.cumsum((VT[1:]+VT[:-1])/2*np.diff(TT))]
 seen=lambda T:float(passes(T)) if T<=SEEN else float(np.interp(T,TT,PV)+passes(SEEN)-np.interp(SEEN,TT,PV))
+CH0,CH1,CHV=27.4,30.0,1.25
+def churn(T): # 雾翻涌的钟。光迹叠满以后，单独的一趟已经看不出来，雾却不能就此停住：叠成的密度接着翻，核子接着晃。从光迹还看得见的时候慢慢起步，到 CH1 走匀
+    x=np.clip((T-CH0)/(CH1-CH0),0,1); return float(CHV*((CH1-CH0)*(x**3-x**4/2)+max(T-CH1,0)))
 class Paths:
     """每个核子里三个夸克的轨迹：以“趟”计的时间的光滑函数，质心不动（谐振子夸克模型的两个内部坐标），另有一个慢慢涨缩的总尺度，长时间平均下来就是由里到外平滑减弱、没有边的密度"""
     def __init__(s,seed=45):      # 这一组起步时三个尖张得开，头一趟就看得出三道光迹
@@ -36,7 +42,7 @@ class Mist:
     """体积：dep 是落进格子的曝光，den 是加上此刻的场和纹理以后的雾；sh 沿着光的方向累加，给出自己挡住的光；fx 是比格子细的光迹，按虚实分四层"""
     def __init__(s,W,H):
         s.W,s.H=W,H; q=max(2,int(round(W/640))); s.w,s.h,s.d=W//q,H//q,56; s.LN,s.LD=128,40; f=lambda *a:ti.field(ti.f32,a); s.ew,s.eh,s.ed=s.w//2,s.h//2,s.d//2; e=(s.ed,s.eh,s.ew); s.dep=f(*e); s.tmp=f(*e); s.tm2=f(*e); s.den=f(s.d,s.h,s.w); s.sh=f(s.LD,s.LN,s.LN); s.sd=f(s.LD,s.LN,s.LN); s.img=ti.Vector.field(2,ti.f32,(s.h,s.w)); s.tz=f(s.d,s.h,s.w); s.fx=f(4,H,W)
-        s.A=ti.Vector.field(4,ti.f32,NS); s.B=ti.Vector.field(4,ti.f32,NS); s.C=ti.Vector.field(4,ti.f32,NS); s.Q=ti.Vector.field(4,ti.f32,8); s.M=ti.Vector.field(4,ti.f32,NM); s.tab=ti.field(ti.f32,(2,NR)); s.l=ti.Vector.field(3,ti.f32,3); l=np.array(KEYL); l/=np.linalg.norm(l); u=np.cross([0,0,1.],l); u/=np.linalg.norm(u)
+        s.A=ti.Vector.field(4,ti.f32,NS); s.B=ti.Vector.field(4,ti.f32,NS); s.C=ti.Vector.field(4,ti.f32,NS); s.Q=ti.Vector.field(4,ti.f32,8); s.M=ti.Vector.field(4,ti.f32,NM); s.tab=ti.field(ti.f32,(2,NR)); s.lo=ti.field(ti.f32,()); s.fl=ti.field(ti.f32,()); s.l=ti.Vector.field(3,ti.f32,3); l=np.array(KEYL); l/=np.linalg.norm(l); u=np.cross([0,0,1.],l); u/=np.linalg.norm(u)
         for i,x in enumerate((u,np.cross(l,u),l)): s.l[i]=x.tolist()
     @ti.kernel
     def drop(s,P:ti.types.ndarray(),zh:ti.f32,ls:ti.f32):
@@ -92,10 +98,10 @@ class Mist:
             q=s.Q[k]
             if q[3]>0.:
                 d=P-q.xyz; r=d.norm()+1e-12; W=ti.exp(-(r/q[3])**2)*w
-                if W>.01: L=ti.log(r/SG); u=rot2(v2(d[0],d[1])/r,.85*L+.07*T+k*2.); e=v3(u[0],u[1],d[2]/r)*1.35+v3(.31,.52,.80)*(L*.62+.05*T+k*9.); o+=W*(n3(e,31)+.62*n3(turn(e*2.1,1)+v3(3.,0.,L*.5),32)+.40*n3(turn(e*4.3,2)+v3(0.,L*1.1,5.),33)+.22*n3(turn(e*8.7,3)+v3(L*2.,1.,9.),34)); w-=W
+                if W>.01: L=ti.log(r/SG)+s.lo[None]; u=rot2(v2(d[0],d[1])/r,.22*L+.63*(LT+1.5*ti.log(1.+ti.exp((L-LT)/1.5)))+.07*T+k*2.); e=v3(u[0],u[1],d[2]/r)*1.35+v3(.31,.52,.80)*(L*.62+.05*T+k*9.); o+=W*(n3(e,31)+.62*n3(turn(e*2.1,1)+v3(3.,0.,L*.5),32)+.40*n3(turn(e*4.3,2)+v3(0.,L*1.1,5.),33)+.22*n3(turn(e*8.7,3)+v3(L*2.,1.,9.),34)); w-=W
         if w>.01:
             q=P/.24+v3(.03*T,0.,.05*T); q+=.55*v3(n3(q*.8,41),n3(q*.8+5.,42),n3(q*.8-7.,43)); a=1.; f=1.
-            for k in ti.static(range(6)): o+=w*a*n3(turn(q*f,k),51+k)*(1-ss(.25,.75,px*f/.24)); a*=.70; f*=2.07
+            for k in ti.static(range(6)): e=v3(ti.sin(k*2.4+.6),ti.cos(k*2.4+.6),.7-.35*k)*s.fl[None]*ti.pow(f,.45); o+=w*a*n3(turn(q*f,k)+e,51+k)*(1-ss(.25,.75,px*f/.24)); a*=.70; f*=2.07
         return o
     @ti.func
     def mean(s,P,ph): # 曝光无穷久的密度：径向表由同一批轨迹统计而来。位置先轻轻揉一揉，相邻的雾就自己绞在一起
@@ -106,19 +112,19 @@ class Mist:
                 r=(Q-c.xyz).norm(); m=1 if i==MES else 0; g=ti.select(m==1,.78,1.); x=ti.min(r/g/RT*(NR-1),NR-1.01); k=ti.cast(x,ti.i32); f=x-k; v=(s.tab[0,k]*(1-f)+s.tab[0,k+1]*f)/g**3; h=ti.exp(-(r/.62)**2); v+=.11*ti.exp(-(r/1.0)**2); o+=c[3]*v*ti.select(i%2==0 or m==1,1+.05*(1-h),1+.07*h-.05*(1-h))
         return o
     @ti.kernel
-    def fill(s,w:ti.f32,zh:ti.f32,ls:ti.f32,wi:ti.f32,wa:ti.f32,am:ti.f32,T:ti.f32,k:ti.f32):
+    def fill(s,w:ti.f32,zh:ti.f32,ls:ti.f32,wi:ti.f32,wa:ti.f32,am:ti.f32,T:ti.f32,k:ti.f32,ph:ti.f32):
         px=w/s.w; kw=k*w*2*zh/s.d; kl=k*w*ls/s.LD
         for z,y,x in s.den:
             p0=v3((x+.5)/s.w-.5,(s.h*.5-y-.5)/s.w,(.5-(z+.5)/s.d)*2*zh); P=p0*w; d=s.getd(p0,zh)
             if wi>0.: d+=wi*s.field(P)
-            if wa>0.: d+=wa*s.mean(P,.11*T)
+            if wa>0.: d+=wa*s.mean(P,ph)
             e=ti.min(1.,ti.min(ti.min(z+.5,s.d-z-.5)/6.,1.)); d*=e
             if d*kw>2e-5: d*=ti.exp(am*(s.grain(P,px,T)-.16*am))
             s.den[z,y,x]=d*kw
         for z,y,x in s.sh:
             q=v3((x+.5)/s.LN-.5,(y+.5)/s.LN-.5,.5-(z+.5)/s.LD)*ls; P=(s.l[0]*q[0]+s.l[1]*q[1]+s.l[2]*q[2])*w; d=s.sd[z,y,x]
             if wi>0.: d+=wi*s.field(P)
-            if wa>0.: d+=wa*s.mean(P,.11*T)
+            if wa>0.: d+=wa*s.mean(P,ph)
             s.sh[z,y,x]=d*kl
         for y,x in ti.ndrange(s.LN,s.LN):
             c=0.
@@ -157,16 +163,16 @@ class Core(Shot):
     def setup(s):
         lumen.init(); s.pa=Paths(); new=(s.W,s.H) not in _V; s.v=_V.get((s.W,s.H)) or _V.setdefault((s.W,s.H),Mist(s.W,s.H)); new and s.v.tab.from_numpy(table(s.pa)); s.g=np.random.default_rng(5); s.wd=s.ctx.film.width; s.G=s.g.normal(size=(1<<20,3)).astype(np.float32); s.U=s.g.uniform(0,1,(1<<20,2)).astype(np.float32); s.c0=s.stage(OPEN)[0].mean(0)
     def stage(s,T): # 快门打开以前，三个夸克自己的位置。第一个起先就在原点；第三个被拉远，断开后由断口生出的那个接替。返回 (三个夸克, 介子的两个夸克, 交汇点, 绷紧的程度, 断口)
-        at=lambda a,l,z:np.array([l*np.cos(np.radians(a)),l*np.sin(np.radians(a)),z*l]); f=min(float(s.wd(T))/1e-15,20.); d=arm(f); h=26*S_(.9,2.4,f)
+        at=lambda a,l,z:np.array([l*np.cos(np.radians(a)),l*np.sin(np.radians(a)),z*l]); f=float(np.clip(s.wd(T)/1e-15,F0,20.)); d=arm(f); h=26*S_(.9,2.4,f)
         A=at(97+4*np.sin(.7*T),.21*f/(1+(f/1.7)**2)**.5*S_(.012,.40,f),.55); B=at(206+h+3*np.sin(.8*T),d*(1+.04*np.sin(1.1*T)),.42); at3=lambda T,d:at(-24+3*np.sin(.9*T+1),d,-.50); D=at3(T,d); u=np.clip((T-24.1)/(SNAP-24.1),0,1)
         if T<=SNAP: C=at(-24+3*np.sin(.9*T+1)+22*u**1.6,d+.36*u**2.4,-.50+.34*u); J=(A+B+D)/3; return np.array([A,B,C]),None,J,u,J+(C-J)*.44
         if not hasattr(s,'cut'): a,_,j,_,x=s.stage(SNAP); s.cut=(a[2],x)
         c,x=s.cut; h=T-SNAP; rec=1-np.exp(-(h/.40)**1.3); J=(A+B+D)/3; D1=x+(D-x)*rec+(D-x)*.22*np.exp(-h/.5)*np.sin(h*7)*rec; Q=np.array([c+(x-c)*.10*rec,x+(c-x)*.55*rec]); return np.array([A,B,D1]),Q,J,1-rec,x
     def cluster(s,T): # 12 个中心：三个 α 各自轻轻颤动、涨缩，整个核极慢地转；质子不动
-        N=NUC-NUC.mean(0); o=[]; R=turnz(.045*(T-29))
+        N=NUC-NUC.mean(0); o=[]; h=churn(T); g=E(28.2,31.2,T); R=turnz(.045*(T-29)+.05*h)
         for k in range(3):
-            q=N[4*k:4*k+4]; c=q.mean(0); a=.10*np.sin(.7*T+k*2.1)
-            for j in range(4): o.append(c*(1+.025*np.sin(.9*T+k*2.1))+turnz(a)@(q[j]-c)*(1+.035*np.sin(1.3*T+j*1.7+k)))
+            q=N[4*k:4*k+4]; c=q.mean(0); a=.10*np.sin(.7*T+k*2.1)+(.34*g*np.sin(.62*h+k*2.1+.4) if k else 0.)
+            for j in range(4): p=j+4*k; o.append(c*(1+.025*np.sin(.9*T+k*2.1))+turnz(a)@(q[j]-c)*(1+.035*np.sin(1.3*T+j*1.7+k))+(.17*g*np.sin(np.array([1.05,.93,1.17])*h*(1+.13*(p%5))+p*np.array([1.9,2.7,3.3])) if p else 0.))
         o=np.array(o)@R.T; return o-o[0]+s.c0
     def quarks(s,i,t,N): # 第 i 个核子在 t 趟时的夸克，绝对位置。质子和介子从快门打开那一刻的样子接过来
         X=s.pa(i,t)
@@ -197,10 +203,9 @@ class Core(Shot):
             x=np.log2(old/700); h=2.**np.floor(x); fr=x-np.floor(x); k=np.arange(int(np.ceil((p-old)/h)),int(np.floor((p-a0)/h))+1); t=k*h; ww=np.where(k%2==0,1+fr,1-fr)*h/p*m*(1-s.BETA); X=s.quarks(i,t,N); c=X.mean(1); J=64; ix=((k[:,None]*J+np.arange(J))*17+i*3511)%len(s.G); g=s.G[ix]; u=np.sqrt(s.U[ix]); a=p-t
             for q in range(n3_): b=X[:,q][:,None]; z=u[...,:1]; R=SG*(1-np.exp(-1.15*(1-z)*np.linalg.norm(X[:,q]-c,axis=1)[:,None,None]/SG)); C.append(np.c_[(c[:,None]*(1-z)+b*z+np.roll(g,q,1)*np.sqrt((R*.7071)**2+sig(a)[:,None,None]**2)).reshape(-1,3),np.repeat(ww/n3_/J,J)])
         return C,L
-    def frame(s,t,w):
+    def frame(s,t,w,tip=True): # tip=False：正中的尖另外画
         T=s.shot['t0']+t; f=w/1e-15
-        if f<6e-6: return np.zeros((s.H,s.W,3),np.float32)      # 夸克亮起以前：纯黑
-        F=min(f,20.); k=F/f; v=s.v; p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); on=(on**4+(.20*S_(8e-6,1e-4,F))**4)**.25; lit=S_(6.3e-6,1.6e-5,F); N=s.cluster(T)      # 真空里先亮起一个尖（lit，半亮时正是片中 13.23 秒的低音），雾随后才在它四周显出来
+        F=float(np.clip(f,F0,20.)); k=min(20./f,1.); v=s.v; v.lo[None]=float(np.log(min(f/F0,1.))); v.fl[None]=churn(T); p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); on=(on**4+(DIM+(.29-DIM)*S_(6.3e-6,6e-5,f))**4)**.25; lit=TIP+(1-TIP)*S_(6.3e-6,1.6e-5,f); N=s.cluster(T)      # 弦网缩成的那个尖一直在正中，到片中 13.23 秒的低音才亮透（lit），四周的雾也跟着浓起来
         X,Q,J,y,xc=s.stage(T); seg=[]; dots=[]; mes=.42      # 介子的质量：两个夸克的一小团，比核子淡
         if T<=SNAP:
             o=.30*(1-y)**1.5; seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],xc,1,-1-y,0,o,0,1),(xc,J,1,1+y,o,0,1,0)]; dots=[(X[0],1),(X[1],1),(X[2],1),(xc,y**9)]; tips=[*X,xc,xc]; tw=[1,1,1,y**5,y**5]
@@ -222,18 +227,18 @@ class Core(Shot):
         M=np.zeros((NM,4),np.float32); M[:,:3]=N; M[:12,3]=1.; M[12,3]=mes; v.M.from_numpy(M); vis=lambda c:abs(c[0])<F*.5+1. and abs(c[1])<F*.28+1.
         C,L=[],[]; wa=0.
         if p>0:
-            wa=max(0.,1-W/p); ww=min(p,W)/p
-            if ww>.02:
+            new=1-E(28.6,30.1,T); ww=min(p,W)/p*new; wa=1-ww      # 最近几趟的份额早已不到十分之一，再慢慢收到零。到某一格才一刀切掉的话，雾上细碎的闪动会忽然停住
+            if new>0:
                 for i in range(NM):
-                    if M[i,3]>0 and vis(N[i]): c,l=s.expose(i,p,N,F,M0*M[i,3],W,T); C+=c; L+=l
+                    if M[i,3]>0 and vis(N[i]): c,l=s.expose(i,p,N,F,M0*M[i,3]*new,W,T); C+=c; L+=l
         kap=(1.45+.50*S_(.25,.9,F))*on*20.**(1-1/(1+p/.45))*(1+S_(3.,9.,F))
         v.dep.fill(0.); v.sd.fill(0.)
         if C:
             c=np.concatenate(C).astype(np.float32); c[:,:3]/=F; c[:,3]/=F**3; v.drop(np.ascontiguousarray(c),zh,ls); v.soft()
-        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst*(1-E(26.7,27.15,T)),wa*M0,am,T,kap); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
+        am=2.3*inst**.5+1.0*(1-inst**.5); ks=.85+.55*(1-inst**.5)+2.2*S_(1.8,5.5,F); v.fill(F,zh,ls,inst*(1-E(26.7,27.15,T)),wa*M0,am,T,kap,.11*T+.42*churn(T)); v.march(zh,ls,ks); a=v.img.to_numpy(); c=cv2.resize(a[...,0],(s.W,s.H),interpolation=cv2.INTER_CUBIC).clip(0)
         if L:
             l=np.concatenate(L).astype(np.float32); l[:,3]*=kap/(F/s.W)**2; v.fx.fill(0.); v.trail(np.ascontiguousarray(l),zh,ls,ks); b=v.fx.to_numpy(); K=max(s.K,.33); e=sum(cv2.GaussianBlur(b[i],(0,0),q*K) for i,q in enumerate((1.2,3.4,9.6,27.))); c=c+(1-np.exp(-1.2*(1-np.exp(-p/.13))*e))*1.0
-        tip=1-S_(6.,17.,F)
+        tip=(1-S_(6.,17.,F))*tip
         if tip>0 and dots: # 尖：雾在那里收成一点，一两个像素大小，被侧光照亮
             g=1.7*max(s.K,.45); y_,x_=np.mgrid[:s.H,:s.W]
             for q,a in dots:

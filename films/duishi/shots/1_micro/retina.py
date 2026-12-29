@@ -81,17 +81,30 @@ def spread(C): # 上一段只铺了 470×280 纳米，这里照同样的规矩�
             for nm,b in (('ph',g.uniform(0,6.28,(n,6))),('var',g.integers(1,9,n)),('Rm',np.stack([r3(tl[i,0],tl[i,1],yw[i]) for i in range(n)])),('sz',np.clip(g.normal(.96,.075,n),.80,1.14)),('dz',np.clip(g.normal(0,.36,n),-.8,.9)),('wd',wd),('wp',g.uniform(0,6.28,(n,3))),('wa',wa),('an',1+g.normal(0,.075,(n,3))),('tone',np.clip(g.normal(.5,.27,n),0.,1.))): setattr(s,nm,add(getattr(s,nm),b))
             s.M=add(M,O); f=[p for p in g.uniform(-1,1,(300,2))*(X0,Y0) if abs(p[0])>235 or abs(p[1])>140]; s.Pp=np.concatenate([s.Pp,f]); s.Rp=list(s.Rp)+[r3(*g.normal(0,.35,2),g.uniform(0,6.28)) for _ in f]
     return Wide
-def core(cache,film,W,H): # 上一段最后一刻的画面，除掉暗角：[(正中一小片), (往外铺开的一片)]，都是灰度
-    import hashlib,json,pathlib,inspect; d=pathlib.Path(__file__).parent; v=hashlib.sha1((d/'cascade.py').read_bytes()+(d/'retinal.py').read_bytes()+(d/'gel.py').read_bytes()+inspect.getsource(spread).encode()+json.dumps([CW,CX,film.key['cascade']],sort_keys=True,default=str,ensure_ascii=False).encode()).hexdigest()[:10]; f=cache/f'retina_core_{v}.npz'   # 上一段改过就重画
-    if not f.exists():
-        import cascade; g=Inner(film,'cascade'); q=g.key['cascade']; o=[]
-        for c,x,y,C in ((CW,2304,1296,cascade.make),(CX,2560,2560,spread(cascade.make))): X,Y=lens.grid(x,y,1.); o.append(C(Ctx(g,x,y,30),q).frame(q['seconds'],c*1e-6).mean(-1)/(1.06-.55*(X*X+Y*Y)))
-        a,b=o; n=int(2560*CW/CX); m=int(n*9/16); y,x=(2560-m)//2,(2560-n)//2; c=b[y:y+m,x:x+n]; k=cv2.resize(a,(n,m),interpolation=cv2.INTER_AREA); b=np.maximum((b-c.mean())*k.std()/c.std()+k.mean(),0)      # 两张的曝光对齐
-        b=cv2.resize(b.astype(np.float32),(1720,1720),interpolation=cv2.INTER_AREA); t=f.with_name(f'{f.stem}_{os.getpid()}.npz'); np.savez(t,a=a.astype(np.float16),b=b.astype(np.float16)); os.replace(t,f)
-    z=np.load(f); r=f.with_name(f'{f.stem}_{W}.npy')
-    if not r.exists(): # 上一段收尾那一格在这个画幅下的平均亮度：曝光以它为准，接过去才没有明暗的跳变
-        import cascade; g=Inner(film,'cascade'); q=g.key['cascade']; X,Y=lens.grid(W,H,1.); w=film.width(film.key['cascade']['t1']); v=cascade.make(Ctx(g,W,H,30),q).frame(q['seconds'],w).mean(-1)/(1.06-.55*(X*X+Y*Y)); a=z['a'].astype(np.float32); k=.5*w*1e6/CW; h,l=a.shape; t=r.with_name(f'{r.stem}_{os.getpid()}.npy'); np.save(t,np.float32(v.mean()/a[int(h*(.5-k)):int(h*(.5+k)),int(l*(.5-k)):int(l*(.5+k))].mean())); os.replace(t,r)
-    k=float(np.load(r)); return [np.stack([a]+[cv2.GaussianBlur(a,(0,0),.5*2**k) for k in range(1,n)]) for a,n in ((z['a'].astype(np.float32)*k,5),(z['b'].astype(np.float32)*k,7))]
+class Core:
+    """膜盘正中这一片蛋白：就是“信号级联”那一段的画面，接着往下演。画面宽到两三微米、一个蛋白只剩两三个像素以前，每一帧都照这一刻重画，所以换到这一段时没有哪个分子忽然停住；
+    再往后它们的动静已经看不出来，钟匀匀地慢下来，停在最后一刻，那一刻的画面存成缓存。a：正中一小片；b：往外铺开的一片，都是灰度，除掉了暗角"""
+    SLOW,STOP=1.7e-6,2.9e-6      # 画面宽在这两者之间时，钟慢慢停下来
+    def __init__(s,cache,film,W,H):
+        import hashlib,json,pathlib,inspect,cascade; d=pathlib.Path(__file__).parent; s.g=Inner(film,'cascade'); s.q=s.g.key['cascade']; s.t0,s.ta,s.tb=film.key['cascade']['t1'],film.when(s.SLOW),film.when(s.STOP); s.S={}; s.t=None
+        v=hashlib.sha1((d/'cascade.py').read_bytes()+(d/'retinal.py').read_bytes()+(d/'gel.py').read_bytes()+(inspect.getsource(spread)+inspect.getsource(Core)).encode()+json.dumps([CW,CX,film.key['cascade'],s.tb],sort_keys=True,default=str,ensure_ascii=False).encode()).hexdigest()[:10]; f=cache/f'retina_core_{v}.npz'   # 上一段改过就重画
+        if not f.exists():
+            a,b=s.raw('a',s.t0),s.raw('b',s.t0); n=int(2560*CW/CX); m=int(n*9/16); y,x=(2560-m)//2,(2560-n)//2; c=b[y:y+m,x:x+n]; k=cv2.resize(a,(n,m),interpolation=cv2.INTER_AREA); s.n=np.array([c.mean(),k.std()/c.std(),k.mean()],np.float32)      # 两张的曝光对齐，此后一直用这一组数
+            t=f.with_name(f'{f.stem}_{os.getpid()}.npz'); np.savez(t,n=s.n,a0=a.astype(np.float16),a=s.get('a',s.tb).astype(np.float16),b=s.get('b',s.tb).astype(np.float16)); os.replace(t,f)
+        z=np.load(f); s.n=z['n']; s.end={k:z[k] for k in 'ab'}; r=f.with_name(f'{f.stem}_{W}.npy')
+        if not r.exists(): # 上一段收尾那一格在这个画幅下的平均亮度：曝光以它为准，接过去才没有明暗的跳变
+            X,Y=lens.grid(W,H,1.); w=film.width(s.t0); v=cascade.make(Ctx(s.g,W,H,30),s.q).frame(s.q['seconds'],w).mean(-1)/(1.06-.55*(X*X+Y*Y)); a=z['a0'].astype(np.float32); k=.5*w*1e6/CW; h,l=a.shape; t=r.with_name(f'{r.stem}_{os.getpid()}.npy'); np.save(t,np.float32(v.mean()/a[int(h*(.5-k)):int(h*(.5+k)),int(l*(.5-k)):int(l*(.5+k))].mean())); os.replace(t,r)
+        s.k=float(np.load(r))
+    def raw(s,k,T): # 上一段的渲染器在全片第 T 秒的画面
+        import cascade; c,x,y=(CW,2304,1296) if k=='a' else (CX,2560,2560)
+        if k not in s.S: s.S[k]=(cascade.make if k=='a' else spread(cascade.make))(Ctx(s.g,x,y,30),s.q)
+        X,Y=lens.grid(x,y,1.); return s.S[k].frame(s.g.c(T)-s.q['t0'],c*1e-6).mean(-1)/(1.06-.55*(X*X+Y*Y))
+    def get(s,k,T): v=s.raw(k,T); return v if k=='a' else cv2.resize(np.maximum((v-s.n[0])*s.n[1]+s.n[2],0).astype(np.float32),(1720,1720),interpolation=cv2.INTER_AREA)
+    def clock(s,T): x=float(np.clip((T-s.ta)/(s.tb-s.ta),0,1)); return min(T,s.ta)+(s.tb-s.ta)*(x-x**3+x**4/2)
+    def __call__(s,k,T): # 第 T 秒的各级缩小图
+        a=(s.end[k].astype(np.float32) if T>=s.tb else s.get(k,s.clock(T)))*s.k; o=[a]
+        for i in range(1,5 if k=='a' else 7): o.append(lens.blur(a,.5*2**i))
+        return np.stack(o).astype(np.float32)
 class Glow:
     """瞳孔里的光：鲸眼定稿画面里那团蓝绿光的解析写法（反光膜经角膜放大后的样子，加上正中的视网膜反光），单位厘米，钉在世界里不动。眼底全程由它照亮，所以退到瞳孔以外时已经是那幅定稿画面"""
     P0=np.float32([.1318,.4982,.4554])      # 正中的亮度
@@ -123,7 +136,7 @@ def tapetum(p,px):
 class Fundus:
     """眼底。draw(T,w)：T 为全片秒数，w 为画面宽（米），返回 (H,W,3) 线性光；view(T,w) 返回还没有乘上照明的相对亮度"""
     def __init__(s,W,H,cache,film=None):
-        import cascade; A,B=core(cache,film,W,H); lumen.init(); fresh(); s.ca=ti.field(ti.f32,A.shape); s.ca.from_numpy(A); s.cb=ti.field(ti.f32,B.shape); s.cb.from_numpy(B); s.cg=2**(cascade.LOOK['cascade'][-1][1]['ev']-.9); s.gl=Glow()
+        import cascade; lumen.init(); s.core=Core(cache,film,W,H); fresh(); s.ca=ti.field(ti.f32,(5,1296,2304)); s.cb=ti.field(ti.f32,(7,1720,1720)); s.at={'a':None,'b':None}; s.cg=2**(cascade.LOOK['cascade'][-1][1]['ev']-.9); s.gl=Glow()
         s.W,s.H,s.K=W,H,W/1920; s.Fl=ti.Vector.field(4,ti.f32,(H,W)); s.I4=ti.Vector.field(4,ti.f32,(H,W)); s.Ts=Tissue(W,H)
         # 神经网：深处是树突和胞体，上面盖着一束束轴突，再上面是血管。正对着镜头的那一小块让开，镜头退过它们的高度时不会有东西贴着镜头扫过去
         d=np.load(cache/'neurons.npz'); G0,O0=d['seg'].astype(np.float32),d['soma'].astype(np.float32); g=np.random.default_rng(3); G=G0.copy(); O=O0.copy(); r=np.minimum(np.hypot(G[:,0],G[:,1]),np.hypot(G[:,4],G[:,5])); G=G[r>6]; G=fair(push(G,9.,45.),2,6,False); O=O[(O[:,3]>7.)&(np.hypot(O[:,0],O[:,1])>6)]; O[:,:4]=push(O[:,:4],9.,45.)
@@ -153,6 +166,10 @@ class Fundus:
         s.den,s.axo,s.som=G[G[:,11]==0],G[G[:,11]==1],O; X=np.load(cache/'capillaries.npz')['seg'].astype(np.float32)
         for c in (0,4): X[:,c+2]=np.where(X[:,11]==0,66+X[:,c+2]+hill(X,c,13.,120.),92+X[:,c+2]*1.6+X[:,c+3]*.35)
         s.ves=X
+    def wake(s,T,w): # 把膜盘上的蛋白换成这一刻的样子
+        for k,f in (('a',s.ca),('b',s.cb)):
+            t=min(max(T,s.core.t0),s.core.tb)
+            if s.at[k]!=t: f.from_numpy(s.core(k,t)); s.at[k]=t
     V=380.      # 脉冲速度，微米每秒
     @ti.func
     def pick(s,f:ti.template(),p,c,px): # 在宽 c 微米的一片里取亮度；越小看得越粗
@@ -272,10 +289,10 @@ class Fundus:
         K=np.array([1.,.74,.46])*(.90*mid+.30*far); B=np.array([.16,.60,.56])*(1.35*mid+.65*far); A=np.array([.010,.026,.030])*(1+far)
         return dict(mat=[(.12,0.,.0125,.45,9.,1.6),(.10,0.,.0042,.35,9.,1.5),(.5,0.,.0022,.9,12.,3.)],light=(K,B,A),cell=float(np.clip(u/40.,2.,60.)),fr=float(np.clip(60./u,.03,.5)),coc=mix_(.017,.046,sm(lg(30.),lg(130.),l))*mid+.010*far,cmax=.040,zf=mix_(0.,34.,sm(lg(45.),lg(110.),l))*mid,shade=.10,spark=.55,blood=1-.90*sm(lg(2600.),lg(5900.),l),dust=.10*mid*sm(lg(.40),lg(.75),l))      # 微粒从零慢慢显出来：接过来的那一格里已经有上一段的微粒
     def view(s,T,w,back=0.): # back: 眼睛退出焦外的程度，弥散圆半径占画面宽的比例
-        u=w*1e6; W=s.W; l=lg(u); k=s.look(u)
+        s.wake(T,w); u=w*1e6; W=s.W; l=lg(u); k=s.look(u)
         if u>32: (P,Q),v,F=s.nerve(T,u)
         else: P=Q=np.zeros((0,8)); v,F=beat(T)
-        ss_=2 if u>40 and s.W>=1600 else 1; hi=mix_(min(6.,.86*KAPPA*u),min(150.,.86*KAPPA*u),sm(lg(20.),lg(32.),l)); lo=mix_(-34.,-12.,sm(lg(500.),lg(1500.),l))      # 上下界只由画面宽决定：跟着画面里有什么走的话，每进来一样东西光影和虚实都会跳一下
+        ss_=2 if u>40 and s.W>=1600 else 1; cap=lambda m:((.86*KAPPA*u)**-8.+m**-8.)**-.125; hi=mix_(cap(6.),cap(150.),sm(lg(20.),lg(32.),l)); lo=mix_(-34.,-12.,sm(lg(500.),lg(1500.),l))      # 上下界只由画面宽决定，走到头时也是慢慢停下来的：跟着画面里有什么走的话，每进来一样东西光影和虚实都会跳一下
        
         def Fo(off): s.forest(off,s.Fl,T,u,72.5,ss_,1+.3*sm(lg(1.2),lg(6.),l)*(1-sm(lg(90.),lg(500.),l))); return s.Fl
         im=s.Ts.render(P,Q,u,(lo,hi),k,Fo,s.pulse,T,F,v,s.V)

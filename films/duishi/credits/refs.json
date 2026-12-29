@@ -1,5 +1,4 @@
 {
- "title": "对 视",
  "lead": "每一个尺度，都有人先去看过。",
  "levels": [
   {"name": "弦", "scale": "10⁻³⁵ 米", "refs": [
@@ -57,7 +56,7 @@
     "Chelton, D. B., Schlax, M. G., Samelson, R. M.  Global Observations of Nonlinear Mesoscale Eddies.  Prog. Oceanogr. 91, 167 (2011)",
     "McWilliams, J. C.  The Emergence of Isolated Coherent Vortices in Turbulent Flow.  J. Fluid Mech. 146, 21 (1984)"],
    "note": "岛的地形、道路和港口是实测，月光、浪和涡旋由模拟算出。"},
-  {"name": "日本列岛与夜半球", "scale": "3×10⁵ – 10⁸ 米", "refs": [
+  {"name": "夜半球", "scale": "3×10⁵ – 10⁸ 米", "refs": [
     "Román, M. O., et al.  NASA's Black Marble Nighttime Lights Product Suite.  Remote Sens. Environ. 210, 113 (2018)",
     "Houze, R. A., Jr.  Mesoscale Convective Systems.  Rev. Geophys. 42, RG4003 (2004)",
     "Peterson, M., et al.  The Properties of Optical Lightning Flashes and the Clouds They Illuminate.  J. Geophys. Res. Atmos. 122, 423 (2017)",
