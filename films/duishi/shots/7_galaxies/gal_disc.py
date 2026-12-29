@@ -123,7 +123,7 @@ def _dust(O,a0,a1,a2,lagd,blue,tau): # 弥散蓝光、尘埃光深
             t=(2.3*_clip(con[i,j]-.60,0.,3.2)*min(g[i,j]*3.2,1.8)*(.16+1.15*max(f,0.)**1.3+.45*max(f2,0.)**1.6)*1.25+.28*g0[i,j])*_clip(out[i,j]+.05,0.,1.); tau[i,j]=(t+.35*np.exp(-r[i,j])*f)*(1-.8*cav[i,j])
 @njit(parallel=True,fastmath=True,cache=True)
 def _shine(T,k,r,xn,yn,tau,warm,blue,lagd,sf,clump,fine,O,yd,ob,l3,wide,o):
-    """各种光穿过尘埃。颗粒比底光多出（或少掉）的那一点，老年、年轻各一份：颗粒的数目是定的，画面越窄它们在画面里越密；那时本来就分不出单颗，所以只现一点纹理，拉远后才慢慢现足，不会忽然冒出一大片星点"""
+    """各种光穿过尘埃。颗粒现出几分，算式同 Disc.speck"""
     z=min(max(np.log(wide/1.6)/np.log(26.),0.),1.); z=(z*z*(3-2*z))**2
     F=.13; W1=(1.16,.80,.44); W2=(.92,.86,.86); B=(.42,.70,1.32); Q=(.72,.90,1.25); H=(1.25,.24,.46); e1=(.70,1.12,1.75); e2=(.62,1.05,1.6); e3=(.5,.7,.9); e4=(.35,.5,.6)
     for i in prange(r.shape[0]):
@@ -183,6 +183,9 @@ class Disc:
             for k,(P,(f,n),c) in enumerate(zip((s.yo,s.h2),rate,(slice(0,m),slice(m,None)))): L[k][2]=L[k][2]+u*w*lum(k,f(sf[0,c],cav[0,c],clump[0,c],r[0,c]),n,P)
         for P,(x,y,on) in zip((s.yo,s.h2),L): m=on>0; o.append((x[m],y[m],P[2][m],on[m].astype(np.float32),P[3][m]))
         return o
+    def speck(s,O,yd,q,kpc):
+        """颗粒比底光多出（或少掉）的那一点：老年、年轻。颗粒的数目是定的，画面越窄它们在画面里越密；那时本来就分不出单颗，所以只现一点纹理，拉远后才慢慢现足，不会忽然冒出一大片星点"""
+        c=float(np.clip(np.log(kpc/1.6)/np.log(26.),0,1)); c=(c*c*(3-2*c))**2; return (np.minimum(O,q['warm']*(1+8*c)+.02*c)-q['warm'])*.30*c,(np.minimum(yd,q['lagd']*(1+8*c)*(1-c)+12*c)-q['lagd'])*.68*c
     def grains(s,tm,X,Y,px,K,q):
         """老年与年轻恒星的颗粒：随物质转动，亮度取自所在处的光"""
         h,w=X.shape; r,warm=q['r'],q['warm']; x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; A=1/px**2; go=lambda P:(lambda a:((a[0]-x0)*px,(y0-a[1])*px))(s.turn(*s.go(P,tm),s.rot)); B=lambda q,m:blur(q.astype(np.float32),max(m,.3))
