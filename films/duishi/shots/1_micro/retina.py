@@ -310,7 +310,7 @@ class Fundus:
         h=max(s.W//2,240); return cv2.resize(s.gl(h,h*s.H//s.W,w).astype(np.float32),(s.W,s.H),interpolation=cv2.INTER_LINEAR)
     def draw(s,T,w):
         im=s.finish(s.view(T,w)*s.lamp(w),w); q=1-sm(lg(.40),lg(.62),lg(w*1e6))
-        return np.maximum(im*(1+.06*q)-.0051*q,0).astype(np.float32)*(1+q*np.float32([-.015,0.,.02])) if q>0 else im      # 刚从“信号级联”接过来时，暗处垫着一层很薄的灰；扣掉它，再慢慢放开，交接处的反差才一样。那一段收尾时的银灰略微偏冷，也一起带过来、慢慢放开
+        return (im*(1+q*np.float32([-.015,0.,.02]))).astype(np.float32) if q>0 else im      # “信号级联”收尾时的银灰略微偏冷，一起带过来，再慢慢放开
 def in_pupil(shot,im,t,w,T):
     """鲸眼那一段的开头：瞳孔里看到的仍是同一片眼底，由瞳孔里的那团光照亮，一直缩小。焦点从眼底慢慢退到虹膜和角膜，血管先细后虚；t 是 gaze.py 按画面宽换算的先后，到 5 就是定稿画面本身；T 为全片秒数"""
     s=getattr(shot,'fund',None)
