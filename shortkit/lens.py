@@ -50,7 +50,8 @@ def deepfield(n,seed,fw,fh):
     pal=np.array([(1.,.62,.34),(1.,.78,.55),(.62,.80,1.15),(.85,.92,1.1),(1.,.42,.18)],np.float32); G[:,7:10]=pal[r.choice(5,n,p=[.25,.25,.25,.13,.12])]*r.uniform(.85,1.15,(n,3)); G[:,10]=r.random(n)>.62; G[:,11]=np.sign(r.random(n)-.5); return G
 @njit(parallel=True,fastmath=True,cache=True)
 def galaxies(img,G,px,cx=0.,cy=0.,smin=.55):
-    """把星表画进画面。G 的位置和半径用同一单位，px 为一个像素的大小。小于像素的星系按总光通量守恒画成软点"""
+    """把星表画进画面。G 的位置和半径用同一单位，px 为一个像素的大小。小于像素的星系按总光通量守恒画成软点，短轴也不许细过半个像素。
+    星系的核很尖，小的在每个像素里取十六个点求平均，否则核落在像素正中还是边上，亮度能差几倍，画面一张开便一帧亮一帧暗"""
     H,W=img.shape[:2]; nb=16; hb=(H+nb-1)//nb
     for t in prange(nb):
         t0,t1=t*hb,min((t+1)*hb,H)
@@ -58,17 +59,19 @@ def galaxies(img,G,px,cx=0.,cy=0.,smin=.55):
             x=(G[g,0]-cx)/px+W/2; y=H/2-(G[g,1]-cy)/px; R=G[g,2]/px; Re=max(R,smin); f=(R/Re)**2; r=int(6*Re)+2
             if y+r<t0 or y-r>=t1 or x+r<0 or x-r>=W: continue
             e=G[g,5] if R>smin else 1-(1-G[g,5])*R/smin; big=min(max((R-2.2)/3.,0.),1.)
+            k=max(e,min(.5/Re,1.)); f*=e/k; e=k; n=4 if Re*e<6 else 1
             for i in range(max(int(y-r),t0),min(int(y+r)+1,t1)):
                 for j in range(max(int(x-r),0),min(int(x+r)+1,W)):
-                    dx=j+.5-x; dy=-(i+.5-y); u=dx*G[g,3]+dy*G[g,4]; v=(-dx*G[g,4]+dy*G[g,3])/e; q=np.sqrt(u*u+v*v)/Re
-                    if q>6: continue
-                    if G[g,10]<.5:
-                        I=np.exp(-1.68*(q-1))
-                        if big>0: I*=1+big*(max(.2,1+.8*np.cos(2*(np.arctan2(v,u)*G[g,11]-2.4*np.log(q+.06)))*min(q,1.))-1)
-                        I+=1.6*np.exp(-6.*q)
-                    else: I=np.exp(-3.67*(np.sqrt(q)-1))*.6
-                    I*=G[g,6]*f*min(1.,(6-q)*2)
-                    for c in range(3): img[i,j,c]+=I*G[g,7+c]
+                    for a in range(n*n):
+                        dx=j+(a%n+.5)/n-x; dy=-(i+(a//n+.5)/n-y); u=dx*G[g,3]+dy*G[g,4]; v=(-dx*G[g,4]+dy*G[g,3])/e; q=np.sqrt(u*u+v*v)/Re
+                        if q>6: continue
+                        if G[g,10]<.5:
+                            I=np.exp(-1.68*(q-1))
+                            if big>0: I*=1+big*(max(.2,1+.8*np.cos(2*(np.arctan2(v,u)*G[g,11]-2.4*np.log(q+.06)))*min(q,1.))-1)
+                            I+=1.6*np.exp(-6.*q)
+                        else: I=np.exp(-3.67*(np.sqrt(q)-1))*.6
+                        I*=G[g,6]*f*min(1.,(6-q)*2)/(n*n)
+                        for c in range(3): img[i,j,c]+=I*G[g,7+c]
 def nest(inner,outer,R,seed=0,soft=.55,gone=1.):
     """空间套合：小尺度的画面留在它的真实位置继续缩小，大尺度的结构从画面边缘包进来。
     R：套合边界的半径（以半个画面宽为 1），由变焦决定，在世界里固定不动。边界不是正圆，外层亮的、有细节的结构会先探进来；

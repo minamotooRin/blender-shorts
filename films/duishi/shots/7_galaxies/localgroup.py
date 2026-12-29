@@ -32,7 +32,7 @@ class Local:
     def milky(s,o,t,W,H,K,fw,gain=1.):
         k=1-S(np.log(fw/9000.)/np.log(4.))   # 缩到两三个像素以后交给 paint 里的光点，到零才停画
         if k<=0: return
-        px=W/fw; q=s.crop(W,H,fw,*GC,24. if fw>140 else 200.,9.)
+        px=W/fw; q=s.crop(W,H,fw,*GC,24. if fw>140 else 200.,20.)
         if q is None: return
         X,Y,p,sl,(w,h)=q; rgb,tau,warm=s.d.render(clock(s.t0+t),X,Y,p,min(K*p/px,p/42.67*1.6)); u=S(np.log(fw/72.)/np.log(140/72.)); e=1-u+u*np.clip((24.-np.hypot(X,Y))/9.,0,1)[...,None]**2; rgb=rgb*e*k; veil=((.6*np.clip(1-warm.clip(0,1)*1.5,0,1)+.4*np.exp(-tau))*np.clip(1-warm*3,0,1))[...,None]; veil=1-(1-veil)*e*k; r=cv2.resize(rgb,(w,h),interpolation=cv2.INTER_AREA); v=cv2.resize(veil.astype(np.float32),(w,h),interpolation=cv2.INTER_AREA); o[sl]=o[sl]*v.reshape(h,w,1)+r.reshape(h,w,3)*gain
     def aura(s,o,W,H,fw,x,y,rc,R,q,az,seed,g):

@@ -48,8 +48,9 @@ def _shade(G,g,u,v,rp,out):
     e0=np.exp(-.62*tau); e1=np.exp(-1.05*tau); e2=np.exp(-1.7*tau); old=d*.38
     out[0]=I*((d*arm*G[g,12]+hii*d*1.15+old*G[g,15]+bl*G[g,15])*e0); out[1]=I*((d*arm*G[g,13]+hii*d*.36+old*G[g,16]+bl*G[g,16])*e1); out[2]=I*((d*arm*G[g,14]+hii*d*.62+old*G[g,17]+bl*G[g,17])*e2)
 @njit(parallel=True,fastmath=True)
-def draw(img,G,px,cx=0.,cy=0.,smin=.42,ext=5.5):
-    """把星表画进画面；px 为一个像素的大小（与星表同单位）。小于像素的星系按总光通量守恒画成软点"""
+def draw(img,G,px,cx=0.,cy=0.,smin=.5,ext=5.5):
+    """把星表画进画面；px 为一个像素的大小（与星表同单位）。小于像素的星系按总光通量守恒画成软点；侧着的薄盘短轴也不许细过半个像素。
+    小的在每个像素里取九个点求平均：只取像素正中一个点的话，细盘落在两行像素之间就看不见，画面一张开便一帧亮一帧暗"""
     H,W=img.shape[:2]; nb=24; hb=(H+nb-1)//nb
     for t in prange(nb):
         t0,t1=t*hb,min((t+1)*hb,H); o=np.zeros(3,np.float32)
@@ -61,12 +62,14 @@ def draw(img,G,px,cx=0.,cy=0.,smin=.42,ext=5.5):
             z=f*G[g,6]
             if z<2e-5: continue
             f*=min(1.,(z-2e-5)/4e-5)      # 极暗的不画；到门槛时正好减到零
+            qs=G[g,5] if G[g,7]==1 else max(G[g,5],.12); ks=qs/max(qs,min(smin/Re,1.)); f*=ks; n=3 if Re*qs<8. else 1
             for i in range(max(int(y-r),t0),min(int(y+r)+1,t1)):
                 for j in range(max(int(x-r),0),min(int(x+r)+1,W)):
-                    dx=(j+.5-x)/Re; dy=-(i+.5-y)/Re; rr=dx*dx+dy*dy
-                    if rr>e*e: continue
-                    u=dx*G[g,3]+dy*G[g,4]; v=-dx*G[g,4]+dy*G[g,3]; _shade(G,g,u,v,Re,o); k=1-rr/(e*e); k=f*k*k*min(1.,1.+.9*rr/(e*e))
-                    for c in range(3): img[i,j,c]+=k*o[c]
+                    for a in range(n*n):
+                        dx=(j+(a%n+.5)/n-x)/Re; dy=-(i+(a//n+.5)/n-y)/Re; rr=dx*dx+dy*dy
+                        if rr>e*e: continue
+                        u=dx*G[g,3]+dy*G[g,4]; v=(-dx*G[g,4]+dy*G[g,3])*ks; _shade(G,g,u,v,Re,o); rr=u*u+v*v; k=1-rr/(e*e); k=f*k*k*min(1.,1.+.9*rr/(e*e))/(n*n)
+                        for c in range(3): img[i,j,c]+=k*o[c]
 def cat(n,seed,L,pos=None,size=1.,far=1.,fe=.24,blue=1.):
     """n 个星系，铺满 L×L·0.5625（kpc）；pos 可指定位置；far 控制高红移红点的比例，fe 为椭圆星系比例"""
     r=np.random.default_rng(seed); G=np.zeros((n,21),np.float32); 
