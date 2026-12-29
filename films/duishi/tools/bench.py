@@ -5,12 +5,13 @@
   python films/duishi/tools/bench.py --gpu auto --keep /tmp/a                     把测到的画面也留下，改代码前后各跑一次
   python films/duishi/tools/bench.py --diff /tmp/a /tmp/b                         逐像素比两次的画面
   python films/duishi/tools/bench.py --curve 8,12,16,20                           进程数与总速度：按全片的比例派活，装载好以后一起渲一会儿，量每分钟能渲多少
+  python films/duishi/tools/bench.py --sweep 40 --res 480x270 --fps 60 --keep /tmp/a   每段从第一帧到最后一帧密密地抽 40 帧，头尾加密，奇数帧偶数帧都有。查只在某一小截里才出的错；两份代码各跑一次再 --diff，就是全片的新旧对比
   python films/duishi/tools/bench.py --prof --keys skin,eye --gpu 0               一格的时间花在哪些函数、哪些显卡程序上
 每段另记处理器用时、显存、内存，看得出瓶颈在处理器还是显卡。缺缓存的段跳过，不会去重算。"""
 import argparse, json, os, subprocess, sys, time
 from pathlib import Path
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
-ap.add_argument('--gpu',default='auto'); ap.add_argument('--res',default='1920x1080'); ap.add_argument('--fps',type=float,default=30.); ap.add_argument('--keys',default='all'); ap.add_argument('--n',type=int,default=3,help='稳定以后量几帧'); ap.add_argument('--keep'); ap.add_argument('--diff',nargs=2); ap.add_argument('--repo',default=str(Path(__file__).resolve().parents[3]),help='测哪一份代码'); ap.add_argument('--out'); ap.add_argument('--one'); ap.add_argument('--curve'); ap.add_argument('--secs',type=float,default=25.); ap.add_argument('--gate'); ap.add_argument('--prof',action='store_true'); ap.add_argument('--limit',type=float,default=240.,help='一段最多测多少秒')
+ap.add_argument('--gpu',default='auto'); ap.add_argument('--res',default='1920x1080'); ap.add_argument('--fps',type=float,default=30.); ap.add_argument('--keys',default='all'); ap.add_argument('--n',type=int,default=3,help='稳定以后量几帧'); ap.add_argument('--keep'); ap.add_argument('--sweep',type=int,default=0); ap.add_argument('--diff',nargs=2); ap.add_argument('--repo',default=str(Path(__file__).resolve().parents[3]),help='测哪一份代码'); ap.add_argument('--out'); ap.add_argument('--one'); ap.add_argument('--curve'); ap.add_argument('--secs',type=float,default=25.); ap.add_argument('--gate'); ap.add_argument('--prof',action='store_true'); ap.add_argument('--limit',type=float,default=240.,help='一段最多测多少秒')
 a=ap.parse_args(); DS=Path(a.repo)/'films/duishi'
 def one():
     if a.prof: import taichi as ti; init=ti.init; ti.init=lambda *x,**k:init(*x,**{**k,'kernel_profiler':True})
@@ -19,6 +20,7 @@ def one():
         for n in r.J['sims'][k].get('needs',[]): sim(n)
         if not (r.CACHE/r.J['sims'][k]['makes']).exists(): raise FileNotFoundError(f'没有缓存 {k}')
     r.sim=sim; q=r.F.key[a.one]; t1=time.time(); S=r.load(a.one); t2=time.time(); fr=r.F.frames(a.one,a.fps); L=q['seconds']; X=[L*x for x in np.linspace(.12,.9,a.n)]; o=[]; P=[]
+    if a.sweep: sweep(r,S,q,fr); return
     S.shoot(X[0]+1/a.fps); t3=time.time()
     if a.gate: # 等所有进程都装载好，再一起渲 secs 秒
         g=Path(a.gate); [S.shoot(x) for x in X]; (g/f'{os.getpid()}.ready').touch(); i=0
@@ -34,6 +36,14 @@ def one():
     try: v=max([int(l.split(',')[1]) for l in subprocess.run(['nvidia-smi','--query-compute-apps=pid,used_memory','--format=csv,noheader,nounits'],capture_output=True,text=True).stdout.splitlines() if l.split(',')[0].strip()==str(os.getpid())]+[0])
     except Exception: pass
     print('BENCH '+json.dumps(dict(key=a.one,load=t2-t1,first=t3-t2,frame=sum(o)/len(o),worst=max(o),cpu=sum(P)/len(P),write=min(w),mb=z/1e6,vram=v,rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,frames=len(fr))),flush=True)
+def sweep(r,S,q,fr): # 与正式渲染取同样的时刻；一帧出错不影响下一帧
+    import numpy as np; n=len(fr); I=sorted({min(max(int(x),0),n-1) for x in np.concatenate([np.linspace(0,n-1,a.sweep)+np.arange(a.sweep)%2,[0,1,2,n-3,n-2,n-1],n*np.array([.01,.02,.03,.045,.06,.08,.92,.94,.955,.97,.98,.99])])}); bad=[]; dark=[]; t=time.time(); d=Path(a.keep) if a.keep else None; d and d.mkdir(parents=True,exist_ok=True)
+    for i in I:
+        try: im=np.asarray(S.shoot((fr[i]+.5)/a.fps-q['t0']),np.float32)
+        except Exception as e: bad.append((fr[i],f'{type(e).__name__}: {e}'[:160])); continue
+        if not np.isfinite(im).all(): dark.append((fr[i],int((~np.isfinite(im)).sum())))
+        if d: np.save(d/f'{a.one}_{fr[i]:05d}.npy',im.astype(np.float16))
+    print('BENCH '+json.dumps(dict(key=a.one,n=len(I),bad=bad,nan=dark,secs=time.time()-t)),flush=True)
 def profile(S,X):
     import cProfile, pstats, taichi as ti; ti.profiler.clear_kernel_profiler_info(); p=cProfile.Profile(); p.enable(); t=time.time(); [S.shoot(x) for x in X]; t=(time.time()-t)/len(X); p.disable(); st=pstats.Stats(p).stats; n=len(X); o=[f'== {a.one} {a.res}：每帧 {t:.2f} 秒，显卡程序 {ti.profiler.get_kernel_profiler_total_time()/n:.2f} 秒']
     try: R=ti.profiler.get_kernel_profiler_records() if hasattr(ti.profiler,'get_kernel_profiler_records') else __import__('taichi').lang.impl.get_runtime().prog.get_kernel_profiler_records(); A={}; [A.__setitem__(r.name,A.get(r.name,0)+r.kernel_time) for r in R]; o+=[f'   显卡 {v/n/1e3:6.3f} 秒 {k[:70]}' for k,v in sorted(A.items(),key=lambda q:-q[1])[:8]]
@@ -52,7 +62,7 @@ def curve(): # 先把每段占全片多少活算出来，按比例分给 N 个�
         R=[json.loads(l[6:]) for o,_ in O for l in o.splitlines() if l.startswith('BENCH ')]; bad=len(P)-len(R); T={}
         for x in R: T.setdefault(x['key'],[]).append(x['secs']/x['n'])
         v={k:sum(q)/len(q) for k,q in T.items()}; slow=sum(ref[k]*v[k]/C['seconds'][k] for k in v)/sum(ref[k] for k in v); h=tot*slow/N/3600; util=sum(float(u) for q in U for u in q)/max(sum(len(q) for q in U),1)
-        print(f'{N:3d} 个进程：全片约 {h*60:6.1f} 分钟，用掉 {sum(x["cpu"]/x["secs"] for x in R):.1f} 核，显卡 {util:.0f}%'+(f'，{bad} 个没起来' if bad else '')+'　'+' '.join(f'{k} {v[k]:.2f}' for k in sorted(v,key=lambda k:-ref[k])),flush=True)
+        print(f'{N:3d} 个进程：全片约 {h*60:6.1f} 分钟，用掉 {sum(x["cpu"]/x["secs"] for x in R):.1f} 核，显卡 {util:.0f}%'+(f'，{bad} 个没起来（'+'；'.join(f"{k}：{(e.strip().splitlines() or ['?'])[-1][:90]}" for (k,_),(o,e) in zip(seats,O) if 'BENCH ' not in o)+'）' if bad else '')+'　'+' '.join(f'{k} {v[k]:.2f}' for k in sorted(v,key=lambda k:-ref[k])),flush=True)
 def diff(x,y):
     import numpy as np; sys.path.insert(0,str(Path(__file__).resolve().parents[3])); from shortkit import grade
     print(f"{'画面':26s}{'线性相对差 平均':>14s}{'最大':>10s}   成像后（10 比特的级）平均   99.99%    最大")
@@ -68,14 +78,16 @@ def main():
     def run(k):
         g=free.get()
         try:
-            o=subprocess.run([sys.executable,__file__,'--one',k,'--gpu',str(g),'--res',a.res,'--fps',f'{a.fps:g}','--n',str(a.n),'--repo',a.repo]+(['--keep',a.keep] if a.keep else [])+(['--prof'] if a.prof else []),capture_output=True,text=True,timeout=a.limit); l=[x for x in o.stdout.splitlines() if x.startswith('BENCH ')]
-            if l and a.prof: print(json.loads(l[0][6:]),flush=True)
+            o=subprocess.run([sys.executable,__file__,'--one',k,'--gpu',str(g),'--res',a.res,'--fps',f'{a.fps:g}','--n',str(a.n),'--repo',a.repo]+(['--keep',a.keep] if a.keep else [])+(['--prof'] if a.prof else [])+(['--sweep',str(a.sweep)] if a.sweep else []),capture_output=True,text=True,timeout=a.limit); l=[x for x in o.stdout.splitlines() if x.startswith('BENCH ')]
+            if l and a.sweep: d=json.loads(l[0][6:]); R.append(d); print(f"{k:12s} 查了 {d['n']} 帧，出错 {len(d['bad'])}，有坏点的 {len(d['nan'])}，{d['secs']:.0f} 秒"+(f"   ← 第 {'、'.join(str(x[0]) for x in d['bad'])} 帧：{d['bad'][0][1]}" if d['bad'] else '')+(f"   ← 坏点 {d['nan'][:6]}" if d['nan'] else ''),flush=True)
+            elif l and a.prof: print(json.loads(l[0][6:]),flush=True)
             elif l: d=json.loads(l[0][6:]); R.append(d); print(f"{k:12s} 装载 {d['load']:5.1f} 首帧 {d['first']:5.1f} 稳定 {d['frame']:6.2f} 秒/帧（最慢 {d['worst']:.2f}，处理器 {d['cpu']:.2f}）写盘 {d['write']:.2f} 秒 {d['mb']:.1f} MB 显存 {d['vram']} 内存 {d['rss']:.0f} MB",flush=True)
             else: print(f'{k:12s} 没测成：',(o.stderr.strip().splitlines() or ['?'])[-1][:200],flush=True)
         except subprocess.TimeoutExpired: print(f'{k:12s} 超过 {a.limit:.0f} 秒，放弃',flush=True)
         finally: free.put(g)
     with ThreadPoolExecutor(len(G)) as ex: list(ex.map(run,K))
-    if a.prof: return
+    if a.sweep: print(f"扫了 {len(R)}/{len(K)} 段 {sum(d['n'] for d in R)} 帧；出错的帧 {sum(len(d['bad']) for d in R)}，有坏点的帧 {sum(len(d['nan']) for d in R)}；没扫成的段：{'、'.join(k for k in K if k not in {d['key'] for d in R}) or '没有'}；用了 {time.time()-t0:.0f} 秒")
+    if a.prof or a.sweep: return
     s=sum((d['frame']+d['write'])*d['frames'] for d in R); n=sum(d['frames'] for d in R); print(f"测到 {len(R)} 段，共 {n} 帧；单进程要 {s/3600:.1f} 小时，{len(G)} 个进程同时渲约 {s/3600/len(G):.2f} 小时；层帧共约 {sum(d['mb']*d['frames'] for d in R)/1e3:.0f} GB；本次测速用了 {time.time()-t0:.0f} 秒")
     if a.out: Path(a.out).write_text(json.dumps(dict(res=a.res,fps=a.fps,procs=len(G),cores=r.CORES,shots=R),ensure_ascii=False,indent=1),encoding='utf-8')
 if __name__=='__main__': diff(*a.diff) if a.diff else one() if a.one else curve() if a.curve else main()

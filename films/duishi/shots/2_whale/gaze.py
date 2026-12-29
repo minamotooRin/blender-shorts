@@ -109,7 +109,7 @@ class Gaze:
         """海水：离眼睛越远散射光越厚，四周化进蓝色里；几束很淡的光、几粒失焦的浮游微光；整幅加一层柔光。画面放宽到一米多，水色渐渐让给真正的海面。mask：眼球所在处（光斑不落在上面）"""
         H,W=im.shape[:2]; K=W/1920; lc=np.log(cm); f=lambda a,b:float(1-sm((lc-np.log(a))/(np.log(b)-np.log(a)))); k=f(60.,630.)*(1-f(.64,2.3))      # 还在眼底里时没有海水，退出瞳孔才慢慢有
         if k<=1e-3: return im
-        beams=np.array([(c,sm(w_),n) for n in range(-3,9) for c,w_ in ((2.**n,1-abs(np.log2(cm/13.)-n)),) if w_>0])      # 光束钉在世界里；每一级粗细只在合适的画面宽度里看得见
+        beams=np.array([(c,sm(w_),n) for n in range(-3,9) for c,w_ in ((2.**n,1-abs(np.log2(cm/13.)-n)),) if w_>0] or [(1.,0.,0.)])      # 光束钉在世界里；每一级粗细只在合适的画面宽度里看得见。画面窄于 8 毫米时一级都没有，补一条强度为零的，显卡程序不收空表
         im=np.array(im,np.float32,order='C'); _sea(im,np.ones((1,1),np.float32) if mask is None else np.ascontiguousarray(mask,np.float32),beams.astype(np.float32),s.TX,cm,float(t),k,f(20.,110.) if cm>1.6 else 0.,f(16.,60.),f(22.,70.),f(13.,30.),GAIN)
         b_=np.minimum(im,np.float32(3*GAIN)); im*=np.float32(1-.30*k)
         for q,w_ in ((7,.16),(30,.10),(110,.05)): im+=lens.blur(b_,q*K)*np.float32(w_*k)      # 整幅加一层柔光
