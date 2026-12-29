@@ -51,5 +51,5 @@ class Stars(Shot):
         o+=s.hz.draw(W,H,w/LY,th,O)*starsea.level(w)
         return o,s.m.sky.draw(T)
     def shoot(s,t): # 星空按它自己收拢的速度做变焦模糊
-        f=s.ctx.film; T=s.shot['t0']+t; w=f.width(T); d=.5/s.ctx.fps*getattr(s,'rate',1.); r=f.width(T+d/2)/f.width(T-d/2); o,b=s.frame(t,w); return (lens.zoomblur(o.astype(np.float32),r)+lens.zoomblur(b.astype(np.float32),r**s.m.sky.rate(T))).astype(np.float32)
+        f=s.ctx.film; T=s.shot['t0']+t; w=f.width(T); d=.5/s.ctx.fps*getattr(s,'rate',1.)*starsea.shutter(w); r=f.width(T+d/2)/f.width(T-d/2); o,b=s.frame(t,w); return (lens.zoomblur(o.astype(np.float32),r,starsea.TAPS)+lens.zoomblur(b.astype(np.float32),r**s.m.sky.rate(T),starsea.TAPS)).astype(np.float32)
 make=Stars

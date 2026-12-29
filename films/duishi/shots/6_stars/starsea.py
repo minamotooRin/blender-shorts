@@ -61,5 +61,12 @@ class Haze:
             lane=ti.exp(-(d/.30)**2)*ss(-.9,.5,b); c=ti.exp(1.25*a)*(1-.62*lane); w=ss(-.7,.8,b+.3*a); s.im[y,x]=(v3(.60,.74,1.04)*(1-w)+v3(1.02,.82,.62)*w)*c*.72
     def draw(s,W,H,fw,th=0.,O=(0.,0.)): # 平均亮度约为 1
         L=np.log2(fw); s._d(fw,th,float(O[0]),float(O[1]),int(np.floor(L-np.log2(s.W/3.)-.4)),int(np.ceil(L+1.7))); return cv2.resize(s.im.to_numpy(),(W,H),interpolation=cv2.INTER_CUBIC)
+def shutter(w):
+    """快门开多久（以别处为 1）：满画面都是星的时候开得短，每颗才是一粒尖锐的光，不是一道道短划。随画面宽慢慢变短、再慢慢变回来，换段的地方不会忽然一糊"""
+    q=lambda a,b:lens.sm(np.log(a),np.log(b),np.log(w)); return float(1-.4*(q(3e16,8e17)-q(1.2e20,8.5e20)))
+TAPS=12          # 变焦模糊取几格平均：取得密，星点才是一道连着的短划；数目固定，快门长短变化时清晰度也不会跳一格
+def shoot(s,t):
+    """星云、旋臂两段的一格"""
+    f=s.ctx.film; T=s.shot['t0']+t; w=f.width(T); d=.25/s.ctx.fps*getattr(s,'rate',1.)*shutter(w); return lens.zoomblur(np.asarray(s.frame(t,w),np.float32),f.width(T+d)/f.width(T-d),TAPS)
 def level(w): return float(np.interp(np.log10(w),*LEVEL))
 LEVEL=((14.08,15.4,15.9,17.0,17.6,18.1,19.0,19.8,20.4),(0.,.0044,.0086,.0096,.0118,.0138,.0140,.0130,0.))      # 画面宽（米，对数）→ 弥散星光的亮度：一路往上加，最后让给盘面自己的辉光

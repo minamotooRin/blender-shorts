@@ -229,18 +229,18 @@ class Strings(Shot):
         return o
     core=None
     def frame(s,t,w):
-        t+=s.t0; w/=U; t=s.ctx.film.when(w*U) if t<0 else t; f=s.ctx.film; T=t      # 片尾：回到拉远时画面同样宽的那一刻
-        if w<=FAR: o=s.net(t,w)
+        t+=s.t0; w/=U; back=2.6 if t<0 else 1.; t=s.ctx.film.when(w*U) if t<0 else t; f=s.ctx.film; T=t      # 片尾：回到拉远时画面同样宽的那一刻
+        if w<=FAR: o=s.net(t,w,back)
         else: # 整张网都在画面里了：按 FAR 拍好，缩小放回正中，小到两三个像素以后换成一个点
             k=FAR/w; a=sm(5.5/s.W,2./s.W,k); o=np.zeros((s.H,s.W,3),np.float32)
-            if a<1: g=max(k,.6/s.W); M=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); o=cv2.warpAffine(lens.blur(s.net(t,FAR),.42/g),M,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)*(1-a)*min((1/k)**.45,5.)      # 越缩越密，也越亮
+            if a<1: g=max(k,.6/s.W); M=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); o=cv2.warpAffine(lens.blur(s.net(t,FAR,back),.42/g),M,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)*(1-a)*min((1/k)**.45,5.)      # 越缩越密，也越亮
             if a>0: # 与 nucleon.py 画的那个尖一样大小
                 r=1.7*max(s.K,.45); y,x=np.mgrid[:s.H,:s.W]; c=1.9*TIP*np.exp(-((x+.5-s.W/2)**2+(y+.5-s.H/2)**2)/(2*r*r)*1.6); o+=a*silver(c*np.clip(c,1e-6,None)**.38*1.45*FOG)
         if w>180: q=s.fog(T,w); o=q+o*np.exp(-.8*q)
         return o.astype(np.float32)
-    def net(s,t,w):
+    def net(s,t,w,back=1.): # back：片尾落得比开头快得多，原来三分之一秒的“猛然放开”倒过来只剩两三格，绸面像是一下没了；放宽一些，才看得见它收成弦
         l=np.log10(w); K=float(np.interp(l,*s.EXPO))*sm(.02,.95,t)*sm(.02,.12,t); now=s.tau(t); v=s.v; un=sm(.15,1.7,t)      # 开头一秒：先亮起弦的前沿，绸面随后铺开
-        q1,q2=s.shutter(t-s.T1,1.5,.30),s.shutter(t-s.T2,1.0,.24); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
+        q1,q2=s.shutter(t-s.T1,1.5,.30*back),s.shutter(t-s.T2,1.0,.24*back); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
         v.set(kd=.55*K,ks=2.4*K,ks2=.75*K,amb=(.010+.05*(1-q1)**2)*K,ksh=.9*q1+.4*(1-q1),rim=(.12+.40*(1-q1)**2)*K)
         px=w/s.W; pl=w*v._ls[None]/v.LW; core=.0045*(1+.9*sm(0.,.3,l)); cw=max(.004,1.1*px); C=s.cells(t,w); O=(0.,0.,0.); P2=tuple(s.P2)
         def sheet(m,k,t0,t1,E,q,C=O,D=O,now=now): # 一张世界面，只画曝光还够得着的那一段
