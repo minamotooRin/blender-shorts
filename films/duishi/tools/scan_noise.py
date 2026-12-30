@@ -19,7 +19,7 @@ def job(x):
         p=[Path(lay)/key/f'{i:06d}.exr' for i in (f,g)]
         if not all(q.exists() and q.stat().st_size for q in p): return None
         L=looks(F,key); t0=F.key[key]['t0']; I=[np.nan_to_num(grade.load(str(q))) for q in p]; T=[(i+.5)/fps for i in (f,g)]
-        for k in (0.,.018): r+=pair(F,*[grade.grade(im.copy(),seed=int(u*30+1e-6),**{**L(u-t0),'grain':k}) for im,u in zip(I,T)],*T)[:3 if not k else 2]
+        for k in (0.,grade.GRAIN): r+=pair(F,*[grade.grade(im.copy(),seed=int(u*30+1e-6),**{**L(u-t0),'grain':k}) for im,u in zip(I,T)],*T)[:3 if not k else 2]
     if film:
         c=cv2.VideoCapture(film); w,h=int(c.get(3)),int(c.get(4)); c.release(); it=video(film,w,h,f,fps); a,b=next(it).copy(),next(it).copy(); it.close(); r+=pair(F,a,b,(f+.5)/fps,(g+.5)/fps)[:2 if lay else 3]
     return r

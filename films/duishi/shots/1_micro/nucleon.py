@@ -219,7 +219,7 @@ class Core(Shot):
         inst=min(1.,.08/p) if p>0 else 1.; W=34.; Zm=np.abs(N[:12,2]).max()+1.; ls_=max(Zm,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.15*ls_/F,.20,.60)) if F>1.6 else .60; zh=zh+(.60-zh)*(1-S_(1.6,2.6,F)); ls=2*np.sqrt(.60**2+.38**2+zh**2)
         if p>0: # 快门打开以后，此刻的场只占最近的一小份
             X=s.quarks(0,seen(T),N)[0]; J=X.mean(0); tips=[X[0],X[1],J,X[2],J]; tw=[1,1,0,1,0]; seg=[(x,J,1,1) for x in X]; o=np.exp(-p/.06); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
-            if mes>0: q=s.quarks(MES,seen(T),N)[0]; seg.append((q[0],q[1],mes,-1.)); dots+=[(x,.75*o) for x in q] if o>.004 else []
+            if mes>0: q=s.quarks(MES,seen(T),N)[0]; seg.append((q[0],q[1],mes,-1.)); tips[2],tips[4]=q; tw=[1]*5; dots+=[(x,.75*o) for x in q] if o>.004 else []
         A=np.zeros((NS,4),np.float32); B=A.copy(); G=A.copy()
         for i,(a,b,g,c,*j) in enumerate(seg): A[i]=[*a,g]; B[i]=[*b,c]; G[i]=j or 0
         v.A.from_numpy(A); v.B.from_numpy(B); v.C.from_numpy(G); q=np.zeros((8,4),np.float32); z=.55*max(arm(min(F,1.5)),.02)*inst

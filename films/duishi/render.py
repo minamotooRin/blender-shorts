@@ -17,7 +17,7 @@ HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str
 from shortkit.paths import shots; sys.path[1:1]=shots(HERE)
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
 ap.add_argument('--list',action='store_true'); ap.add_argument('--prepare',action='store_true'); ap.add_argument('--adopt',metavar='数据名',help='认领已有的缓存，不再重算；名字用逗号隔开'); ap.add_argument('--frames',metavar='镜头'); ap.add_argument('--peek',nargs='*',metavar='镜头@秒'); ap.add_argument('--assemble',action='store_true'); ap.add_argument('--checks',nargs='?',const='all',metavar='镜头'); ap.add_argument('--still',nargs='*')
-ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--shutter',type=float,default=180.,help='快门角度：每格里打开多久。180 是电影的惯例；帧率越高拖影越短，360 是整格都开着'); ap.add_argument('--super',action='store_true',help='画幅超过 1080p 时，海面、鲸和地球也每个像素取四个点（1080p 本来就是），更稳，但更慢、更占显存'); ap.add_argument('--grain',type=float,default=1.,help='胶片颗粒的轻重，是原来的几倍；0 为不加。只影响合成，层帧不用重渲'); ap.add_argument('--stream',action='store_true',help='与 --frames、--assemble 同用：边渲边合'); ap.add_argument('--scrap',action='store_true',help='与 --stream 同用：合完一小段就清空它的层帧，只留收尾放大要用的'); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；auto 自动决定；cpu 表示只用处理器'); ap.add_argument('--jobs',type=int,help='最多开几个进程；合成时是同时压几小段'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--credits',action='store_true',help='与 --assemble 同用：成片之外，再出一份接上片尾的'); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='16'); ap.add_argument('--encoder',choices=('x265','nvenc'),default='x265',help='x265 用处理器压，同样大小画质最好；nvenc 用显卡压，4K 高帧率时快几十倍')
+ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--shutter',type=float,default=180.,help='快门角度：每格里打开多久。180 是电影的惯例；帧率越高拖影越短，360 是整格都开着'); ap.add_argument('--super',action='store_true',help='画幅超过 1080p 时，海面、鲸和地球也每个像素取四个点（1080p 本来就是），更稳，但更慢、更占显存'); ap.add_argument('--grain',type=float,default=1.,help='胶片颗粒的轻重，是原来的几倍；0 为不加。只影响合成，层帧不用重渲'); ap.add_argument('--stream',action='store_true',help='与 --frames、--assemble 同用：边渲边合'); ap.add_argument('--scrap',action='store_true',help='与 --stream 同用：合完一小段就清空它的层帧，只留收尾放大要用的'); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；auto 自动决定；cpu 表示只用处理器'); ap.add_argument('--jobs',type=int,help='最多开几个进程；合成时是同时压几小段'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--credits',action='store_true',help='与 --assemble 同用：成片之外，再出一份接上片尾的'); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='14'); ap.add_argument('--encoder',choices=('x265','nvenc'),default='x265',help='x265 用处理器压，同样大小画质最好；nvenc 用显卡压，4K 高帧率时快几十倍')
 a=ap.parse_args()
 def memory(): # 还空着多少内存（GB）
     try: return next(int(l.split()[1]) for l in open('/proc/meminfo') if l.startswith('MemAvailable'))/1048576
@@ -192,12 +192,12 @@ def checks(sel): # 每段取三张（前、中、后），另拼成一页九张�
 def blend(T,L,X):
     """把同一时刻的一到两层合成一幅：X=[(线性光画面, 成像参数), ...]。小尺度的画面固定在它的真实位置继续缩小，直到只剩几个像素才让位，中途绝不原地淡出。
     例外是 match=true 的衔接：两段画的是同一批物体、同一个位置和同一种光，换谁来画都一样"""
-    from shortkit import lens
+    from shortkit import lens, grade
     im,g=X[0]
     if len(L)>1:
         q=F.key[L[1][0]]; a0,a1=L[1][1]; u=(T-a0)/(a1-a0); R=1.30/.45*F.width(a0)/F.width(T); v=float(np.clip((u-.6)/.4,0,1)) if q.get('match') else 0.; k=float(np.clip(u*1.4,0,1)); k=k*k*(3-2*k)
         im=lens.nest(im,X[1][0],R,seed=q['no'],gone=1-v*v*(3-2*v)); g={n:g[n]*(1-k)+X[1][1][n]*k for n in g}
-    return im,{**g,'grain':.018*a.grain*float(np.clip((min(T,F.seconds-T)*30-.5)/8,0,1))}      # 胶片颗粒在头尾各四分之一秒里收掉，第一帧和最后一帧是真正的全黑
+    return im,{**g,'grain':grade.GRAIN*a.grain*float(np.clip((min(T,F.seconds-T)*30-.5)/8,0,1))}      # 胶片颗粒在头尾各四分之一秒里收掉，第一帧和最后一帧是真正的全黑
 def compose(f):
     """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位。没有淡入淡出：最后一帧接得上第一帧"""
     from shortkit import grade
@@ -233,7 +233,7 @@ def ffmpeg(): # 系统里没有 ffmpeg 时，用 imageio-ffmpeg 自带的那一�
     except ImportError: sys.exit('找不到 ffmpeg：请安装它，或运行 python -m pip install imageio-ffmpeg')
 def level(): # 播放器按 HEVC 的“级别”决定放不放得动。每秒像素数定下级别，级别定下码率上限（高档，Mbps）；60 帧以上码率会冲得很高，按上限压住
     n,r=W*H,W*H*FPS; return next(((l,b) for l,m,s,b in ((4.1,2228224,133693440,50),(5.0,8912896,267386880,100),(5.1,8912896,534773760,160),(5.2,8912896,1069547520,240),(6.1,35651584,2139095040,480),(6.2,35651584,4278190080,800)) if n<=m and r<=s),(6.2,800))
-def x265(): l,b=level(); return f'log-level=error:pools=4:frame-threads=2'+(f':level-idc={l:g}:high-tier=1:vbv-maxrate={b*1000}:vbv-bufsize={b*1000}' if W*H*FPS>1.5e8 else '')
+def x265(): l,b=level(); return f'log-level=error:pools=4:frame-threads=2:aq-mode=3:no-sao=1:deblock=-1,-1'+(f':level-idc={l:g}:high-tier=1:vbv-maxrate={b*1000}:vbv-bufsize={b*1000}' if W*H*FPS>1.5e8 else '')
 X265=['-vf','scale=out_color_matrix=bt709:out_range=tv','-c:v','libx265','-tag:v','hvc1','-pix_fmt','yuv420p10le','-crf',a.crf,'-preset','medium','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709']
 @functools.lru_cache(1)
 def extras(): # 老一些的显卡压 HEVC 时没有双向预测或时间上的自适应，先拿几格黑场试，能用哪些就用哪些
