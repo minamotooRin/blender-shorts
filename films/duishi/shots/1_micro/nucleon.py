@@ -12,7 +12,11 @@ SG=.078      # 场管的半径（飞米）。格点算出来约 .38；照实画�
 RMS=.80      # 夸克到核子中心的方均根距离（飞米）：介于测得的质量半径和电荷半径之间
 NS=10; NM=13; NR=256; RT=2.6      # 场管最多几段；12 个核子加一个介子；径向表的格数和长度
 LT=float(np.log(2.5e-5/SG))      # 比这更小的地方，雾的旋臂松开，近乎沿径向：那里一格就缩小三分之一，旋得紧的话，缩小看上去会像在飞转
-DIM=.25; TIP=.45      # 还看不出夸克的那十几个数量级里，雾有多浓、正中那个尖有多亮
+def tiny(T): # 夸克没有大小，画面上它是一个还在变细的亮点：按 1920 宽的像素计，半径从一个多像素一路收到三分之一个像素
+    return .28*np.exp(.75*max((23.9-T)/14.8,0.)**1.5+.55*np.exp(-max(T-9.1,0.)/.9))
+def point(d2,T,K): # 一个尖，d2 是离它多远的平方（像素）。比一个像素还细的时候，光照样一点不少地落进这个像素：越细越暗，而不是越细越粗，走到哪里都不闪
+    q=(tiny(T)*K)**2; e=q+.27; return ((2.4+2.2*S_(1.,23.9/9.,max(T,9.)/9.))*q/e*np.exp(-d2/(2*e))).astype(np.float32)
+DIM=.25      # 还看不出夸克的那十几个数量级里，雾有多浓
 SNAP=25.99; OPEN=26.55      # 场绷断的一刻；快门打开、不再合上的一刻
 # 碳 12 的 12 个核子：每四个一组、边长 1.76 飞米的四面体就是一个 α 粒子（两个质子两个中子），三个 α 排成边长 3.8 飞米的三角形。坐标以第 0 个核子（前面一直在看的那个质子）为原点，它在最前面；双数是质子，单数是中子
 NUC=np.array([[0,0,0],[1.71,-.08,.44],[.82,1.43,.62],[1.21,.82,-.99],[-1.79,-2.35,-2.36],[-.49,-3.13,-1.46],[-.82,-1.41,-1.23],[-.11,-1.98,-2.74],[-1.72,1.05,-2.26],[-3.45,1.28,-2.01],[-2.3,2.04,-.92],[-2.52,.29,-.89]])
@@ -207,7 +211,7 @@ class Core(Shot):
         return C,L
     def frame(s,t,w,tip=True): # tip=False：正中的尖另外画
         T=s.shot['t0']+t; f=w/1e-15
-        F=float(np.clip(f,F0,20.)); k=min(20./f,1.); v=s.v; v.lo[None]=float(np.log(min(f/F0,1.))); v.fl[None]=churn(T); p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); on=(on**4+(DIM+(.29-DIM)*S_(6.3e-6,6e-5,f))**4)**.25; lit=TIP+(1-TIP)*S_(6.3e-6,1.6e-5,f); N=s.cluster(T)      # 弦网缩成的那个尖一直在正中，到片中 13.23 秒的低音才亮透（lit），四周的雾也跟着浓起来
+        F=float(np.clip(f,F0,20.)); k=min(20./f,1.); v=s.v; v.lo[None]=float(np.log(min(f/F0,1.))); v.fl[None]=churn(T); p=float(passes(T)); u=np.clip(np.log(F/6e-5)/np.log(130.),0,1); on=float(u*u*(3-2*u)); on=(on**4+(DIM+(.29-DIM)*S_(6.3e-6,6e-5,f))**4)**.25*(.757+.243*S_(.04,.25,f)); N=s.cluster(T)      # 弦网缩成的那个尖一直在正中；到片中 13.23 秒的低音，四周的雾浓起来，慢慢渐入，到另外两个夸克进画面时才浓透
         X,Q,J,y,xc=s.stage(T); seg=[]; dots=[]; mes=.42      # 介子的质量：两个夸克的一小团，比核子淡
         if T<=SNAP:
             o=.30*(1-y)**1.5; seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],xc,1,-1-y,0,o,0,1),(xc,J,1,1+y,o,0,1,0)]; dots=[(X[0],1),(X[1],1),(X[2],1),(xc,y**9)]; tips=[*X,xc,xc]; tw=[1,1,1,y**5,y**5]
@@ -242,9 +246,9 @@ class Core(Shot):
             l=np.concatenate(L).astype(np.float32); l[:,3]*=kap/(F/s.W)**2; v.fx.fill(0.); v.trail(np.ascontiguousarray(l),zh,ls,ks); b=v.fx.to_numpy(); K=max(s.K,.33); e=sum(cv2.GaussianBlur(b[i],(0,0),q*K) for i,q in enumerate((1.2,3.4,9.6,27.))); c=c+(1-np.exp(-1.2*(1-np.exp(-p/.13))*e))*1.0
         tip=(1-S_(6.,17.,F))*tip
         if tip>0 and dots: # 尖：雾在那里收成一点，一两个像素大小，被侧光照亮
-            g=1.7*max(s.K,.45); y_,x_=np.mgrid[:s.H,:s.W]
+            y_,x_=np.mgrid[:s.H,:s.W]; g=int(7*max(s.K,1))+3
             for q,a in dots:
-                X_=q[0]/F*s.W+s.W/2-.5; h=s.H/2-q[1]/F*s.W-.5; i=slice(max(int(h-6*g),0),max(int(h+6*g)+2,0)); j=slice(max(int(X_-6*g),0),max(int(X_+6*g)+2,0)); b=1.9*a*tip*lit*np.exp(-((x_[i,j]-X_)**2+(y_[i,j]-h)**2)/(2*g*g)*1.6); c[i,j]=np.maximum(c[i,j],b.astype(np.float32))
+                X_=q[0]/F*s.W+s.W/2-.5; h=s.H/2-q[1]/F*s.W-.5; i=slice(max(int(h)-g,0),max(int(h)+g,0)); j=slice(max(int(X_)-g,0),max(int(X_)+g,0)); c[i,j]+=a*tip*point((x_[i,j]-X_)**2+(y_[i,j]-h)**2,T,s.K)
         c=c*np.clip(c,1e-6,None)**.38*1.45*(1+.30*S_(2.,7.,F))      # 压一压灰，暗处回到纯黑
         if k<1: # 画面宽超过 20 飞米以后，按 20 飞米拍好，再缩小放回正中，直到成为一粒软点
             g=max(k,1.6/s.W); B=lambda a:cv2.GaussianBlur(a,(0,0),max(.42/g,.3)) if g>.02 else lens.blur(a,.42/g); M2=np.float32([[1/g,0,(1-1/g)*(s.W-1)/2],[0,1/g,(1-1/g)*(s.H-1)/2]]); c=cv2.warpAffine(B(c),M2,(s.W,s.H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=0.)
