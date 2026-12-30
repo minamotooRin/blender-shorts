@@ -11,7 +11,7 @@ $PY new/films/duishi/render.py --adopt whale_wake,earth_spin      # 这两份的
 if [ ! -e "$L/试渲.ok" ]; then
     for r in 0-0.4 2.2-2.6 10.4-10.8 24-24.4 65.7-66.1 96.1-96.5 110.2-110.6 125.8-126.2 137-137.4 146-146.4 176-176.4 195-195.4 203-203.4 217-217.4 240-240.4 262-262.4 300-300.4 316.3-316.7 319.6-320; do
         say "试渲 $r 秒"; $R --frames all --range $r --gpu auto > "$L/试渲_$r.log" 2>&1 || { tail -5 "$L/试渲_$r.log"; exit 1; }
-        $R --assemble --range $r >> "$L/试渲_$r.log" 2>&1 || { tail -5 "$L/试渲_$r.log"; exit 1; }; grep -E '^  第' "$L/试渲_$r.log" | head -5; $PY $T/scan_pops.py "$O/duishi_${RES}_${FPS}fps_${r}s.mp4" --fps $FPS --out "$L/突变_$r" 2>&1 | grep -vE '^已查|^结果' | head -6
+        $R --assemble --range $r >> "$L/试渲_$r.log" 2>&1 || { tail -5 "$L/试渲_$r.log"; exit 1; }; grep -E '^  第' "$L/试渲_$r.log" | head -5; $PY $T/scan_pops.py "$O/duishi_${RES}_${FPS}fps_${r}s.mp4" --fps $FPS --out "$L/突变_$r" 2>/dev/null | grep -vE '^已查|^结果' | head -6
     done; touch "$L/试渲.ok"
 fi
 if [ ! -e "$L/细扫.ok" ]; then
@@ -29,4 +29,4 @@ import cv2, sys, os
 for p in sys.argv[1:]: q=cv2.VideoCapture(p); n,f=q.get(7),q.get(5); print(os.path.basename(p),f'{int(q.get(3))}x{int(q.get(4))} {f:g} 帧/秒 {int(n)} 帧 {n/f:.3f} 秒 {os.path.getsize(p)/1e9:.2f} GB'); a=q.read()[1]; q.set(1,n-1); b=q.read()[1]; print('  首帧最亮',a.max(),'末帧最亮',None if b is None else b.max())
 P
 [ -n "$REF" ] && $PY $T/check_film.py "$REF" "$M.mp4" | tee "$L/与看过的一版.txt"
-$PY $T/scan_pops.py "$M.mp4" --fps $FPS 2>&1 | grep -v '^已查' | head -45 | tee "$L/突变.txt"; say 完成
+$PY $T/scan_pops.py "$M.mp4" --fps $FPS > "$L/突变_全.txt" 2> "$L/突变_报错.txt" || tail -3 "$L/突变_报错.txt"; grep -v '^已查' "$L/突变_全.txt" | head -45 | tee "$L/突变.txt"; say 完成      # 先写进文件再截取：直接接 head，它读够就关，扫描会半路断掉
