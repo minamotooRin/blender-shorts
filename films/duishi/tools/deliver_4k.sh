@@ -25,7 +25,7 @@ fi
 N=$(cat "$LOG/进程数"); G=$(cyc "$N"); say "用 $N 个进程"
 if [ ! -e "$LOG/试渲.ok" ]; then
     for r in 2.4-3 10.6-11 28-28.7 54.4-55.8 78.8-80.2 92-92.4 97-97.4 110.2-110.6 123-123.4 130.4-130.8 148-148.4 157-157.6 176-176.6 191-191.4 214-214.4 240-240.4 268-268.4 290-290.4 308-308.4 318.4-318.8; do
-        say "试渲 $r 秒"; w=--range; [ "${r%%.*}" -ge 307 ] && [ "${r%%.*}" -lt 317 ] && w=--need
+        say "试渲 $r 秒"; w=--range; [ "${r%%[.-]*}" -ge 307 ] && w=--need
         $R --frames all $w $r --gpu "$G" > "$LOG/试渲_$r.log" 2>&1 || { tail -5 "$LOG/试渲_$r.log"; exit 1; }
         $R --assemble --range $r >> "$LOG/试渲_$r.log" 2>&1 || { tail -5 "$LOG/试渲_$r.log"; exit 1; }; grep 注意 "$LOG/试渲_$r.log" && exit 1
         M=$O/duishi_${L}_${r}s.mp4; ls -l "$M" | awk '{print $5/1e6" MB"}'; $PY "$T/scan_pops.py" "$M" --fps $FPS --out "$LOG/突变_$r" 2>/dev/null | grep -vE '^已查|^结果' | head -4 || true

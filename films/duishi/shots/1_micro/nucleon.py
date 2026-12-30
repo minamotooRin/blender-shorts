@@ -200,8 +200,8 @@ class Core(Shot):
             x=np.log2(max(old,.6)/700); l=np.floor(x); h=2.**l; fr=x-l; k0=int(np.ceil((p-old)/h)); k1=int(np.floor((p-age1)/h)); k=np.arange(k0,k1+1)
             if len(k): t=k*h; ww=np.where(k%2==0,1+fr,1-fr)*h/p*m; X=s.quarks(i,t,N); a=p-t; J=64; g=s.G[((k[:,None]*J+np.arange(J))*13+i*7717)%len(s.G)]; C+=[np.c_[(X[:,q][:,None]+np.roll(g,q,1)*sig(a)[:,None,None]).reshape(-1,3),np.repeat(ww*s.BETA/n3_/J,J)] for q in range(n3_)]
         # 场：同一批时刻，落在三条臂上
-        a0=min(p,.08); n=int(np.clip((old-a0)*120,0,900))
-        if n>4:
+        a0=min(p,.08)
+        if (old-a0)*700>old:      # 从零开始一点点加进来；攒够几份才画的话，雾会在一格里忽然亮起来
             x=np.log2(old/700); h=2.**np.floor(x); fr=x-np.floor(x); k=np.arange(int(np.ceil((p-old)/h)),int(np.floor((p-a0)/h))+1); t=k*h; ww=np.where(k%2==0,1+fr,1-fr)*h/p*m*(1-s.BETA); X=s.quarks(i,t,N); c=X.mean(1); J=64; ix=((k[:,None]*J+np.arange(J))*17+i*3511)%len(s.G); g=s.G[ix]; u=np.sqrt(s.U[ix]); a=p-t
             for q in range(n3_): b=X[:,q][:,None]; z=u[...,:1]; R=SG*(1-np.exp(-1.15*(1-z)*np.linalg.norm(X[:,q]-c,axis=1)[:,None,None]/SG)); C.append(np.c_[(c[:,None]*(1-z)+b*z+np.roll(g,q,1)*np.sqrt((R*.7071)**2+sig(a)[:,None,None]**2)).reshape(-1,3),np.repeat(ww/n3_/J,J)])
         return C,L
@@ -217,9 +217,9 @@ class Core(Shot):
             if p<=0: seg.append((Q[0],Q[1],mes+(1-mes)*np.exp(-(T-SNAP)/.22),-1-y,0,0,0,jn)); dots+=[(q,.75+.25*jn) for q in Q]; tips[2],tips[4]=Q
         else: N=np.r_[N,[[0,0,-99]]]; mes=0.
         inst=min(1.,.08/p) if p>0 else 1.; W=34.; Zm=np.abs(N[:12,2]).max()+1.; ls_=max(Zm,.1) if F>1.6 else .6*F+.1; zh=float(np.clip(1.15*ls_/F,.20,.60)) if F>1.6 else .60; zh=zh+(.60-zh)*(1-S_(1.6,2.6,F)); ls=2*np.sqrt(.60**2+.38**2+zh**2)
-        if p>0: # 快门打开以后，此刻的场只占最近的一小份
-            X=s.quarks(0,seen(T),N)[0]; J=X.mean(0); tips=[X[0],X[1],J,X[2],J]; tw=[1,1,0,1,0]; seg=[(x,J,1,1) for x in X]; o=np.exp(-p/.06); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
-            if mes>0: q=s.quarks(MES,seen(T),N)[0]; seg.append((q[0],q[1],mes,-1.)); tips[2],tips[4]=q; tw=[1]*5; dots+=[(x,.75*o) for x in q] if o>.004 else []
+        if p>0: # 快门打开以后，此刻的场只占最近的一小份。交汇点、绷紧的程度、介子的浓淡都从打开前那一格接着走，换画法时雾才不会一跳
+            dJ=J-X.mean(0); X=s.quarks(0,seen(T),N)[0]; J=X.mean(0)+dJ; tips=[X[0],X[1],J,X[2],J]; tw=[1,1,0,1,0]; seg=[(X[0],J,1,1),(X[1],J,1,1),(X[2],J,1,1+y)]; o=np.exp(-p/.06); dots=[(x,o) for x in X] if o>.004 else []      # 尖慢慢化进光迹里
+            if mes>0: q=s.quarks(MES,seen(T),N)[0]; seg.append((q[0],q[1],mes+(1-mes)*np.exp(-(T-SNAP)/.22),-1-y)); tips[2],tips[4]=q; tw=[1]*5; dots+=[(x,.75*o) for x in q] if o>.004 else []
         A=np.zeros((NS,4),np.float32); B=A.copy(); G=A.copy()
         for i,(a,b,g,c,*j) in enumerate(seg): A[i]=[*a,g]; B[i]=[*b,c]; G[i]=j or 0
         v.A.from_numpy(A); v.B.from_numpy(B); v.C.from_numpy(G); q=np.zeros((8,4),np.float32); z=.55*max(arm(min(F,1.5)),.02)*inst

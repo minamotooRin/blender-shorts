@@ -20,7 +20,7 @@
     "Epelbaum, E., et al.  Structure and Rotations of the Hoyle State.  Phys. Rev. Lett. 109, 252501 (2012)",
     "Shen, S., et al.  Emergent Geometry and Duality in the Carbon Nucleus.  Nat. Commun. 14, 2777 (2023)"],
    "note": "三个 α 团簇是量子态里的倾向，核子并不停在固定的位置上。"},
-  {"name": "碳原子的电子云", "name_en": "Carbon’s electron cloud", "scale": "10⁻¹¹ – 5×10⁻¹⁰ 米", "refs": [
+  {"name": "碳原子的电子云", "name_en": "Carbon's electron cloud", "scale": "10⁻¹¹ – 5×10⁻¹⁰ 米", "refs": [
     "Clementi, E., Roetti, C.  Roothaan–Hartree–Fock Atomic Wavefunctions.  At. Data Nucl. Data Tables 14, 177 (1974)",
     "Gross, L., et al.  The Chemical Structure of a Molecule Resolved by Atomic Force Microscopy.  Science 325, 1110 (2009)"],
    "note": "亮度取径向概率密度，由碳原子的波函数算出；光从一侧照来是艺术处理。"},
@@ -38,7 +38,7 @@
     "Lisney, T. J., Collin, S. P.  Retinal Topography in Two Species of Baleen Whale.  Brain Behav. Evol. 92, 97 (2018)",
     "Vecino, E., et al.  How Do Whales See?  In Marine Mammals, IntechOpen (2022)"],
    "note": "神经元不会发光；正中没有血管的一小块，是为镜头通过而让开的。"},
-  {"name": "座头鲸的眼睛", "name_en": "The humpback whale’s eye", "scale": "6×10⁻³ – 0.1 米", "refs": [
+  {"name": "座头鲸的眼睛", "name_en": "The humpback whale's eye", "scale": "6×10⁻³ – 0.1 米", "refs": [
     "Bolin, J., et al.  Humpback Whale Visual Acuity Allows Silhouette Detection but Not Fine Detail Discrimination.  Proc. R. Soc. B 292, 20243101 (2025)",
     "Rodrigues, F. M., et al.  Morphology of the Eyeball from the Humpback Whale.  Microsc. Res. Tech. 77, 348 (2014)"],
    "note": "它看得见你的轮廓，看不清你的脸。画面里的虹膜比真实的大。"},
@@ -131,11 +131,11 @@
  ],
  "end": "颜色、亮度、质感和快慢，凡是肉眼看不到的地方，都是艺术处理。",
  "assets_en": [
-  ["The whale’s skin", "Adapted from the photograph “Extremely Close Wild Gray Whale Head (Magdalena Bay, MX)” by Charlie Stinchcomb, CC BY 2.0\nChanges: unwrapped into a texture, highlights and shading removed, split into two grayscale maps, skin tone regraded\nflickr.com/photos/47000103@N05/6531091491    creativecommons.org/licenses/by/2.0"],
+  ["The whale's skin", "Adapted from the photograph “Extremely Close Wild Gray Whale Head (Magdalena Bay, MX)”\nby Charlie Stinchcomb, CC BY 2.0\nChanges: unwrapped into a texture, highlights and shading removed,\nsplit into two grayscale maps, skin tone regraded\nflickr.com/photos/47000103@N05/6531091491    creativecommons.org/licenses/by/2.0"],
   ["City lights", "Black Marble 2016: NASA's Goddard Space Flight Center / NASA Earth Observatory"],
-  ["Earth’s surface", "Blue Marble: Next Generation, Reto Stöckli, NASA Earth Observatory"],
+  ["Earth's surface", "Blue Marble: Next Generation, Reto Stöckli, NASA Earth Observatory"],
   ["Chichijima terrain", "Source: GSI Tiles (elevation, photo and vector tiles), Geospatial Information Authority of Japan, processed for this film\nContains modified Copernicus Sentinel data (2022–2025)\nGlobal ETOPO1 terrain data: U.S. National Oceanic and Atmospheric Administration\nGlobal GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey"],
-  ["The Moon", "LRO LROC WAC Global Mosaic: LROC Team, Arizona State University\nLRO LOLA DEM: LOLA Science Team, NASA Goddard Space Flight Center    Released by the USGS Astrogeology Science Center"],
+  ["The Moon", "LRO LROC WAC Global Mosaic: LROC Team, Arizona State University\nLRO LOLA DEM: LOLA Science Team, NASA Goddard Space Flight Center\nReleased by the USGS Astrogeology Science Center"],
   ["Planet positions", "Astropy (Astropy Collaboration 2022, Astrophys. J. 935, 167) and ERFA / IAU SOFA"],
   ["Orchestral sounds", "VSCO 2 Community Edition, VCSL: Versilian Studios (CC0 1.0)"]
  ],
