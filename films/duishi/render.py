@@ -17,7 +17,7 @@ HERE=Path(__file__).resolve().parent; ROOT=HERE.parent.parent; sys.path[:0]=[str
 from shortkit.paths import shots; sys.path[1:1]=shots(HERE)
 ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__)
 ap.add_argument('--list',action='store_true'); ap.add_argument('--prepare',action='store_true'); ap.add_argument('--adopt',metavar='数据名',help='认领已有的缓存，不再重算；名字用逗号隔开'); ap.add_argument('--frames',metavar='镜头'); ap.add_argument('--peek',nargs='*',metavar='镜头@秒'); ap.add_argument('--assemble',action='store_true'); ap.add_argument('--checks',nargs='?',const='all',metavar='镜头'); ap.add_argument('--still',nargs='*')
-ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--shutter',type=float,default=180.,help='快门角度：每格里打开多久。180 是电影的惯例；帧率越高拖影越短，360 是整格都开着'); ap.add_argument('--super',action='store_true',help='画幅超过 1080p 时，海面、鲸和地球也每个像素取四个点（1080p 本来就是），更稳，但更慢、更占显存'); ap.add_argument('--grain',type=float,default=1.,help='胶片颗粒的轻重，是原来的几倍；0 为不加。只影响合成，层帧不用重渲'); ap.add_argument('--stream',action='store_true',help='与 --frames、--assemble 同用：边渲边合'); ap.add_argument('--scrap',action='store_true',help='与 --stream 同用：合完一小段就清空它的层帧，只留收尾放大要用的'); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；auto 自动决定；cpu 表示只用处理器'); ap.add_argument('--jobs',type=int,help='最多开几个进程；合成时是同时压几小段'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--credits',action='store_true',help='与 --assemble 同用：成片之外，再出一份接上片尾的'); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='14'); ap.add_argument('--encoder',choices=('x265','nvenc'),default='x265',help='x265 用处理器压，同样大小画质最好；nvenc 用显卡压，4K 高帧率时快几十倍')
+ap.add_argument('--res'); ap.add_argument('--fps',type=float); ap.add_argument('--shutter',type=float,default=180.,help='快门角度：每格里打开多久。180 是电影的惯例；帧率越高拖影越短，360 是整格都开着'); ap.add_argument('--super',action='store_true',help='画幅超过 1080p 时，海面、鲸和地球也每个像素取四个点（1080p 本来就是），更稳，但更慢、更占显存'); ap.add_argument('--grain',type=float,default=1.,help='胶片颗粒的轻重，是原来的几倍；0 为不加。只影响合成，层帧不用重渲'); ap.add_argument('--stream',action='store_true',help='与 --frames、--assemble 同用：边渲边合'); ap.add_argument('--scrap',action='store_true',help='与 --stream 同用：合完一小段就清空它的层帧，只留收尾放大要用的'); ap.add_argument('--gpu',help='用哪几块显卡，如 1 或 1,2,3；同一块写两遍就开两个进程；auto 自动决定；cpu 表示只用处理器'); ap.add_argument('--jobs',type=int,help='最多开几个进程；合成时是同时压几小段'); ap.add_argument('--part',help='i/n：只渲染第 i 份（从 0 数起），不写则自动抢帧'); ap.add_argument('--samples',type=int); ap.add_argument('--range',metavar='起-止',help='只渲或只合成全片的某一区间，单位秒，如 56-96'); ap.add_argument('--need',metavar='起-止',help='只渲合成这一区间用得到的帧。收尾的反向放大没有自己的层帧，要用前面拉远时的，试渲那一段时用它；单位秒'); ap.add_argument('--stale',type=float,default=60,help='别的机器留下的占位文件，超过多少分钟算作中断；本机的看进程在不在'); ap.add_argument('--force',action='store_true'); ap.add_argument('--out',default=str(HERE/'out')); ap.add_argument('--credits',nargs='?',const='zh',metavar='语言',help='与 --assemble 同用：成片之外，再出接上片尾的。zh 中文，en 英文，zh,en 各出一份，正片画面不重压'); ap.add_argument('--name',default='duishi'); ap.add_argument('--crf',default='14'); ap.add_argument('--encoder',choices=('x265','nvenc'),default='x265',help='x265 用处理器压，同样大小画质最好；nvenc 用显卡压，4K 高帧率时快几十倍')
 a=ap.parse_args()
 def memory(): # 还空着多少内存（GB）
     try: return next(int(l.split()[1]) for l in open('/proc/meminfo') if l.startswith('MemAvailable'))/1048576
@@ -68,7 +68,9 @@ def sim(k,force=False):
             t0=time.time(); run(s['script'],[x.format(cache=CACHE) for x in s['args']],s.get('env',{})); st.write_text(want); print(f'{k} 用时 {time.time()-t0:.0f} 秒',flush=True)
     finally: lk.unlink(missing_ok=True)
 RG=tuple(float(x) for x in a.range.split('-')) if a.range else None
-def inside(f): return RG is None or RG[0]<=(f+.5)/FPS<RG[1]
+@functools.lru_cache(1)
+def needed(): u,v=[float(x) for x in a.need.split('-')]; return {x for f in range(int(round(F.seconds*FPS))) if u<=(f+.5)/FPS<v for x in ([y for _,y in passes((f+.5)/FPS)[1]] if (f+.5)/FPS>=F.turn else [f])}
+def inside(f): return f in needed() if a.need and a.frames else RG is None or RG[0]<=(f+.5)/FPS<RG[1]
 def where(module): return next((HERE/'shots').glob(f'*/{module}.py'),None)      # 镜头脚本按尺度分在 shots/ 的子目录里
 def ready(q): return bool(q['module']) and where(q['module']) is not None
 @functools.lru_cache(None)
@@ -108,7 +110,7 @@ def left(key,i=0,n=1): # 一次列出整个目录，不逐帧去问网络盘
     d=FR/key; have=set() if a.force or not d.exists() else set(os.listdir(d)); return [f for f in F.frames(key,FPS) if f%n==i and inside(f) and f'{f:06d}.exr' not in have]
 def child(args,gpu=None): # 每个镜头单独开一个进程：显存用完即还，某一段崩溃也不连累后面
     gpu=a.gpu if gpu is None else gpu
-    r=subprocess.run([sys.executable,str(HERE/'render.py'),*args]+sum([[k,str(v)] for k,v in (('--res',f'{W}x{H}'),('--fps',f'{FPS:g}'),('--gpu',gpu),('--part',a.part),('--out',a.out),('--stale',a.stale),('--range',a.range),('--shutter',a.shutter)) if v is not None],[])+(['--force'] if a.force else [])+(['--super'] if a.super else [])); return r.returncode
+    r=subprocess.run([sys.executable,str(HERE/'render.py'),*args]+sum([[k,str(v)] for k,v in (('--res',f'{W}x{H}'),('--fps',f'{FPS:g}'),('--gpu',gpu),('--part',a.part),('--out',a.out),('--stale',a.stale),('--range',a.range),('--need',a.need),('--shutter',a.shutter)) if v is not None],[])+(['--force'] if a.force else [])+(['--super'] if a.super else [])); return r.returncode
 def missing(sel,part=(0,1)): return {k:len(left(k,*part)) for k in keys(sel) if left(k,*part)}
 def frames(sel):
     if len(GPUS)>1: # 一个进程一次领一段；哪一段剩下的活（帧数乘每帧用时）最多就去帮哪一段，靠占位文件分帧。某一段连着出错三次就先放下，最后再报
@@ -287,7 +289,7 @@ def assemble(secs=5.,busy=None):
     if aud: cmd+=['-filter_complex',''.join(f'[{i+1}:a]' for i in range(len(aud)))+f'amix=inputs={len(aud)}:normalize=0[a]','-map','0:v','-map','[a]','-c:a','aac','-b:a','320k']
     subprocess.run(cmd+['-c:v','copy','-tag:v','hvc1','-movflags','+faststart',str(mp)],check=True); print('完成',mp,'音轨',[x.name for x in aud] or '无')
     scan(np.concatenate([S[i] for i in range(len(P))]),mp.with_suffix('.csv'),fs)
-    if a.credits and RG is None: sys.path.append(str(HERE/'credits')); import credits as C; C.setup(W,H,FPS,ffmpeg()); C.join(mp,mp.with_name(mp.stem+'_credits.mp4'),nvenc() if a.encoder=='nvenc' else [*X265,'-x265-params',x265()],F.seconds)
+    if a.credits and RG is None: sys.path.append(str(HERE/'credits')); import credits as C; [(C.setup(W,H,FPS,ffmpeg(),v),C.join(mp,mp.with_name(mp.stem+'_credits'+(f'_{v}' if ',' in a.credits or v!='zh' else '')+'.mp4'),nvenc() if a.encoder=='nvenc' else [*X265,'-x265-params',x265()],F.seconds)) for v in a.credits.split(',')]
 def _argv(v): sys.argv=v
 def scan(S,out,fs): # 逐帧量亮度和相邻帧差，挑出突然的一跳：可能是闪烁、断帧或没接好的交接
     m=np.array([x.mean() for x in S]); d=np.r_[0,[np.abs(b-a).mean() for a,b in zip(S,S[1:])]]; q=np.array([np.median(np.r_[d[max(i-4,1):i],d[i+1:i+5]]) if i else 0 for i in range(len(d))]); r=d/(q+.0015)

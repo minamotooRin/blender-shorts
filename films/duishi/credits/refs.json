@@ -1,121 +1,121 @@
 {
  "lead": "每一个尺度，都有人先去看过。",
  "levels": [
-  {"name": "弦", "scale": "10⁻³⁵ 米", "refs": [
+  {"name": "弦", "name_en": "Strings", "scale": "10⁻³⁵ 米", "refs": [
     "Karliner, M., Klebanov, I., Susskind, L.  Size and Shape of Strings.  Int. J. Mod. Phys. A 3, 1981 (1988)",
     "Susskind, L.  String Theory and the Principle of Black Hole Complementarity.  arXiv:hep-th/9307168 (1993)",
     "Schwarz, J. H.  Introduction to Superstring Theory.  arXiv:hep-ex/0008017 (2000)",
     "Giveon, A., Porrati, M., Rabinovici, E.  Target Space Duality in String Theory.  Phys. Rep. 244, 77 (1994)"],
    "note": "弦理论至今没有实验证实。形状按弦的运动方程精确求解，丝绸的质感和网的排列是艺术处理。"},
-  {"name": "真空", "scale": "10⁻³³ – 10⁻¹⁸ 米", "refs": [
+  {"name": "真空", "name_en": "The vacuum", "scale": "10⁻³³ – 10⁻¹⁸ 米", "refs": [
     "ZEUS Collaboration.  Limits on the Effective Quark Radius from Inclusive ep Scattering at HERA.  Phys. Lett. B 757, 468 (2016)"],
    "note": "这里没有已知的结构，不等于已经证明是空的。"},
-  {"name": "夸克与质子、中子", "scale": "10⁻¹⁸ – 10⁻¹⁵ 米", "refs": [
+  {"name": "夸克与质子、中子", "name_en": "Quarks, protons and neutrons", "scale": "10⁻¹⁸ – 10⁻¹⁵ 米", "refs": [
     "Bissey, F., et al.  Gluon Flux-Tube Distribution and Linear Confinement in Baryons.  Phys. Rev. D 76, 114512 (2007)",
     "Bali, G. S., et al.  Observation of String Breaking in QCD.  Phys. Rev. D 71, 114513 (2005)",
     "Particle Data Group, Navas, S., et al.  Review of Particle Physics.  Phys. Rev. D 110, 030001 (2024)",
     "Atac, H., et al.  Measurement of the Neutron Charge Radius and the Role of Its Constituents.  Nat. Commun. 12, 1759 (2021)"],
    "note": "夸克没有测出过大小，亮尖只是雾最浓的地方。雾是场的能量，形状依据静止重夸克的格点计算，画得比算出来的细。质子是三个夸克的长曝光，轨迹是示意；它与中子的电荷差别只留了一点明暗。断口生出的介子飘去旁边的核子，是艺术上的接法。"},
-  {"name": "碳原子核", "scale": "10⁻¹⁵ – 10⁻¹⁴ 米", "refs": [
+  {"name": "碳原子核", "name_en": "The carbon nucleus", "scale": "10⁻¹⁵ – 10⁻¹⁴ 米", "refs": [
     "Epelbaum, E., et al.  Structure and Rotations of the Hoyle State.  Phys. Rev. Lett. 109, 252501 (2012)",
     "Shen, S., et al.  Emergent Geometry and Duality in the Carbon Nucleus.  Nat. Commun. 14, 2777 (2023)"],
    "note": "三个 α 团簇是量子态里的倾向，核子并不停在固定的位置上。"},
-  {"name": "碳原子的电子云", "scale": "10⁻¹¹ – 5×10⁻¹⁰ 米", "refs": [
+  {"name": "碳原子的电子云", "name_en": "Carbon’s electron cloud", "scale": "10⁻¹¹ – 5×10⁻¹⁰ 米", "refs": [
     "Clementi, E., Roetti, C.  Roothaan–Hartree–Fock Atomic Wavefunctions.  At. Data Nucl. Data Tables 14, 177 (1974)",
     "Gross, L., et al.  The Chemical Structure of a Molecule Resolved by Atomic Force Microscopy.  Science 325, 1110 (2009)"],
    "note": "亮度取径向概率密度，由碳原子的波函数算出；光从一侧照来是艺术处理。"},
-  {"name": "视黄醛", "scale": "5×10⁻¹⁰ – 3×10⁻⁹ 米", "refs": [
+  {"name": "视黄醛", "name_en": "Retinal", "scale": "5×10⁻¹⁰ – 3×10⁻⁹ 米", "refs": [
     "Gruhl, T., et al.  Ultrafast Structural Changes Direct the First Molecular Events of Vision.  Nature 615, 939 (2023)"],
    "note": "实测转身约需 200 飞秒，画面里快了一倍。"},
-  {"name": "视紫红质与膜盘", "scale": "3×10⁻⁹ – 4×10⁻⁷ 米", "refs": [
+  {"name": "视紫红质与膜盘", "name_en": "Rhodopsin in disc membranes", "scale": "3×10⁻⁹ – 4×10⁻⁷ 米", "refs": [
     "Fotiadis, D., et al.  Rhodopsin Dimers in Native Disc Membranes.  Nature 421, 127 (2003)",
     "Nickell, S., et al.  Three-Dimensional Architecture of Murine Rod Outer Segments.  J. Cell Biol. 177, 917 (2007)",
     "Arshavsky, V. Y., Burns, M. E.  Current Understanding of Signal Amplification in Phototransduction.  Cell. Logist. 4, e29390 (2014)"],
    "note": "一个光子启动十六个信使蛋白，数据来自小鼠。"},
-  {"name": "视杆与视网膜", "scale": "4×10⁻⁷ – 6×10⁻³ 米", "refs": [
+  {"name": "视杆与视网膜", "name_en": "Rods and the retina", "scale": "4×10⁻⁷ – 6×10⁻³ 米", "refs": [
     "Meredith, R. W., et al.  Rod Monochromacy and the Coevolution of Cetacean Retinal Opsins.  PLoS Genet. 9, e1003432 (2013)",
     "Ruzafa, N., Pereiro, X., Vecino, E.  Immunohistochemical Characterisation of the Whale Retina.  Front. Neuroanat., 813369 (2022)",
     "Lisney, T. J., Collin, S. P.  Retinal Topography in Two Species of Baleen Whale.  Brain Behav. Evol. 92, 97 (2018)",
     "Vecino, E., et al.  How Do Whales See?  In Marine Mammals, IntechOpen (2022)"],
    "note": "神经元不会发光；正中没有血管的一小块，是为镜头通过而让开的。"},
-  {"name": "座头鲸的眼睛", "scale": "6×10⁻³ – 0.1 米", "refs": [
+  {"name": "座头鲸的眼睛", "name_en": "The humpback whale’s eye", "scale": "6×10⁻³ – 0.1 米", "refs": [
     "Bolin, J., et al.  Humpback Whale Visual Acuity Allows Silhouette Detection but Not Fine Detail Discrimination.  Proc. R. Soc. B 292, 20243101 (2025)",
     "Rodrigues, F. M., et al.  Morphology of the Eyeball from the Humpback Whale.  Microsc. Res. Tech. 77, 348 (2014)"],
    "note": "它看得见你的轮廓，看不清你的脸。画面里的虹膜比真实的大。"},
-  {"name": "座头鲸母子", "scale": "0.1 – 30 米", "refs": [
+  {"name": "座头鲸母子", "name_en": "Humpback mother and calf", "scale": "0.1 – 30 米", "refs": [
     "Fish, F. E., Battle, J. M.  Hydrodynamic Design of the Humpback Whale Flipper.  J. Morphol. 225, 51 (1995)",
     "Christiansen, F., et al.  Noninvasive Unmanned Aerial Vehicle Provides Estimates of the Energetic Cost of Reproduction in Humpback Whales.  Ecosphere 7, e01468 (2016)"],
    "note": ""},
-  {"name": "浮游生物的荧光", "scale": "6 – 10⁴ 米", "refs": [
+  {"name": "浮游生物的荧光", "name_en": "Bioluminescent plankton", "scale": "6 – 10⁴ 米", "refs": [
     "Rohr, J., et al.  Experimental Approaches towards Interpreting Dolphin-Stimulated Bioluminescence.  J. Exp. Biol. 201, 1447 (1998)",
     "Haddock, S. H. D., Moline, M. A., Case, J. F.  Bioluminescence in the Sea.  Annu. Rev. Mar. Sci. 2, 443 (2010)",
     "Behrenfeld, M. J., et al.  Global Satellite-Observed Daily Vertical Migrations of Ocean Animals.  Nature 576, 257 (2019)"],
    "note": "海水被搅动才发光。真实的荧光比画面暗得多，夜里的上浮要用几个小时。"},
-  {"name": "小笠原群岛与太平洋", "scale": "6×10² – 3×10⁵ 米", "refs": [
+  {"name": "小笠原群岛与太平洋", "name_en": "Ogasawara and the Pacific", "scale": "6×10² – 3×10⁵ 米", "refs": [
     "Farr, T. G., et al.  The Shuttle Radar Topography Mission.  Rev. Geophys. 45, RG2004 (2007)",
     "Chelton, D. B., Schlax, M. G., Samelson, R. M.  Global Observations of Nonlinear Mesoscale Eddies.  Prog. Oceanogr. 91, 167 (2011)",
     "McWilliams, J. C.  The Emergence of Isolated Coherent Vortices in Turbulent Flow.  J. Fluid Mech. 146, 21 (1984)"],
    "note": "岛的地形、道路和港口是实测，月光、浪和涡旋由模拟算出。"},
-  {"name": "夜半球", "scale": "3×10⁵ – 10⁸ 米", "refs": [
+  {"name": "夜半球", "name_en": "The night hemisphere", "scale": "3×10⁵ – 10⁸ 米", "refs": [
     "Román, M. O., et al.  NASA's Black Marble Nighttime Lights Product Suite.  Remote Sens. Environ. 210, 113 (2018)",
     "Houze, R. A., Jr.  Mesoscale Convective Systems.  Rev. Geophys. 42, RG4003 (2004)",
     "Peterson, M., et al.  The Properties of Optical Lightning Flashes and the Clouds They Illuminate.  J. Geophys. Res. Atmos. 122, 423 (2017)",
     "Miller, S. D., et al.  Upper Atmospheric Gravity Wave Details Revealed in Nightglow Satellite Imagery.  PNAS 112 (49) (2015)"],
    "note": "每一盏灯都在太阳低于地平线九度以后才亮起。云和雷暴不是某一天的天气。"},
-  {"name": "太阳、行星与柯伊伯带", "scale": "10⁸ – 3×10¹³ 米", "refs": [
+  {"name": "太阳、行星与柯伊伯带", "name_en": "Sun, planets and Kuiper belt", "scale": "10⁸ – 3×10¹³ 米", "refs": [
     "Simon, J. L., et al.  Numerical Expressions for Precession Formulae and Mean Elements for the Moon and the Planets.  Astron. Astrophys. 282, 663 (1994)",
     "Mallama, A., Krobusek, B., Pavlov, H.  Comprehensive Wide-Band Magnitudes and Albedos for the Planets.  Icarus 282, 19 (2017)",
     "Kelsall, T., et al.  COBE DIRBE: Model of the Interplanetary Dust Cloud.  Astrophys. J. 508, 44 (1998)",
     "Cranmer, S. R., Winebarger, A. R.  The Properties of the Solar Corona and Its Connection to the Solar Wind.  Annu. Rev. Astron. Astrophys. 57, 157 (2019)",
     "Petit, J.-M., et al.  The Canada–France Ecliptic Plane Survey: The Orbital Structure of the Kuiper Belt.  Astron. J. 142, 131 (2011)"],
    "note": "行星都按真实大小，只剩一粒光；位置取自 2027 年 4 月 14 日的星历。"},
-  {"name": "日球层与奥尔特云", "scale": "3×10¹³ – 2×10¹⁶ 米", "refs": [
+  {"name": "日球层与奥尔特云", "name_en": "Heliosphere and Oort cloud", "scale": "3×10¹³ – 2×10¹⁶ 米", "refs": [
     "Stone, E. C., et al.  Voyager 1 Explores the Termination Shock Region and the Heliosheath Beyond.  Science 309, 2017 (2005)",
     "Gurnett, D. A., et al.  In Situ Observations of Interstellar Plasma with Voyager 1.  Science 341, 1489 (2013)",
     "Kaib, N. A., Volk, K.  Dynamical Population of Comet Reservoirs.  arXiv:2206.00010 (2022)"],
    "note": "日球层在可见光里看不见；奥尔特云从未被直接看到。"},
-  {"name": "天狼星与织女星", "scale": "2×10¹⁶ – 10¹⁸ 米", "refs": [
+  {"name": "天狼星与织女星", "name_en": "Sirius and Vega", "scale": "2×10¹⁶ – 10¹⁸ 米", "refs": [
     "van Leeuwen, F.  Validation of the New Hipparcos Reduction.  Astron. Astrophys. 474, 653 (2007)",
     "Gaia Collaboration, Smart, R. L., et al.  The Gaia Catalogue of Nearby Stars.  Astron. Astrophys. 649, A6 (2021)",
     "Reylé, C., et al.  The 10 Parsec Sample in the Gaia Era.  Astron. Astrophys. 650, A201 (2021)"],
    "note": "约九十颗按星表放置，其余按统计补足。"},
-  {"name": "金牛座与蛇夫座分子云", "scale": "10¹⁸ – 2×10¹⁹ 米", "refs": [
+  {"name": "金牛座与蛇夫座分子云", "name_en": "Taurus and Ophiuchus clouds", "scale": "10¹⁸ – 2×10¹⁹ 米", "refs": [
     "Zucker, C., et al.  A Compendium of Distances to Molecular Clouds.  Astron. Astrophys. 633, A51 (2020)",
     "Zucker, C., et al.  Star Formation near the Sun Is Driven by Expansion of the Local Bubble.  Nature 601, 334 (2022)",
     "Anderson, L. D., et al.  The WISE Catalog of Galactic H II Regions.  Astrophys. J. Suppl. Ser. 212, 1 (2014)"],
    "note": "云的位置和大小取自观测，内部的丝缕由湍流生成。"},
-  {"name": "银河系", "scale": "2×10¹⁹ – 2×10²¹ 米", "refs": [
+  {"name": "银河系", "name_en": "The Milky Way", "scale": "2×10¹⁹ – 2×10²¹ 米", "refs": [
     "GRAVITY Collaboration.  A Geometric Distance Measurement to the Galactic Center Black Hole with 0.3% Uncertainty.  Astron. Astrophys. 625, L10 (2019)",
     "Reid, M. J., et al.  Trigonometric Parallaxes of High-Mass Star-Forming Regions: Our View of the Milky Way.  Astrophys. J. 885, 131 (2019)",
     "D'Onghia, E., Vogelsberger, M., Hernquist, L.  Self-Perpetuating Spiral Arms in Disk Galaxies.  Astrophys. J. 766, 34 (2013)"],
    "note": "没有人从外面看过银河系。盘面是引力与气体的模拟。"},
-  {"name": "本星系群", "scale": "2×10²¹ – 10²³ 米", "refs": [
+  {"name": "本星系群", "name_en": "The Local Group", "scale": "2×10²¹ – 10²³ 米", "refs": [
     "Savino, A., et al.  The Hubble Space Telescope Survey of M31 Satellite Galaxies. I.  Astrophys. J. 938, 101 (2022)",
     "Pietrzyński, G., et al.  A Distance to the Large Magellanic Cloud That Is Precise to One Per Cent.  Nature 567, 200 (2019)",
     "Lehner, N., et al.  Project AMIGA: The Circumgalactic Medium of Andromeda.  Astrophys. J. 900, 9 (2020)"],
    "note": "银河、仙女座、三角座和两个麦哲伦云都在真实的位置上，按真实比例一起缩小。更远的星系按统计补足。"},
-  {"name": "后发座与室女座星系团", "scale": "10²³ – 10²⁴ 米", "refs": [
+  {"name": "后发座与室女座星系团", "name_en": "Coma and Virgo clusters", "scale": "10²³ – 10²⁴ 米", "refs": [
     "Carter, D., et al.  The HST/ACS Coma Cluster Survey. I.  Astrophys. J. Suppl. Ser. 176, 424 (2008)",
     "Colless, M., Dunn, A. M.  Structure and Dynamics of the Coma Cluster.  Astrophys. J. 458, 435 (1996)",
     "Binggeli, B., Tammann, G. A., Sandage, A.  Studies of the Virgo Cluster. VI.  Astron. J. 94, 251 (1987)",
     "Kim, S., et al.  The Extended Virgo Cluster Catalog.  Astrophys. J. Suppl. Ser. 215, 22 (2014)",
     "Kneib, J.-P., Natarajan, P.  Cluster Lenses.  Astron. Astrophys. Rev. 19, 47 (2011)"],
    "note": "室女座最亮的五十来个星系按真实位置放。后发座四周的光弧是从极远处看才有的样子，在地球上看不到。"},
-  {"name": "拉尼亚凯亚超星系团", "scale": "10²⁴ – 5×10²⁴ 米", "refs": [
+  {"name": "拉尼亚凯亚超星系团", "name_en": "Laniakea supercluster", "scale": "10²⁴ – 5×10²⁴ 米", "refs": [
     "Tully, R. B., Courtois, H., Hoffman, Y., Pomarède, D.  The Laniakea Supercluster of Galaxies.  Nature 513, 71 (2014)",
     "Reiprich, T. H., Böhringer, H.  The Mass Function of an X-Ray Flux-Limited Sample of Galaxy Clusters.  Astrophys. J. 567, 716 (2002)"],
    "note": "星系身后的光迹是夸张的画法，长度约是三十五亿年走过的路；速度由按真实星系团位置约束的模拟算出，不是逐个测出来的。"},
-  {"name": "CfA2 长城与牧夫座空洞", "scale": "5×10²⁴ – 2×10²⁵ 米", "refs": [
+  {"name": "CfA2 长城与牧夫座空洞", "name_en": "CfA2 Great Wall, Boötes Void", "scale": "5×10²⁴ – 2×10²⁵ 米", "refs": [
     "de Lapparent, V., Geller, M. J., Huchra, J. P.  A Slice of the Universe.  Astrophys. J. Lett. 302, L1 (1986)",
     "Geller, M. J., Huchra, J. P.  Mapping the Universe.  Science 246, 897 (1989)",
     "Kirshner, R. P., et al.  A Survey of the Bootes Void.  Astrophys. J. 314, 493 (1987)"],
    "note": "走向和位置照巡天，细节由模拟补足；为看清空洞，没有画它前面零散的星系。"},
-  {"name": "宇宙网", "scale": "2×10²⁵ – 6×10²⁵ 米", "refs": [
+  {"name": "宇宙网", "name_en": "The cosmic web", "scale": "2×10²⁵ – 6×10²⁵ 米", "refs": [
     "Bond, J. R., Kofman, L., Pogosyan, D.  How Filaments of Galaxies Are Woven into the Cosmic Web.  Nature 380, 603 (1996)",
     "Springel, V., et al.  Simulations of the Formation, Evolution and Clustering of Galaxies and Quasars.  Nature 435, 629 (2005)",
     "Dressler, A.  Galaxy Morphology in Rich Clusters.  Astrophys. J. 236, 351 (1980)"],
    "note": "从这里往外，距离按比例收短，纤维画得比真实的粗。"},
-  {"name": "可观测宇宙", "scale": "直径 8.7×10²⁶ 米", "refs": [
+  {"name": "可观测宇宙", "name_en": "The observable universe", "scale": "直径 8.7×10²⁶ 米", "refs": [
     "Planck Collaboration.  Planck 2018 Results. VI. Cosmological Parameters.  Astron. Astrophys. 641, A6 (2020)",
     "Gott, J. R., III, et al.  A Map of the Universe.  Astrophys. J. 624, 463 (2005)"],
    "note": "圆的边缘是宇宙大爆炸后三十八万年的光。"}
@@ -130,5 +130,14 @@
   ["管弦音色", "VSCO 2 Community Edition、VCSL：Versilian Studios（CC0 1.0）"]
  ],
  "end": "颜色、亮度、质感和快慢，凡是肉眼看不到的地方，都是艺术处理。",
- "code": "全部画面由程序算出    github.com/minamotooRin/blender-shorts"
+ "assets_en": [
+  ["The whale’s skin", "Adapted from the photograph “Extremely Close Wild Gray Whale Head (Magdalena Bay, MX)” by Charlie Stinchcomb, CC BY 2.0\nChanges: unwrapped into a texture, highlights and shading removed, split into two grayscale maps, skin tone regraded\nflickr.com/photos/47000103@N05/6531091491    creativecommons.org/licenses/by/2.0"],
+  ["City lights", "Black Marble 2016: NASA's Goddard Space Flight Center / NASA Earth Observatory"],
+  ["Earth’s surface", "Blue Marble: Next Generation, Reto Stöckli, NASA Earth Observatory"],
+  ["Chichijima terrain", "Source: GSI Tiles (elevation, photo and vector tiles), Geospatial Information Authority of Japan, processed for this film\nContains modified Copernicus Sentinel data (2022–2025)\nGlobal ETOPO1 terrain data: U.S. National Oceanic and Atmospheric Administration\nGlobal GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey"],
+  ["The Moon", "LRO LROC WAC Global Mosaic: LROC Team, Arizona State University\nLRO LOLA DEM: LOLA Science Team, NASA Goddard Space Flight Center    Released by the USGS Astrogeology Science Center"],
+  ["Planet positions", "Astropy (Astropy Collaboration 2022, Astrophys. J. 935, 167) and ERFA / IAU SOFA"],
+  ["Orchestral sounds", "VSCO 2 Community Edition, VCSL: Versilian Studios (CC0 1.0)"]
+ ],
+ "end_en": "Wherever the eye cannot see, the color, brightness, texture and pace are artistic interpretation."
 }

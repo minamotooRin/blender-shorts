@@ -10,8 +10,11 @@ from pathlib import Path
 import numpy as np, cv2
 from scan_pops import Film, HERE, looks, video
 def fine_(a): a=a[...,1].astype(np.float32)*255; k=a.shape[1]/1920; return a-cv2.GaussianBlur(a,(0,0),1.6*k)
-def pair(F,a,b,ta,tb): # 相邻两格细纹之差：安静的三成块的中位数，和全部块的中位数；另给这张的亮度中位数
-    h,w=a.shape[:2]; z=F.width(ta)/F.width(tb); q=cv2.warpAffine(b.astype(np.float32),np.float32([[z,0,(1-z)*(w-1)/2],[0,z,(1-z)*(h-1)/2]]),(w,h),flags=cv2.INTER_CUBIC|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REPLICATE); d=(fine_(a)-fine_(q))/np.sqrt(2); e=np.sqrt(cv2.resize(d*d,(48,27),interpolation=cv2.INTER_AREA))[2:-2,3:-3]; g=cv2.resize(a[...,1],(48,27),interpolation=cv2.INTER_AREA)[2:-2,3:-3]*255; o=np.sort(e.ravel()); return float(np.median(o[:len(o)*3//10])),float(np.median(o)),float(np.median(g))
+def pair(F,a,b,ta,tb): # 相邻两格细纹之差：安静的三成块的中位数，和全部块的中位数；另给这张的亮度中位数。背景里的星空不一定跟着画面缩小，所以逐块取几种对法里最合得上的一种
+    h,w=a.shape[:2]; z=F.width(ta)/F.width(tb); A=fine_(a); E_=[]
+    for q in (1.,z,z**.5,z**.25,z**.75): # 不动、完全跟着缩、只跟一部分（远处的星移得慢）
+        m=cv2.warpAffine(b.astype(np.float32),np.float32([[q,0,(1-q)*(w-1)/2],[0,q,(1-q)*(h-1)/2]]),(w,h),flags=cv2.INTER_CUBIC|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REPLICATE); d=(A-fine_(m))/np.sqrt(2); E_.append(np.sqrt(cv2.resize(d*d,(48,27),interpolation=cv2.INTER_AREA)))
+    e=np.min(E_,0)[2:-2,3:-3]; g=cv2.resize(a[...,1],(48,27),interpolation=cv2.INTER_AREA)[2:-2,3:-3]*255; o=np.sort(e.ravel()); return float(np.median(o[:len(o)*3//10])),float(np.median(o)),float(np.median(g))
 def job(x):
     from shortkit import grade
     cv2.setNumThreads(1); t,fps,lay,film=x; F=Film(HERE); st=max(int(round(fps/30)),1); f=int(t*fps)//st*st+st-1; g=f+1; key=F.layers(t)[0][0]; r=[t,key]      # f 与 g 分属两份颗粒

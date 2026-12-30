@@ -146,18 +146,19 @@ class Gel:
             s.t1[y,x]=v4(h-6.*hole,hole,id,0.)
         for y,x in s.Hm: px=s.q[0]/s.W; a=s.t1[y,x]; b=s.t1[y,ti.min(x+1,s.W-1)]; c=s.t1[y,ti.max(x-1,0)]; d=s.t1[ti.max(y-1,0),x]; e=s.t1[ti.min(y+1,s.H-1),x]; s.Hm[y,x]=v4(a[0],(b[0]-c[0])/(2*px),(d[0]-e[0])/(2*px),a[1])
     # ---------- 沿视线积分 ----------
+    # pr：物体边缘化开多宽、步子多细，按 1080p 的一个像素算。按 4K 的像素算的话，发亮的那层薄边会细一半，整张暗下去将近一成，步数也不够走到底
     @ti.kernel
     def march(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),I:ti.types.ndarray(dtype=ti.i32,ndim=1),J:ti.types.ndarray(dtype=ti.i32,ndim=1),Z:ti.types.ndarray(dtype=ti.f32,ndim=2),ls:v3,lb:v3,edge:ti.types.ndarray(dtype=ti.f32,ndim=1)):
         H=(ls+v3(0.,0.,1.)).normalized(); ks,kb,ka,ksp,krm=s.q[20],s.q[21],s.q[22],s.q[23],s.q[24]; mem=s.q[10]
         for y,x in ti.ndrange(s.H,s.W):
-            px=s.q[0]/s.W; p0=v2((x+.5-s.W*.5)*px,(s.H*.5-y-.5)*px); c=s.tile(p0[0],p0[1]); z=-1e6; zb=1e6; T=1.; E=v2(0.,0.); wt=0.; sl=0; hm=s.Hm[y,x]; spot=mix(s.q[32],1.,ti.exp(-(p0.norm()/(.40*s.q[0]))**2)); any_=J[c]<J[c+1]
+            px=s.q[0]/s.W; pr=px*s.G; p0=v2((x+.5-s.W*.5)*px,(s.H*.5-y-.5)*px); c=s.tile(p0[0],p0[1]); z=-1e6; zb=1e6; T=1.; E=v2(0.,0.); wt=0.; sl=0; hm=s.Hm[y,x]; spot=mix(s.q[32],1.,ti.exp(-(p0.norm()/(.40*s.q[0]))**2)); any_=J[c]<J[c+1]
             for k in range(NS): s.S[k,y,x]=v4(0.)
             if any_: z=Z[c,0]; zb=Z[c,1]
             if mem>0.: z=ti.max(z,hm[0]+.1); zb=ti.min(zb,hm[0]-s.q[19])
             j=ti.math.fract(52.9829189*ti.math.fract(.06711056*x+.00583715*y)); skip=1
             for it in range(s.maxit):
                 if z<zb or T<.012: break
-                p=v3(p0[0],p0[1],z); cc=s.q[26]*ti.abs(z-s.q[27])*.35; h=.5*px+cc; dm=1e6; ds=1e6; d=ti.Vector([9.,9.,9.,9.]); G=ti.Matrix.zero(ti.f32,4,3); at=ti.Vector([0.,0.,0.,0.]); ex=at; core=0.
+                p=v3(p0[0],p0[1],z); cc=s.q[26]*ti.abs(z-s.q[27])*.35; h=.5*pr+cc; dm=1e6; ds=1e6; d=ti.Vector([9.,9.,9.,9.]); G=ti.Matrix.zero(ti.f32,4,3); at=ti.Vector([0.,0.,0.,0.]); ex=at; core=0.
                 if any_ and z<Z[c,0] and z>Z[c,1]:
                     d,G,at,ex,core,cd,st=s.field(p,c,P,Q,I,J,h)
                     dm=ti.min(dm,st-h)      # 离得远时，几个物体融在一起会鼓出来一点，步子留出余量
@@ -166,8 +167,8 @@ class Gel:
                     dm=ti.min(dm,cd[0]); ds=ti.min(ds,ti.max(.30*(cd[0]+2.2*cd[1]),.10*cd[1])) if cd[0]<1e-4 else ds
                 elif any_ and z>=Z[c,0]: dm=z-Z[c,0]+1e-4
                 if mem>0.: e=(z-hm[0]); dm=ti.min(dm,ti.max(e-h,0.)*.8+(1e-3 if e>h else 0.)); ds=ti.min(ds,.07*s.q[14] if e<h else 1e6)
-                if dm>1e-5: z-=ti.max(dm*.92,.7*px); skip=1; continue
-                ds=ti.max(ti.min(ds,s.q[25]*6.),.7*px)
+                if dm>1e-5: z-=ti.max(dm*.92,.7*pr); skip=1; continue
+                ds=ti.max(ti.min(ds,s.q[25]*6.),.7*pr)
                 if skip==1: skip=0; z-=ds*j; continue      # 刚进到东西里：起点错开不到一步，步子的印子才不会在表面上连成一圈圈细纹
                 r=s.dens(d,core,h); rm=0.; u=turn(p*s.q[16]*.42,3); u[2]+=s.q[17]*.35; cl=ti.max(1+s.q[33]*(1.1*n3(u,71)+.7*n3(u*2.3,72)),.15)      # 胶里面本来就有疏有密
                 for o in ti.static(range(4)): r[o]*=cl
@@ -270,7 +271,7 @@ class Gel:
     maxit=260
     def draw(s,P,Q,w,zr,look,film=None,T=0.,G=None,coc=None):
         """P (n,8) 圆头圆柱；Q (n,5) 材质、深浅、芯、权重、激发；w 画面宽；zr (低, 高) 光照网格的上下界；look 参数。返回 (H,W,2)：侧光、逆光两份亮度"""
-        s.w=w; px=w/s.W; s.ts=int(np.clip(2**round(np.log2(max(look.get('cell',.05)/px,1.))),8,64)); s.pad=(int(np.ceil(.13*s.W/s.ts))*s.ts,int(np.ceil(.13*s.W/s.ts))*s.ts); s.tn=(-(-(s.W+2*s.pad[0])//s.ts),-(-(s.H+2*s.pad[1])//s.ts)); ok=Q[:,3]>.004; P=np.ascontiguousarray(P[ok],np.float32); Q=np.ascontiguousarray(Q[ok],np.float32); mk=np.array([3.*m[0] for m in look['mat']]+[0.]); I,J,Z,P=s.tiles(P,look.get('margin',.05)+2.*w/s.W+mk[Q[:,0].astype(int)])
+        s.w=w; px=w/s.W; s.ts=int(np.clip(2**round(np.log2(max(look.get('cell',.05)/px,1.))),8,64)); s.pad=(int(np.ceil(.13*s.W/s.ts))*s.ts,int(np.ceil(.13*s.W/s.ts))*s.ts); s.tn=(-(-(s.W+2*s.pad[0])//s.ts),-(-(s.H+2*s.pad[1])//s.ts)); ok=Q[:,3]>.004; P=np.ascontiguousarray(P[ok],np.float32); Q=np.ascontiguousarray(Q[ok],np.float32); mk=np.array([3.*m[0] for m in look['mat']]+[0.]); I,J,Z,P=s.tiles(P,look.get('margin',.05)+2.*w/s.W*s.G+mk[Q[:,0].astype(int)])
         M=np.zeros((NM,8),np.float32)
         for k,v in enumerate(look['mat']): M[k]=v
         s.M.from_numpy(M); g=lambda k,d:float(look.get(k,d)); mem=film or {}; q=[w,s.pad[0],s.pad[1],s.ts,s.tn[0],s.tn[1],.60*w,.60*w*s.gn[1]/s.gn[0],zr[0],zr[1],1. if film else 0.,mem.get('sig',.5),mem.get('z',0.),mem.get('amp',.5),mem.get('unit',1.),g('sigcore',60.),g('fr',8.),T,mem.get('hole',0.),mem.get('deep',3.),g('side',2.2),g('back',3.4),g('amb',.05),g('spec',.35),g('rim',1.6),g('ds',.01),g('coc',.03),g('zf',0.),mem.get('al',.3),mem.get('tr',.4),g('alcore',1.4),g('ruf',.10),g('pool',.45),g('milk',.55),max(5.*max(m[0] for m in look['mat']),.03)]

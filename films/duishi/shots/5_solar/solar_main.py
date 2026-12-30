@@ -54,7 +54,7 @@ class Sky:
             lens.stars(im,x,y,c,sg)
             if wide: # 亮星的光晕与星芒随亮度连续变化
                 f=c.max(1)/(s.K*s.K); b=np.where(f>26.)[0]; h=lens.sm(26.,95.,f[b])
-                if len(b): lens.stars(im,x[b],y[b],c[b]*(.42*h)[:,None],np.full(len(b),2.6*s.K)); lens.stars(im,x[b],y[b],c[b]*(.30*h)[:,None],np.full(len(b),9.*s.K)); lens.spikes(im,x[b],y[b],c[b]*(.045*h)[:,None]/max(s.K,.3),(3.+13.*h)*s.K*np.minimum(f[b]/50,3.)**.4,.62*max(s.K,.6))
+                if len(b): lens.stars(im,x[b],y[b],c[b]*(.42*h)[:,None],np.full(len(b),2.6*s.K)); lens.stars(im,x[b],y[b],c[b]*(.30*h)[:,None],np.full(len(b),9.*s.K)); lens.spikes(im,x[b],y[b],c[b]*(.045*h)[:,None]/max(s.K,s.K**2,.3),(3.+13.*h)*s.K*np.minimum(f[b]/50,3.)**.4,.62*max(s.K,.6))
     def rest(s,w): # 画面宽 w 米、星空早已完全跟上变焦以后：只剩这些星还在往中间收、越来越暗（星海 starsea.py 从它最稀的一层以外接着铺）
         K=s.K; im=np.zeros((s.H,s.W,3),np.float32); fw=w*s.per; s.layers(im,s.a,fw,1.35*K**2*1.35,.62*max(K,.8),.42); im+=lens.blur(im,1.3*K)*.35; s.layers(im,s.b,fw,K*K*2.3,.56*max(K,.62),.42); return im
     def draw(s,T,dim=1.):

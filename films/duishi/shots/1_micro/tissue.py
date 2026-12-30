@@ -67,18 +67,18 @@ class Tissue(Gel):
     def blood(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),I:ti.types.ndarray(dtype=ti.i32,ndim=1),J:ti.types.ndarray(dtype=ti.i32,ndim=1),Z:ti.types.ndarray(dtype=ti.f32,ndim=2),t0:ti.types.ndarray(dtype=ti.f32,ndim=2),ls:v3,lb:v3,edge:ti.types.ndarray(dtype=ti.f32,ndim=1),T_:ti.f32,F:ti.f32,vel:ti.f32,V:ti.f32):
         H=(ls+v3(0.,0.,1.)).normalized(); K=s.kc[0]; B=s.kc[1]; Am=s.kc[2]
         for y,x in ti.ndrange(s.H,s.W):
-            px=s.q[0]/s.W; p0=v2((x+.5-s.W*.5)*px,(s.H*.5-y-.5)*px); c=s.tile(p0[0],p0[1]); T=v3(1.); C=v3(0.); Ts0=v3(1.); sl=0; off=v2(0.); wet=0.; z=Z[c,0]; zb=ti.max(Z[c,1],s.q[8]-20.); skip=1; j=ti.math.fract(52.9829189*ti.math.fract(.06711056*x+.00583715*y))
+            px=s.q[0]/s.W; pr=px*s.G; p0=v2((x+.5-s.W*.5)*px,(s.H*.5-y-.5)*px); c=s.tile(p0[0],p0[1]); T=v3(1.); C=v3(0.); Ts0=v3(1.); sl=0; off=v2(0.); wet=0.; z=Z[c,0]; zb=ti.max(Z[c,1],s.q[8]-20.); skip=1; j=ti.math.fract(52.9829189*ti.math.fract(.06711056*x+.00583715*y))
             for k in range(NS): s.S[k,y,x]=v4(0.); s.TT[k,y,x]=v4(0.)
             if J[c]<J[c+1]:
                 for it in range(s.maxit):
                     Ta=(T[0]+T[1]+T[2])/3
                     if z<zb or Ta<.01: break
-                    p=v3(p0[0],p0[1],z); h=.9*px+s.q[26]*ti.abs(z-s.q[27])*.30; d,G,at,fa,core,st,u,rb=s.tube(p,c,P,Q,I,J,h); dm=st-h
-                    if dm>1e-3: z-=ti.max(dm*.92,.7*px); skip=1; wet=0.; continue
+                    p=v3(p0[0],p0[1],z); h=.9*pr+s.q[26]*ti.abs(z-s.q[27])*.30; d,G,at,fa,core,st,u,rb=s.tube(p,c,P,Q,I,J,h); dm=st-h
+                    if dm>1e-3: z-=ti.max(dm*.92,.7*pr); skip=1; wet=0.; continue
                     ds=1e3
                     for o in ti.static(range(3)):
                         if d[o]<h*1.5+s.M[o,3]: q=ti.min(s.M[o,5],.30*rb[0]) if o<2 else ti.max(.22*rb[0],.5); ds=ti.min(ds,ti.max(q if d[o]<-1.5*s.M[o,3]-h else ti.min(q,.30*s.M[o,3]),.30*h))
-                    ds=ti.max(ti.min(ds,6.),.7*px)
+                    ds=ti.max(ti.min(ds,6.),.7*pr)
                     if skip==1: skip=0; z-=ds*j; continue
                     r=s.thick(d,fa,h); lum=0.; den=1.; kind=rb[1]
                     if d[2]<h: lum=fa[2]*ss(h,-h-.04*rb[0],d[2]+WALL*rb[0]); den=s.cells(u,rb[0],kind,px,F,vel) if lum>.01 else 1.
@@ -99,7 +99,7 @@ class Tissue(Gel):
                         C+=T*(a0*(cy*lit*(mix(1.,.38,cr)+2.2*sat(core-1.3))+rim*1.5*sk+e*v3(1.1,.86,.56)*s.q[36]*(.35+.65*sk))+a2*(v3(.95,.80,.72)*lit*.24+rim*1.2*sk))
                         dn=ti.min(d[0],ti.min(d[1],d[2]))
                         if wet<.5 and dn<.0: # 湿润的表面：每碰到一层，反射一次灯
-                            f=mix(.30*sat(fa[0]+fa[1]),1.,sat(fa[2]*2.) if d[2]<.0 else 0.)*sat(rb[0]/(2.*px)-.5); wet=1.; off-=v2(n[0],n[1])*rb[0]*mix(1.5,.5,sat(fa[2]))*sat(rb[0]/(2.*px)-.5); R=v3(2*n[2]*n[0],2*n[2]*n[1],2*n[2]*n[2]-1); gw=.055+.9*px/rb[0]; en=(ti.exp(-((R[2]-.56)/gw)**2)*.055/gw+.22*ti.exp(-((R[2]-.50)/.22)**2))*sat(.10+1.3*(R[1]*.80-R[0]*.35))*sat(.45+1.5*n3(v3(p[0]/70.,p[1]/70.,3.),75)); C+=T*f*s.q[37]*(K*(.12*Ls*ti.pow(nh,14.)+(.25+.75*Ls)*mix(1.4,2.6,ss(8.,24.,rb[0]))*en)+B*fr*.10)
+                            f=mix(.30*sat(fa[0]+fa[1]),1.,sat(fa[2]*2.) if d[2]<.0 else 0.)*sat(rb[0]/(2.*pr)-.5); wet=1.; off-=v2(n[0],n[1])*rb[0]*mix(1.5,.5,sat(fa[2]))*sat(rb[0]/(2.*pr)-.5); R=v3(2*n[2]*n[0],2*n[2]*n[1],2*n[2]*n[2]-1); gw=.055+.9*pr/rb[0]; en=(ti.exp(-((R[2]-.56)/gw)**2)*.055/gw+.22*ti.exp(-((R[2]-.50)/.22)**2))*sat(.10+1.3*(R[1]*.80-R[0]*.35))*sat(.45+1.5*n3(v3(p[0]/70.,p[1]/70.,3.),75)); C+=T*f*s.q[37]*(K*(.12*Ls*ti.pow(nh,14.)+(.25+.75*Ls)*mix(1.4,2.6,ss(8.,24.,rb[0]))*en)+B*fr*.10)
                         red=(K*(.02+.80*w1)*ti.pow(Ls,.6)+v3(.34,.13,.07)*(.10+bk)*ti.sqrt(Lb)+Am*ao)*mix(.03,1.,ti.exp(ti.min(d[2]+WALL*rb[0],0.)/(.17*rb[0])));      # 越往管子中心越深：边上薄，透亮的红；中间厚，沉成石榴色
                         C+=T*(1-ti.exp(-sc*ds))*red
                         T*=ti.exp(-(v3(tot)*.80+ab)*ds); off+=(1-sat(d[2]/h+1.))*v2(n[0],n[1])*ds*.11*ti.min(lum+.2,1.)*fa[2]
