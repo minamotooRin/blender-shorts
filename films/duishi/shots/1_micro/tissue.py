@@ -2,7 +2,7 @@
 从下往上依次是：反光膜和视杆的林子（由 retina.py 画，当作最后面的底）、神经网、神经纤维、血管。镜头在它们上方往后退，近处的退得快、虚得厉害，退到比它们高以后它们才从四边收进画面，所以不需要任何出入场。
 两盏灯：反光膜的蓝绿光从下面透上来，把细胞照成剪影和亮边；一盏低低的暖光从左上方斜扫过来，让胞体、血管壁有明暗面和湿润的高光。长度单位微米。"""
 import numpy as np, cv2, taichi as ti
-from shortkit import lens; from shortkit.tix import *; from shortkit.silver import n3; from gel import Gel, NS, LS, LB
+from shortkit import lens; from shortkit.tix import *; from shortkit.silver import n3; from gel import Gel, NS, LS, LB, SUB
 KAPPA=1.15      # 镜头离反光膜多少个画面宽
 WALL=.13        # 血管壁占半径的比例
 @ti.data_oriented
@@ -45,12 +45,15 @@ class Tissue(Gel):
         return r
     @ti.kernel
     def bakeT(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),I:ti.types.ndarray(dtype=ti.i32,ndim=1),J:ti.types.ndarray(dtype=ti.i32,ndim=1)):
-        h=ti.max(s.q[6]/s.gn[0],.5*(s.q[9]-s.q[8])/s.gn[2])*1.1
+        dz=(s.q[9]-s.q[8])/s.gn[2]; h=ti.max(s.q[6]/s.gn[0],.5*dz)*1.1
         for K in ti.grouped(s.D):
-            p=s.gp(K); c=s.tile(p[0],p[1]); r=0.
+            p=s.gp(K); c=s.tile(p[0],p[1]); r=0.; z=p[2]
             if c>=0:
-                if J[c]<J[c+1]: d,G,at,fa,core,st,u,rb=s.tube(p,c,P,Q,I,J,h); e=s.thick(d,fa,h); r=e[0]+e[1]+s.q[35]*fa[2]*ss(h,-h,d[2]+WALL*rb[0])
-            s.D[K]=r
+                if J[c]<J[c+1]:
+                    for m in range(SUB):
+                        p[2]=z+((m+.5)/SUB-.5)*dz; d,G,at,fa,core,st,u,rb=s.tube(p,c,P,Q,I,J,h); e=s.thick(d,fa,h); r+=e[0]+e[1]+s.q[35]*fa[2]*ss(h,-h,d[2]+WALL*rb[0])
+                        if ti.min(d[0],ti.min(d[1],d[2]))>h+dz: break      # 离什么都远，这一格是空的
+            s.D[K]=r/SUB
     @ti.func
     def cells(s,u,r,kind,px,F,v): # 血管里的红细胞，返回浓淡。毛细血管里排成单列，粗的血管里挤成一缕缕。血流得太快、一格快门里就错开好几个细胞时，自然抹匀
         id=ti.cast(u[3],ti.i32); den=1.; rho=ti.sqrt(u[1]*u[1]+u[2]*u[2])/r

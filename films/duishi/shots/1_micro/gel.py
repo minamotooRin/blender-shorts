@@ -9,6 +9,7 @@ LS=np.array([-.80,.50,.36]); LS/=np.linalg.norm(LS)      # 侧光：左上方，
 LB=np.array([.46,-.40,-.80]); LB/=np.linalg.norm(LB)      # 逆光：从右下方的背后射过来
 NM=4      # 材质：0 分子的电子云，1 主链（浓的芯），2 侧链与水，3 裹着整个蛋白的水合层
 NS=7      # 景深分几层
+SUB=4      # 算光照的格子上下多厚，就在这个厚度里取几处平均；取一处的话，格子在细分子上滑过时会一明一暗
 @ti.data_oriented
 class Gel:
     def __init__(s,W,H,q=1.):
@@ -79,13 +80,15 @@ class Gel:
         return r
     @ti.kernel
     def bake(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),I:ti.types.ndarray(dtype=ti.i32,ndim=1),J:ti.types.ndarray(dtype=ti.i32,ndim=1)):
-        h=ti.max(s.q[6]/s.gn[0],.5*(s.q[9]-s.q[8])/s.gn[2])*1.1
+        dz=(s.q[9]-s.q[8])/s.gn[2]; h=ti.max(s.q[6]/s.gn[0],.5*dz)*1.1
         for K in ti.grouped(s.D):
-            p=s.gp(K); c=s.tile(p[0],p[1]); r=0.
-            if c>=0:
-                if J[c]<J[c+1]: d,G,at,ex,core,cd,st=s.field(p,c,P,Q,I,J,h); u=s.dens(d,core,h); r=u[0]+u[1]+u[2]+u[3]+.3*u[4]
-            if s.q[10]>0.: r+=s.q[11]*ss(h,-h-.2,p[2]-s.sheet(v2(p[0],p[1]))[0])
-            s.D[K]=r
+            p=s.gp(K); c=s.tile(p[0],p[1]); r=0.; z=p[2]; on=1 if c>=0 else 0
+            for m in range(SUB): # 一格上下各处都取到再平均：格子随画面放宽在物体上滑过时，总量不变，明暗才不会一格一闪
+                p[2]=z+((m+.5)/SUB-.5)*dz
+                if on==1:
+                    if J[c]<J[c+1]: d,G,at,ex,core,cd,st=s.field(p,c,P,Q,I,J,h); u=s.dens(d,core,h); r+=u[0]+u[1]+u[2]+u[3]+.3*u[4]; on=0 if ti.min(st,cd[0])>h+dz else 1      # 离什么都远，这一格是空的
+                if s.q[10]>0.: r+=s.q[11]*ss(h,-h-.2,p[2]-s.sheet(v2(p[0],p[1]))[0])
+            s.D[K]=r/SUB
     @ti.kernel
     def spread(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),a:ti.f32): # 画面宽到光照网格的一格比蛋白还粗时，逐点取样会漏：改成把每颗的质量摊进周围八格。a：换过来多少
         n=v3(s.gn[0],s.gn[1],s.gn[2]); c=v3(2*s.q[6]/n[0],2*s.q[7]/n[1],(s.q[9]-s.q[8])/n[2]); V=c[0]*c[1]*c[2]
@@ -112,6 +115,10 @@ class Gel:
             for x in ti.static(range(3)):
                 for e in ti.static((-1.,1.)): g=v3(0.); g[x]=e*ra; o+=s.gs(s.D,p+g)+.7*s.gs(s.D,p+g*2.3)
             s.Am[K]=ti.exp(-o*ra*.28)
+        for x,y in ti.ndrange(s.gn[0],s.gn[1]): # 上下相邻三层匀一匀：一层层的落差小了，物体在层与层之间时明暗就接得上
+            for f in ti.static((s.Ts,s.Tb,s.Am)):
+                a=f[x,y,0]
+                for z in range(s.gn[2]): b=f[x,y,z]; c=f[x,y,ti.min(z+1,s.gn[2]-1)]; f[x,y,z]=.25*a+.5*b+.25*c; a=b
     # ---------- 膜 ----------
     @ti.func
     def sheet(s,p): # 膜面的高低：液晶一样的双分子层，慢慢起伏
