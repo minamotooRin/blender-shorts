@@ -2,7 +2,7 @@
 从下往上依次是：反光膜和视杆的林子（由 retina.py 画，当作最后面的底）、神经网、神经纤维、血管。镜头在它们上方往后退，近处的退得快、虚得厉害，退到比它们高以后它们才从四边收进画面，所以不需要任何出入场。
 两盏灯：反光膜的蓝绿光从下面透上来，把细胞照成剪影和亮边；一盏低低的暖光从左上方斜扫过来，让胞体、血管壁有明暗面和湿润的高光。长度单位微米。"""
 import numpy as np, cv2, taichi as ti
-from shortkit import lens; from shortkit.tix import *; from shortkit.silver import n3; from gel import Gel, NS, LS, LB, SUB
+from shortkit import lens; from shortkit.tix import *; from shortkit.silver import n3; from gel import Gel, seat, NS, LS, LB, SUB
 KAPPA=1.15      # 镜头离反光膜多少个画面宽
 WALL=.13        # 血管壁占半径的比例
 @ti.data_oriented
@@ -129,11 +129,10 @@ class Tissue(Gel):
             s.S[k+1,y,x][3]=ti.min(s.S[k+1,y,x][3]+Tm*(1-w),1.)
             for l in range(k+2,NS): s.S[l,y,x][3]=1.
     @ti.kernel
-    def specks(s,B:ti.types.ndarray(dtype=ti.f32,ndim=2),edge:ti.types.ndarray(dtype=ti.f32,ndim=1)): # 悬浮的微粒
+    def specks(s,B:ti.types.ndarray(dtype=ti.f32,ndim=2)): # 悬浮的微粒
         K=s.kc[0]; Bk=s.kc[1]
         for n in range(B.shape[0]):
-            p=v3(B[n,0],B[n,1],B[n,2]); x=(p[0]/s.q[0]+.5)*s.W; y=s.H*.5-p[1]/s.q[0]*s.W; r=B[n,3]; sl=0; m=ti.cast(ti.ceil(r*2.6),ti.i32); i0=ti.cast(ti.floor(y),ti.i32); j0=ti.cast(ti.floor(x),ti.i32)
-            while sl<NS-1 and p[2]<edge[sl]: sl+=1
+            p=v3(B[n,0],B[n,1],B[n,2]); x=(p[0]/s.q[0]+.5)*s.W; y=s.H*.5-p[1]/s.q[0]*s.W; r=B[n,3]; sl=ti.cast(B[n,5],ti.i32); m=ti.cast(ti.ceil(r*2.6),ti.i32); i0=ti.cast(ti.floor(y),ti.i32); j0=ti.cast(ti.floor(x),ti.i32)
             e=B[n,4]*(K*s.gs(s.Ts,p)+.6*Bk*s.gs(s.Tb,p))
             for i in range(ti.max(i0-m,0),ti.min(i0+m+1,s.H)):
                 for j in range(ti.max(j0-m,0),ti.min(j0+m+1,s.W)):
@@ -176,7 +175,7 @@ class Tissue(Gel):
         for k,v in enumerate(q): s.q[k]=float(v)
         Q=np.ascontiguousarray(Q,np.float32); s.bakeT(P,Q,I,J); s.light(ti.Vector(LS),ti.Vector(LB),18,.22,.045*w); s.drop(-.42,.30,48,D); s.Sh.from_numpy(cv2.GaussianBlur(s.Sh.to_numpy(),(0,0),1.5)); s.blood(P,Q,I,J,Z,np.ascontiguousarray(t0,np.float32),ti.Vector(LS),ti.Vector(LB),s.edge,T,F,vel,spd)
         s.floor(Fo(s.off),m,a,zf,D)
-        if g('dust',0.)>0: B=s.dust(w,T,.15*w,KAPPA,g('dust',0.)); s.specks(B,s.edge)
+        if g('dust',0.)>0: B=s.dust(w,T,.15*w,KAPPA,g('dust',0.)); s.specks(seat(B,s.edge))
         s.Nn.fill(0.); s.V.fill(1.)
         for k in range(NS): s.grab2(k,s.t1,s.t3); s.over2(s.round_(s.t1,s.mid[k]),s.round_(s.t3,s.mid[k]))
         return s.Nn.to_numpy()[...,:3]
