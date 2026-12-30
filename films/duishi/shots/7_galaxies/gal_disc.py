@@ -136,7 +136,7 @@ class Disc:
     def turn(s,X,Y,a): c,q=np.float32(np.cos(a)),np.float32(np.sin(a)); return c*X-q*Y,q*X+c*Y
     def __init__(s,path):
         z=np.load(path); k=np.abs(z['t']-605)>1; s.t=z['t'][k].astype(float); s.L=float(z['L']); s.LS=float(z['LS']); s.D=np.log(np.maximum(z['d'][k].astype(np.float32),2e-3)); s.A=z['age'][k]; s.S=z['star'][k];   # 605 那张快照的核心正好有一次爆发，留下一个生硬的圆环，跳过它，由前后两张插值
-        s.w=z['w']; s.r1=18.; s.T=Fast(1024,8,8); s.T3=np.stack(s.T.t); lumen.init(); s.T4=put(s.T3); s.c={}; s.wh=None; s.spin={}
+        s.w=z['w']; s.r1=18.; s.T=Fast(1024,8,8); s.T3=np.stack(s.T.t); lumen.init(); s.T4=put(s.T3); s.c={}; s.wh=s.on=None; s.spin={}
         rr=(np.arange(180)+.5)/10; s.rr=rr; vc=np.interp(rr,[0,.5,1,2,4,8,14,18],[60,188,188,196,233,252,236,228]); s.om=-vc/rr/977.8   # 物质转动（顺时针）
         r=np.random.default_rng(5); u=lambda n,h:r.gamma(2.,h,n).astype(np.float32); th=lambda n:r.uniform(0,2*np.pi,n).astype(np.float32)
         s.old=[u(2600000,3.4),th(2600000),np.minimum(r.pareto(2.6,2600000)+.5,7).astype(np.float32)]; k=s.old[0]<17.5; s.old=[a[k] for a in s.old]; q=np.sqrt(r.random(900000))*2.2; s.blg=[(r.gamma(1.4,.42,900000)).astype(np.float32),th(900000),np.minimum(r.pareto(2.6,900000)+.5,7).astype(np.float32)]
@@ -174,10 +174,13 @@ class Disc:
     def shine(p,n,P): return np.clip((p*n/np.maximum(P[3],1e-4)-1)*1.5,0,1)
     def _lit(s,tm,X,Y,px,q):
         """画面里被点亮的星团与电离氢区：所在处的诞生率超过自己的门槛就点亮。返回两组 (x,y,光度,亮起程度)，坐标为 kpc。
-        盘转起来以后，亮起程度取前后各一百二十万年的平均：星团穿过细碎的气体丝，照单帧算会忽明忽灭，照平均算是慢慢亮、慢慢暗，总光量不变"""
+        盘转起来以后，亮起程度取前后各一百二十万年的平均：星团穿过细碎的气体丝，照单帧算会忽明忽灭，照平均算是慢慢亮、慢慢暗，总光量不变。
+        钟刚走起来的两百万年里，由停着时的亮度渐渐让给平均值：不能让给当下那一帧的，否则最亮的几颗压着门槛，会在两帧之内骤然变亮"""
         x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; o=[]; u=float(np.clip((tm-600)/2.,0,1)); u=u*u*(3-2*u); h=1.2*(np.arange(9)-4)/5; W=np.cos(np.pi/2*h/1.2)**2; W/=W.sum()
         rate=((lambda sf,cav,clump,r:sf**1.25*clump+1e-7,s.nyo),(lambda sf,cav,clump,r:sf**1.7*(.35+cav+.6*clump)*np.exp(-r/14),s.nh2)); lum=lambda k,p,n,P:s.shine(p,n,P)*(np.maximum(p*n,1) if k==0 else 1.); L=[]
-        for k,(P,(f,n)) in enumerate(zip((s.yo,s.h2),rate)): x,y=s.go(P,tm); L.append([x,y,(1-u)*lum(k,at(f(q['sf'],q['cav'],q['clump'],q['r']).astype(np.float32),(x-x0)*px,(y0-y)*px),n,P)])
+        now=lambda q,t:[lum(k,at(f(q['sf'],q['cav'],q['clump'],q['r']).astype(np.float32),(a[0]-x0)*px,(y0-a[1])*px),n,P) for k,(P,(f,n)) in enumerate(zip((s.yo,s.h2),rate)) for a in (s.go(P,t),)]
+        if 0<u<1 and s.on is None: s.on=now(s.raw(600.,X,Y),600.)
+        for P,v in zip((s.yo,s.h2),now(q,tm) if u<=0 else s.on if u<1 else (0.,0.)): x,y=s.go(P,tm); L.append([x,y,(1-u)*v+np.zeros(len(x),np.float32)])
         for d,w in zip(h,W) if u>0 else ():
             Z=[np.concatenate(z)[None] for z in zip(s.go(s.yo,tm+d),s.go(s.h2,tm+d))]; R=s.raw(tm+d,*Z); r,sf,clump,cav=(R[k] for k in ('r','sf','clump','cav')); m=len(s.yo[0])
             for k,(P,(f,n),c) in enumerate(zip((s.yo,s.h2),rate,(slice(0,m),slice(m,None)))): L[k][2]=L[k][2]+u*w*lum(k,f(sf[0,c],cav[0,c],clump[0,c],r[0,c]),n,P)
