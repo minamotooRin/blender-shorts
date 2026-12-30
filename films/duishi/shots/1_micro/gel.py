@@ -10,6 +10,11 @@ LB=np.array([.46,-.40,-.80]); LB/=np.linalg.norm(LB)      # 逆光：从右下�
 NM=4      # 材质：0 分子的电子云，1 主链（浓的芯），2 侧链与水，3 裹着整个蛋白的水合层
 NS=7      # 景深分几层
 SUB=4      # 算光照的格子上下多厚，就在这个厚度里取几处平均；取一处的话，格子在细分子上滑过时会一明一暗
+def seat(B,edge): # 微粒落在景深的哪一层：多一列层号。靠近两层的交界时按远近分给两层，一层渐渐让给另一层，免得穿过交界的那一格里忽然变实、冒出一个亮点
+    e=np.asarray(edge,float); g=-np.diff(e); h=.3*np.minimum(np.r_[g[0],g],np.r_[g,g[-1]]); z=B[:,2]; O=[]
+    u=np.clip((z[:,None]-e)/h*.5+.5,0,1); u=u*u*(3-2*u); w=np.c_[u[:,:1],u[:,1:]*(1-u[:,:-1]),1-u[:,-1:]]      # u：在第几条交界之前占几成；w：分到各层的份
+    for q in range(len(e)+1): i=w[:,q]>1e-4; O.append(np.c_[B[i,:4],B[i,4]*w[i,q],np.full(i.sum(),q)])
+    return np.ascontiguousarray(np.concatenate(O),np.float32)
 @ti.data_oriented
 class Gel:
     def __init__(s,W,H,q=1.):
@@ -211,10 +216,9 @@ class Gel:
             for d,e in ti.static(ti.ndrange(2,2)): r+=(a if d else 1-a)*(b if e else 1-b)*s.Fg[k,ti.max(ti.min(i0+d,s.gn[0]-1),0),ti.max(ti.min(j0+e,s.gn[1]-1),0)]
             s.S[k,y,x]+=r
     @ti.kernel
-    def motes(s,B:ti.types.ndarray(dtype=ti.f32,ndim=2),edge:ti.types.ndarray(dtype=ti.f32,ndim=1)): # 水里悬着的微粒：被光照到才亮，被前面的东西挡住就看不见。落在哪一层，就跟那一层一起虚化成光斑。B：x y z 半径（像素） 亮度
+    def motes(s,B:ti.types.ndarray(dtype=ti.f32,ndim=2)): # 水里悬着的微粒：被光照到才亮，被前面的东西挡住就看不见。落在哪一层，就跟那一层一起虚化成光斑。B：x y z 半径（像素） 亮度 层
         for n in range(B.shape[0]):
-            p=v3(B[n,0],B[n,1],B[n,2]); x=(p[0]/s.q[0]+.5)*s.W; y=s.H*.5-p[1]/s.q[0]*s.W; r=B[n,3]; sl=0; m=ti.cast(ti.ceil(r*2.6),ti.i32); i0=ti.cast(ti.floor(y),ti.i32); j0=ti.cast(ti.floor(x),ti.i32)
-            while sl<NS-1 and p[2]<edge[sl]: sl+=1
+            p=v3(B[n,0],B[n,1],B[n,2]); x=(p[0]/s.q[0]+.5)*s.W; y=s.H*.5-p[1]/s.q[0]*s.W; r=B[n,3]; sl=ti.cast(B[n,5],ti.i32); m=ti.cast(ti.ceil(r*2.6),ti.i32); i0=ti.cast(ti.floor(y),ti.i32); j0=ti.cast(ti.floor(x),ti.i32)
             e=B[n,4]*v2(.55*s.gs(s.Ts,p),1.1*s.gs(s.Tb,p))
             for i in range(ti.max(i0-m,0),ti.min(i0+m+1,s.H)):
                 for j in range(ti.max(j0-m,0),ti.min(j0+m+1,s.W)):
@@ -283,5 +287,5 @@ class Gel:
         zf=g('zf',0.); a=g('coc',.03)*s.W/w; cm=g('cmax',.030)*s.W; far=max(zr[1]-zf,zf-zr[0],1e-3); C=min(a*far,cm); e=np.array([1.,.55,.20,-.20,-.55,-1.])*C/a; edge=(zf+e).astype(np.float32); mid=np.array([1.35,.78,.37,.0,.37,.78,1.35])*C      # 层的切口按弥散圆的大小等分
         s.march(P,Q,I,J,Z,ti.Vector(LS),ti.Vector(LB),edge); f=g('fog',0.)
         if f>0: s.fog(f/w,edge); s.haze()
-        if look.get('dust',0.)>0: s.motes(s.dust(w,T,zf,look.get('persp',1.7),look['dust']),edge)
+        if look.get('dust',0.)>0: s.motes(seat(s.dust(w,T,zf,look.get('persp',1.7),look['dust']),edge))
         s.defocus(mid); return s.Nn.to_numpy()[...,:2]
