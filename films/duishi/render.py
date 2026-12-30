@@ -69,7 +69,8 @@ def sim(k,force=False):
     finally: lk.unlink(missing_ok=True)
 RG=tuple(float(x) for x in a.range.split('-')) if a.range else None
 @functools.lru_cache(1)
-def needed(): u,v=[float(x) for x in a.need.split('-')]; return {x for f in range(int(round(F.seconds*FPS))) if u<=(f+.5)/FPS<v for x in ([y for _,y in passes((f+.5)/FPS)[1]] if (f+.5)/FPS>=F.turn else [f])}
+def back(f): q=F.key[F.layers((f+.5)/FPS)[0][0]]; return q.get('back') and not q['module']      # 这一格是不是借前面拉远时的画面叠出来的；落回开场的那一段是自己另渲的，不算
+def needed(): u,v=[float(x) for x in a.need.split('-')]; return {x for f in range(int(round(F.seconds*FPS))) if u<=(f+.5)/FPS<v for x in ([y for _,y in passes((f+.5)/FPS)[1]] if back(f) else [f])}
 def inside(f): return f in needed() if a.need and a.frames else RG is None or RG[0]<=(f+.5)/FPS<RG[1]
 def where(module): return next((HERE/'shots').glob(f'*/{module}.py'),None)      # 镜头脚本按尺度分在 shots/ 的子目录里
 def ready(q): return bool(q['module']) and where(q['module']) is not None
@@ -203,7 +204,7 @@ def blend(T,L,X):
 def compose(f):
     """第 f 帧成片画面（0-1 RGB）。缺哪一段就用黑场占位。没有淡入淡出：最后一帧接得上第一帧"""
     from shortkit import grade
-    T=(f+.5)/FPS; im,g=rewind(T) if F.key[F.layers(T)[0][0]].get('back') and not F.key[F.layers(T)[0][0]]['module'] else plate(f)
+    T=(f+.5)/FPS; im,g=rewind(T) if back(f) else plate(f)
     return grade.grade(im,seed=int(T*30+1e-6),**g)      # 颗粒一秒换 30 次，与帧率无关：同一时刻的颗粒，哪种帧率都一样；120 帧时若每格都换，眼睛会把它平均掉，看起来反而更干净，码率也要翻几倍
 def plate(f):
     """第 f 帧的线性光画面（已乘曝光）和成像参数"""
@@ -261,7 +262,7 @@ def assemble(secs=5.,busy=None):
     """每 5 秒切一小段，几段同时合成、同时压，最后原样接起来。压好的小段留着，断了重跑只补没压完的；画面或代码改过，旧的小段作废。
     busy：层帧还在渲时传入，返回真就再等；哪一小段的层帧齐了就先合哪一段（--stream）"""
     import hashlib; from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED; from multiprocessing import get_context
-    N=int(round(F.seconds*FPS)); fs=[f for f in range(N) if inside(f)]; mp=OUT/f"{a.name}_{SPEC}{'_'+a.range+'s' if a.range else ''}.mp4"; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists() and RG is None]; back=lambda f:(f+.5)/FPS>=F.turn
+    N=int(round(F.seconds*FPS)); fs=[f for f in range(N) if inside(f)]; mp=OUT/f"{a.name}_{SPEC}{'_'+a.range+'s' if a.range else ''}.mp4"; aud=[OUT/x for x in ('score.wav','sfx.wav') if (OUT/x).exists() and RG is None]
     T={f:[FR/k/f'{f:06d}.exr' for k,_ in F.layers((f+.5)/FPS) if F.key[k]['module']] for f in range(N)}; src={f:sorted({x for _,x in passes((f+.5)/FPS)[1]}) if back(f) else [f] for f in fs}; spare={x for f in fs if back(f) for x in src[f]}      # 收尾放大的每一格，要用到前面拉远时的好几帧
     code=b''.join(x.read_bytes() for x in (Path(__file__),HERE/'film.json',*(ROOT/f'shortkit/{x}.py' for x in ('grade','fast','lens','stage'))))+repr((a.crf,a.encoder,*([] if a.grain==1 else [a.grain]),[meta(q['module'])['LOOK'] for q in F.shots])).encode()
     n=max(int(round(secs*FPS)),1); D=OUT/'pieces'/mp.stem; D.mkdir(parents=True,exist_ok=True); P=[fs[i:i+n] for i in range(0,len(fs),n)]; need=[sorted({p for f in q for x in src[f] for p in T[x]}) for q in P]; M={}

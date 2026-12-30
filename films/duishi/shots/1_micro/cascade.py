@@ -141,7 +141,7 @@ class Cascade(Shot):
             O.append((C,Bf[...,3].ravel(),np.repeat(s.tone[idx],n),W,np.where(np.arange(len(C))<n,act*.35,0.)))
             if q==0:
                 D=C.reshape(len(idx),n,3); Wn=W.reshape(len(idx),n); cord=[]
-                for p,B_ in LOOPS: E=np.einsum('ab,nbk->nak',B_,D[:,p]); wk=Wn[:,p]@B_.T; wk=np.minimum(wk[:,1:],wk[:,:-1]); cord.append((E[:,:-1].reshape(-1,3),E[:,1:].reshape(-1,3),np.where(wk>.6,wk,0.).ravel(),np.repeat(s.tone[idx],E.shape[1]-1)))
+                for p,B_ in LOOPS: E=np.einsum('ab,nbk->nak',B_,D[:,p]); wk=Wn[:,p]@B_.T; wk=np.minimum(wk[:,1:],wk[:,:-1]); cord.append((E[:,:-1].reshape(-1,3),E[:,1:].reshape(-1,3),np.where(wk>.6,wk,0.).ravel(),np.repeat(s.tone[idx],E.shape[1]-1),(idx[:,None]*173+len(cord)*41+np.arange(E.shape[1]-1)).ravel()))
                 cord=[np.concatenate(x) for x in zip(*cord)]
         return O,cord if lod<.997 else None,(idx,m,an,wx,wy,wz)
     def actors(s,t,w):
@@ -154,7 +154,7 @@ class Cascade(Shot):
         for c,r,tn,wt,ex in crowd: put(c,r,c,r,3,tn,0.,wt,ex)
         X=s.lig.pose(s.lig.iso(tr)); home=np.array([wx[0],wy[0],wz[0]])
         if w<85: k=1-e_(38.,85.,w); a,b=ligand(*X,tau,home-[0,0,.42],.10*e_(3.,12.,w)+.32*fl+.55*float(lens.sm(4.2,6.,tr))*e_(5.,16.,w)); a[:,[3,7]]*=k; b[:,2]*=k; b[:,3]*=wane(58.,85.,w); P.append(a); Q.append(b)      # 缩到看不清以后渐渐化进蛋白的光里
-        if cord and near>.01: n_=len(cord[0]); kr=.052+.040*((np.arange(n_+1)*.618)%1); put(cord[0],kr[:-1]*near,cord[1],kr[1:]*near,1,cord[3],0.,cord[2]*thin*(w>6. or e_(3.,6.,w)))      # 螺旋露在膜外的一头，由环一个接一个连起来
+        if cord and near>.01: kr=lambda i:(.052+.040*((i*.618)%1))*near; put(cord[0],kr(cord[4]),cord[1],kr(cord[4]+1),1,cord[3],0.,cord[2]*thin*(w>6. or e_(3.,6.,w)))      # 螺旋露在膜外的一头，由环一个接一个连起来。粗细按分子自己的编号走，画面里多出别的分子时不会换
         def chain(c,r,j,main,tone,ex,k,vis=None): # 主链一节粗一节细，像真实的电子密度那样断断续续，不是一根匀粗的管子；侧链从它身上长出去
             r=np.where(main,r*(.50+.62*((np.arange(len(r))*.618)%1)),r)
             ok=(j>=0)&(np.linalg.norm(c-c[j],axis=1)<.40); ok=ok if vis is None else ok&vis
