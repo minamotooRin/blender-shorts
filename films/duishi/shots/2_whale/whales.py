@@ -1,7 +1,7 @@
 """母与子：月夜的小笠原海面，从天顶正下看。样张 s16_whales.py 是定稿，画面宽 28.5 米那一刻与它一致；这里让鲸游动、海浪起伏、尾迹生长、母鲸换一次气。
 俯视加平行投影，每个像素只有一条竖直视线，折射、吸收、焦散和倒影都直接算出，没有随机噪点。"""
 import os, sys, numpy as np, cv2, scipy.fft as sf, taichi as ti; from numba import njit, prange
-from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.noise import Tex, band2; from shortkit.raster import Raster, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
+from shortkit import tix, lens, lumen; from shortkit.stage import Shot, fine; from shortkit.noise import Tex, band2; from shortkit.raster import Depth, height, bary, quads; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2
 import humpback as hb, whale_motion as wm; from humpback import ROOT; from gaze import Gaze; from barnacles import Barnacles
 LOOK={'whales':{'ev':.55,'contrast':1.15,'sat':1.}}
 SIMS={'eye_decal':{'script':'sims/eye_decal.py','args':['{cache}/eye_decal.npz'],'makes':'eye_decal.npz','deps':['shots/stills/s14_eye.py','shots/2_whale/eyeskin.py']},'whale_wake':{'script':'sims/whale_wake.py','args':['{cache}/whale_wake.npz'],'makes':'whale_wake.npz','deps':['shots/stills/s16_whales.py','shots/2_whale/humpback.py','shots/2_whale/whale_motion.py']}}
@@ -39,7 +39,7 @@ def at(a,x,y,o): # 双线性取值；x,y 为像素坐标，超出取边缘
 @ti.data_oriented
 class Whales(Shot):
     def setup(s):
-        lumen.init(); W,H=s.W,s.H; s.SS=2 if W<=1920 and s.ctx.q>=1 else 1; s.w2,s.h2=W*s.SS,H*s.SS; s.T_=Tex(1024,8,8); s.TX=tix.field(np.stack(s.T_.t)); s.tr=wm.tref(s.ctx.film)
+        lumen.init(); W,H=s.W,s.H; s.SS=2 if fine(W,1920) and s.ctx.q>=1 else 1; s.w2,s.h2=W*s.SS,H*s.SS; s.T_=Tex(1024,8,8); s.TX=tix.field(np.stack(s.T_.t)); s.tr=wm.tref(s.ctx.film)
         # 海浪：定稿样张的风浪谱，按深水色散关系各自前进；低清预览时裁掉高频
         kx,ky=np.meshgrid(np.fft.rfftfreq(3840,TW/3840)*2*np.pi,np.fft.fftfreq(2160,TW/3840)*2*np.pi); k=np.hypot(kx,ky); wa=np.arctan2(ky,kx); r3=np.random.default_rng(12); s.q=1 if W>=1500 else 2; s.nx,s.ny=3840//s.q,2160//s.q
         cut=lambda F:np.concatenate([F[:s.ny//2],F[-(s.ny//2):]])[:,:s.nx//2+1]/s.q**2
@@ -53,7 +53,25 @@ class Whales(Shot):
         s.sc=tix.field(np.array(sc,np.float32),True); s.nsc=len(sc); s.bar=Barnacles(W,H); s.fish_setup()
         z=np.load(s.ctx.cache/'whale_wake.npz'); s.vel=z['vel'].astype(np.float32); s.born=z['born']; s.wk=(float(z['T0']),float(z['dt']),float(z['dx']),float(z['cx'])); r=np.random.default_rng(21); n=170000; s.bg=(r.uniform(-24,24,n).astype(np.float32),r.uniform(-14,14,n).astype(np.float32),np.minimum(r.pareto(1.6,n)*.22,9).astype(np.float32)*.84,r.uniform(0,6.28,n).astype(np.float32))
         # 头部的皮肤贴图和鲸眼的近景，与鲸眼一段同一套（sims/eye_decal.py）；fix: 每个顶点固定不变的材质坐标，都在样张姿态里量好，胸鳍怎么摆，斑纹和细纹都钉在皮肤上；其中三项是母鲸身体和胸鳍离眼睛的平面位置，供头部贴图用，到肩部不断开
-        z=np.load(s.ctx.cache/'eye_decal.npz'); mip=lambda a,n:[a]+(mip(cv2.resize(cv2.GaussianBlur(a,(0,0),.85),(a.shape[1]//2,a.shape[0]//2),interpolation=cv2.INTER_AREA),n-1) if n>1 else []); s.at1,s.at2=[[tix.field(a,True) for a in mip(z[k].astype(np.float32),n)] for k,n in (('a1',4),('a2',5))]; s.gz=Gaze(s.ctx.cache); s.mq=1. if W>=1500 else .6; s.fix=[[(V[:,:4].astype(np.float32),np.concatenate([np.full((len(V),1),who),np.concatenate([P[:,:2]*100,N[:,2:3]],-1) if who==0 and V[0,3] in (0,2,3) else np.zeros((len(V),3)),V[:,4:]],-1).astype(np.float32)) for P,_,V,N in A] for who,A in enumerate(hb.pair(s.T_,int(1300*s.mq),int(900*s.mq),full=True)[:2])]
+        z=np.load(s.ctx.cache/'eye_decal.npz'); mip=lambda a,n:[a]+(mip(cv2.resize(cv2.GaussianBlur(a,(0,0),.85),(a.shape[1]//2,a.shape[0]//2),interpolation=cv2.INTER_AREA),n-1) if n>1 else []); s.at1,s.at2=[[tix.field(a,True) for a in mip(z[k].astype(np.float32),n)] for k,n in (('a1',4),('a2',5))]; s.gz=Gaze(s.ctx.cache); s.mq=1. if W>=1500 else .6; M=hb.pair(s.T_,int(1300*s.mq),int(900*s.mq),full=True)[:2]
+        fix=[np.concatenate([V[:,:4],np.full((len(V),1),who),np.concatenate([P[:,:2]*100,N[:,2:3]],-1) if who==0 and V[0,3] in (0,2,3) else np.zeros((len(V),3)),V[:,4:]],-1).astype(np.float32) for who,A in enumerate(M) for P,_,V,N in A]; n=np.cumsum([0]+[len(v) for v in fix]); F=np.concatenate([f+k for (_,f,_,_),k in zip(M[0]+M[1],n)]); s.nv=int(n[-1])
+        s.fx=ti.Vector.field(12,ti.f32,s.nv); s.fx.from_numpy(np.concatenate(fix)); s.D0=Depth(RW,RH,F); s.D1=Depth(s.w2,s.h2,np.concatenate([F,s.fF+s.nv]))
+    @ti.kernel
+    def attrs(s,key:ti.template(),F:ti.template(),P:ti.types.ndarray(dtype=ti.f32,ndim=2),N:ti.types.ndarray(dtype=ti.f32,ndim=2),V:ti.types.ndarray(dtype=ti.f32,ndim=2),fw:ti.f64): # 每个像素的高度、材质坐标、法线：鲸的材质坐标固定在 fx 里，法线 N 和鱼的 V 逐帧给
+        for y,x in key:
+            k=key[y,x]; z=height(k); s.Zf[y,x]=z; a=ti.Vector.zero(ti.f32,15)
+            if z>-1e8:
+                t,b=bary(k,F,P,y,x,s.w2,s.h2,fw)
+                for q in ti.static(range(3)):
+                    i=t[q]
+                    if i<s.nv:
+                        f=s.fx[i]
+                        for c in ti.static(range(4)): a[c]+=b[q]*f[c]
+                        for c in ti.static(range(3)): a[4+c]+=b[q]*N[i,c]
+                        for c in ti.static(range(8)): a[7+c]+=b[q]*f[4+c]
+                    else:
+                        for c in ti.static(range(8)): a[c]+=b[q]*V[i-s.nv,c]
+            s.A1[y,x]=v4(a[0],a[1],a[2],a[3]); s.A2[y,x]=v4(a[4],a[5],a[6],a[7]); s.A3[y,x]=v3(a[8],a[9],a[10]); s.A4[y,x]=v4(a[11],a[12],a[13],a[14])
     def fish_setup(s): # 鱼群绕开鲸，排成几股流线；股与股之间留出水色，股内疏密不匀
         r=np.random.default_rng(4); nf=3400; k=r.choice(9,nf,p=np.array([.17,.15,.14,.13,.12,.10,.08,.06,.05])); th=r.uniform(-1.85,.62,nf*3); q=(.5+.5*np.sin(th*5.1+np.repeat(k,3)*2.1))*(.5+.5*np.sin(th*11.3-np.repeat(k,3)*1.3)); th=np.array([v[np.argmax(w_+r.random(3)*.45)] for v,w_ in zip(th.reshape(-1,3),q.reshape(-1,3))])
         s.f=dict(th=th,k=k,off=(np.array([0,-.75,.80,1.55,-1.35,2.4,3.3,4.3,5.6])[k]+r.normal(0,.17,nf)*(1+.35*k)),jx=r.normal(0,.22,nf),jy=r.normal(0,.22,nf),fa=r.normal(0,.20,nf)+(r.random(nf)<.10)*r.normal(0,.7,nf),fz=-2.6-r.gamma(2.2,1.0,nf)-.35*k,fl=np.clip(.185*np.exp(r.normal(0,.30,nf)),.09,.36)); q=r.random((nf,4)); s.f['ph']=q[:,0]*6.28; s.f['c']=q[:,1]; s.f['sh']=q[:,2]; s.f['gl']=np.where(q[:,3]<.30,q[:,3]/.30*2.,0.); s.nf=nf
@@ -216,8 +234,8 @@ class Whales(Shot):
         n=4//s.q; h,w=s.ny//n,s.nx//n; m=np.concatenate([f1[:h//2],f1[-(h//2):]])[:,:w//2+1]/n**2; K=lambda a:np.concatenate([a[:h//2],a[-(h//2):]])[:,:w//2+1]; kx,ky,k=K(s.kx),K(s.ky),K(s.k); L=m*np.exp(-(k*.05)**2); i2=lambda F:sf.irfft2(F,s=(h,w),workers=NH).astype(np.float32); a,b=i2(1j*kx*L),-i2(1j*ky*L); p=TW/w; J,I=np.meshgrid(np.arange(w,dtype=np.float32),np.arange(h,dtype=np.float32)); o=[]
         for depth in (1.2,3.5,9.): c=caust(J-.25*a*depth*1.7/p,I+.25*b*depth*1.7/p,w,h); o.append(sf.rfft2(c,workers=NH))
         Lz=LD[:2]/LD[2]; S=sum(o[2]*np.exp(-.5*(k*(.15+.05*z))**2)*np.exp(1j*(kx*Lz[0]*z-ky*Lz[1]*z)) for z in (1,4,9))/3; B=np.exp(-.5*(k*.022)**2); s.ta.from_numpy(np.stack([wv,gx,gy,0*wv],-1)); s.tc.from_numpy(np.stack([i2(o[0]*B),i2(o[1]*B),i2(o[2]*B),i2(S)],-1)); s.slope=np.hypot(sf.irfft2(1j*kx*m,s=(h,w),workers=NH),sf.irfft2(1j*ky*m,s=(h,w),workers=NH)).astype(np.float32)
-    def maps(s,M): # 以米计的整幅底图：鲸的轮廓、月影、遮蔽
-        R=Raster(RW,RH,RFW,1); [R.draw(P,F,V[:,3:4]) for P,F,V,N in M]; px=RFW/RW; Z=R.Z; an=Z>-1e8; Zm=np.where(an,Z,-60.).astype(np.float32); B=lambda a,m_:lens.blur(np.asarray(a,np.float32),m_/px); near=(an&(Z>-.55)).astype(np.uint8); dist=cv2.distanceTransform(1-near,cv2.DIST_L2,5).astype(np.float32)*px if near.any() else np.full(Z.shape,99,np.float32); Zh=B(np.where(an,np.maximum(Zm,-1.2),-1.2),.18); Zf=np.where(an,Z,-9.).astype(np.float32); sh=np.zeros_like(Zf)
+    def maps(s,Z): # 以米计的整幅底图：鲸的轮廓、月影、遮蔽
+        px=RFW/RW; an=Z>-1e8; Zm=np.where(an,Z,-60.).astype(np.float32); B=lambda a,m_:lens.blur(np.asarray(a,np.float32),m_/px); near=(an&(Z>-.55)).astype(np.uint8); dist=cv2.distanceTransform(1-near,cv2.DIST_L2,5).astype(np.float32)*px if near.any() else np.full(Z.shape,99,np.float32); Zh=B(np.where(an,np.maximum(Zm,-1.2),-1.2),.18); Zf=np.where(an,Z,-9.).astype(np.float32); sh=np.zeros_like(Zf)
         for q in range(1,30): t_=q*.10; z=cv2.warpAffine(Zf,np.float32([[1,0,-LD[0]/LD[2]*t_/px],[0,1,LD[1]/LD[2]*t_/px]]),(RW,RH),flags=cv2.INTER_LINEAR,borderValue=-9.); sh=np.maximum(sh,np.clip((z-(Zf+t_)-.05)/.16,0,1)*(1-.018*q))
         sdw=B(cv2.warpAffine(an.astype(np.float32),np.float32([[1,0,-LD[0]/LD[2]*4./px],[0,1,LD[1]/LD[2]*4./px]]),(RW,RH)),.9); s.m1.from_numpy(np.stack([B(dist,.035),Zh,B(sh,.045),B(np.maximum(Zf,Zm-1.2),.32)],-1)); s.m2.from_numpy(np.stack([B(np.where(an,np.exp(np.clip(Zm,-9,0)/3.),0.),.7),sdw,B((Zm>.01)*1.,.10)],-1)); s.att=np.where(an,np.exp(-np.clip(-Zm,0,9)*.2)*.16,1.).astype(np.float32)
     def glow(s,t,fw,ox,oy,fishes):
@@ -229,11 +247,8 @@ class Whales(Shot):
     def frame(s,t,w):
         d=t-s.tr; W,H=s.W,s.H; fw=w; px=fw/s.w2; near=1-float(sm((w-2.5)/6.5)); up=.26*near   # 贴近时母鲸整个身子浮高二十几厘米，头侧露在水面以上，浪不会漫过眼睛；退远时她慢慢沉回去，水线始终沿着身体自己的弧度
         am=wm.speed(t)/1.55; br=wm.breath(t); off=(wm.travel(t)-wm.travel(s.tr))*wm.HEAD; ox,oy=float(off[0]),float(off[1])
-        q=s.mq; A,B,m,c=hb.pair(s.T_,int(1300*q),int(900*q),t=d,amp=.25+.75*am,drift=float(wm.drift(t,s.tr)),roll=-23.*br,lift=.10*br+up); M=A+B; s.maps(M); R=Raster(s.w2,s.h2,fw,15)
-        for A_,f_ in zip((A,B),s.fix):
-            for (P,F,V,N),(v0,v1) in zip(A_,f_): R.draw(P,F,np.concatenate([v0,N,v1],-1))
-        P,F,V,fi=s.fish(t); R.draw(P,F,np.concatenate([V,np.zeros((len(V),7),V.dtype)],-1)); s.Zf.from_numpy(R.Z.astype(np.float32))
-        s.A1.from_numpy(R.A[...,:4].copy()); s.A2.from_numpy(R.A[...,4:8].copy()); s.A3.from_numpy(R.A[...,8:11].copy()); s.A4.from_numpy(R.A[...,11:].copy()); s.tiles(d); s.glow(t,fw,ox,oy,fi)
+        q=s.mq; A,B,m,c=hb.pair(s.T_,int(1300*q),int(900*q),t=d,amp=.25+.75*am,drift=float(wm.drift(t,s.tr)),roll=-23.*br,lift=.10*br+up,full=None); M=A+B; P=np.concatenate([x[0] for x in M]).astype(np.float32); s.maps(s.D0.draw(P,RFW).height()); Pf,_,V,fi=s.fish(t); s.D1.draw(np.concatenate([P,Pf.astype(np.float32)]),fw); s.attrs(s.D1.key,s.D1.F,s.D1.P,np.concatenate([x[3] for x in M]).astype(np.float32),V.astype(np.float32),fw)
+        s.tiles(d); s.glow(t,fw,ox,oy,fi)
         mid=float(sm((w-4.5)/4.)*(1-sm((w-15)/11.))); s.surface(px,ox,oy,d,.45+.55*am,.20*near,.015+.060*mid); a=s.W1.to_numpy(); s.W2.from_numpy(np.stack([lens.blur(a[...,2].copy(),.018/px),lens.blur(a[...,3].copy(),.020/px)],-1)); nw=float(1-sm((w-.5)/4.)); s.under(px,ox,oy,d,nw); s.above(px,ox,oy,d,float(np.clip(br*1.6,0,1)),nw,.16+.84*float(sm((w-3.5)/6.)),mid); out=s.img.to_numpy(); tilt=float(np.cos(np.radians(23.)*br)); out=s.paste(out,fw,tilt,s.clock(t)); out=s.bar.overlay(out,t+20.,fw,tilt); out=s.mist(out,t,fw,m)
         b=np.minimum(out,5); k=float(sm(np.log(w/.13)/np.log(9.))); return out+(lens.blur(b,W*.006)*.06+lens.blur(b,W*.03)*.05)*k     # 贴近眼睛时的柔光由 gaze.py 给，退远时才换成这一层
     def clock(s,t): f=s.ctx.film; T=s.shot['t0']+t; return f.real(T) if hasattr(f,'real') else T      # 全片时间（秒）
@@ -263,7 +278,7 @@ class Whales(Shot):
         o=cv2.resize(np.stack([tau,sh,se],-1),(W,H),interpolation=cv2.INTER_LINEAR); out=out*(1-.45*(1-np.exp(-o[...,1:2]))); f=.94*(1-np.exp(-o[...,:1])); out=out*(1-f)+(C(.80,.92,1.06)*(.24+.88*o[...,2:3]))*f
         # 细水滴：比雾飞得直，落得也快
         nd=2600; bd=r.random(nd)**1.5*.5; a=d-bd; k=(a>0)&(a<1.25); sp=np.abs(r.normal(0,.20,nd))+.02; an=r.uniform(0,6.283,nd); vh=np.stack([np.cos(an),np.sin(an)],-1)*sp[:,None]; vv=6+6*r.random(nd); o=np.zeros((H,W,3),np.float32); px=fw/W
-        for e in (0.,.007,.014): a_=np.maximum(a-e,0); g=(1-np.exp(-1.5*a_))/1.5*vv; X=p[:2]+dr[:2]*g[:,None]+vh*g[:,None]+wind*.35*(a_**2)[:,None]-go*(a_-(1-np.exp(-2*a_))/2)[:,None]; c=(.10*np.exp(-a_*2.6)*r_par(nd))[:,None]*C(.92,1.,1.05)*(.012/px)**1.3; lens.stars(o,X[k,0]/px+W/2,H/2-X[k,1]/px,np.minimum(c[k],6).astype(np.float32),max(.55,.004/px))
+        for e in (0.,.007,.014): a_=np.maximum(a-e,0); g=(1-np.exp(-1.5*a_))/1.5*vv; X=p[:2]+dr[:2]*g[:,None]+vh*g[:,None]+wind*.35*(a_**2)[:,None]-go*(a_-(1-np.exp(-2*a_))/2)[:,None]; c=(.10*np.exp(-a_*2.6)*r_par(nd))[:,None]*C(.92,1.,1.05)*(.012/px)**1.3*max(W/1920,1.)**.7; lens.stars(o,X[k,0]/px+W/2,H/2-X[k,1]/px,np.minimum(c[k],6).astype(np.float32),max(.55*max(W/1920,1.),.004/px))
         return out+o
 r_par=lambda n:np.random.default_rng(77).pareto(2.2,n)
 @njit(parallel=True,fastmath=True,cache=True)

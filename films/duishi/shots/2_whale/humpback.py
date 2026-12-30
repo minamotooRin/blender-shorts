@@ -2,6 +2,7 @@
 胸鳍是带前缘结节的翼型，从体侧一圈宽大的落脚连续长出来（没有拼缝），尾鳍是带中央缺刻和锯齿后缘的升力面。最后沿一条可弯曲、可俯仰、可扭转的脊柱变形，得到游姿。
 体坐标：x 从吻端(0)到尾鳍缺刻(1)，y 向左，z 向背，单位都是体长。"""
 import numpy as np
+from numba import njit, prange
 from scipy.interpolate import PchipInterpolator as PC
 from shortkit.noise import *
 from shortkit.raster import quads
@@ -52,8 +53,31 @@ def body(ns=1300,nt=900,T=None,seed=0,calf=False):
     P=P+N*D[...,None]; return P,quads(ns,nt),np.stack([S,A/np.pi,pleat,S,A/np.pi,0*S,0*S],-1)
 def surf(P): # 体表上任一点（体长位置、绕身角度）的坐标
     from scipy.ndimage import map_coordinates; n,m=P.shape[:2]; return lambda s,a:np.stack([map_coordinates(P[...,k],[s*(n-1),(a/np.pi+1)/2*(m-1)],order=1,mode='nearest') for k in range(3)],-1)
-def ring_normal(P): # 一圈一圈的网格，首尾相接处两边取同一个法线
-    Q=np.concatenate([P[:,-2:-1],P,P[:,1:2]],1); N=np.cross(np.gradient(Q,axis=0)[:,1:-1],np.gradient(Q,axis=1)[:,1:-1]); N/=np.linalg.norm(N,axis=-1,keepdims=True)+1e-12; return N if (N*(P-P.mean(1,keepdims=True))).sum(-1).mean()>0 else -N
+@njit(parallel=True,fastmath=True,cache=True)
+def grid_normal(Q,ring): # 网格各点的单位法线，朝外。ring：一圈首尾相接，接缝两边取同一个法线
+    n,m=Q.shape[:2]; N=np.empty_like(Q); S=np.zeros(n)
+    for i in prange(n):
+        a=max(i-1,0); b=min(i+1,n-1); ka=1./(b-a); c=np.zeros(3); t=0.
+        for j in range(m): c[0]+=Q[i,j,0]; c[1]+=Q[i,j,1]; c[2]+=Q[i,j,2]
+        c/=m
+        for j in range(m):
+            p=j-1; q=j+1; kb=.5
+            if ring: p=m-2 if j==0 else p; q=1 if j==m-1 else q
+            else:
+                if j==0: p=0; kb=1.
+                if j==m-1: q=m-1; kb=1.
+            ux=(Q[b,j,0]-Q[a,j,0])*ka; uy=(Q[b,j,1]-Q[a,j,1])*ka; uz=(Q[b,j,2]-Q[a,j,2])*ka; vx=(Q[i,q,0]-Q[i,p,0])*kb; vy=(Q[i,q,1]-Q[i,p,1])*kb; vz=(Q[i,q,2]-Q[i,p,2])*kb
+            x=uy*vz-uz*vy; y=uz*vx-ux*vz; z=ux*vy-uy*vx; l=1/(np.sqrt(x*x+y*y+z*z)+1e-12); x*=l; y*=l; z*=l; N[i,j,0]=x; N[i,j,1]=y; N[i,j,2]=z; t+=x*(Q[i,j,0]-c[0])+y*(Q[i,j,1]-c[1])+z*(Q[i,j,2]-c[2])
+        S[i]=t
+    return N if S.sum()>0 else -N
+def ring_normal(P): return grid_normal(P,True)
+@njit(parallel=True,fastmath=True,cache=True)
+def _pose(P,g0,h,C,l,u,o,L): # 沿脊柱变形：g0、h 是脊柱取样的起点和间隔
+    a=P.reshape(-1,3); O=np.empty_like(a); n=len(C)
+    for i in prange(len(a)):
+        f=min(max((a[i,0]-g0)/h,0.),n-1.); k=min(int(f),n-2); f-=k; y=a[i,1]*L; z=a[i,2]*L
+        for c in range(3): O[i,c]=o[c]+C[k,c]*(1-f)+C[k+1,c]*f+y*(l[k,c]*(1-f)+l[k+1,c]*f)+z*(u[k,c]*(1-f)+u[k+1,c]*f)
+    return O.reshape(P.shape)
 BODY={}
 def still(T,ns,nt,calf): # 身体在自己的坐标里是不动的，每头鲸只雕一次；游动全在脊柱和胸鳍上
     k=(id(T),ns,nt,calf)
@@ -102,18 +126,17 @@ class Spine:
         s.g=np.linspace(-.02,1.12,1500); f=lambda k:np.radians(PC(*zip(*k),extrapolate=True)(np.clip(s.g,k[0][0],k[-1][0]))); h,p,r=f(heading),f(pitch),f(roll); s.L=L
         F=np.stack([np.cos(h)*np.cos(p),np.sin(h)*np.cos(p),np.sin(p)],-1); lf=np.stack([-np.sin(h),np.cos(h),0*h],-1); up=np.cross(F,lf); s.F=F; s.l=lf*np.cos(r)[:,None]+up*np.sin(r)[:,None]; s.u=up*np.cos(r)[:,None]-lf*np.sin(r)[:,None]; s.C=-np.cumsum(F,0)*L*(s.g[1]-s.g[0]); s.C-=np.array([np.interp(0.,s.g,s.C[:,i]) for i in range(3)]); s.o=np.zeros(3)
     def __call__(s,P):
-        x=P[...,0]; i=lambda A:np.stack([np.interp(x,s.g,A[:,k]) for k in range(3)],-1); return s.o+i(s.C)+(P[...,1:2]*i(s.l)+P[...,2:3]*i(s.u))*s.L
+        return _pose(np.ascontiguousarray(P,np.float64),s.g[0],s.g[1]-s.g[0],s.C,s.l,s.u,np.asarray(s.o,np.float64),float(s.L))
     def pin(s,p,to): s.o=s.o+np.asarray(to,float)-s(np.asarray(p,float)[None])[0]; return s
 def build(spine,T,left,right,curl=(.02,.02),calf=False,ns=1300,nt=900,full=False):
-    """返回 [(顶点, 面, 属性u v w 部位, 法线)]；部位 0 身体 1 背鳍 2 左胸鳍 3 右胸鳍 4 尾鳍。full：属性后面再加四项，所在体表的坐标 s、a/π，属于胸鳍的程度，褶深，供肩部的材质连续过渡"""
+    """返回 [(顶点, 面, 属性u v w 部位, 法线)]；部位 0 身体 1 背鳍 2 左胸鳍 3 右胸鳍 4 尾鳍。full：属性后面再加四项，所在体表的坐标 s、a/π，属于胸鳍的程度，褶深，供肩部的材质连续过渡；None：只要顶点和法线"""
     b=still(T,ns,nt,calf); sk=surf(b[0]); parts=[(0,b)]+[(1,d) for d in dorsal()]+[(2,flipper(1,skin=sk,**left)),(3,flipper(-1,skin=sk,**right))]+[(4,f) for f in flukes(T,curl)]; o=[]
     for k,(P,F,V) in parts:
         Q=spine(P)
-        if k in (2,3): N=ring_normal(Q)
-        else:
-            du=np.gradient(Q,axis=0); dv=np.gradient(Q,axis=1); N=np.cross(du,dv); N/=np.linalg.norm(N,axis=-1,keepdims=True)+1e-12; ctr=Q.mean(1,keepdims=True)
-            if ((N*(Q-ctr)).sum(-1)).mean()<0: N=-N
-        n=P.shape[0]*P.shape[1]; V=V.reshape(n,-1); V=np.concatenate([V[:,:3],np.full((n,1),float(k))]+([V[:,3:] if V.shape[1]>3 else np.zeros((n,4))] if full else []),-1); o.append((Q.reshape(-1,3),F,V,N.reshape(-1,3)))
+        N=grid_normal(Q,k in (2,3))      # 胸鳍是一圈一圈的，其余是一张张平铺的
+        n=P.shape[0]*P.shape[1]
+        if full is None: o.append((Q.reshape(-1,3),F,None,N.reshape(-1,3))); continue
+        V=V.reshape(n,-1); V=np.concatenate([V[:,:3],np.full((n,1),float(k))]+([V[:,3:] if V.shape[1]>3 else np.zeros((n,4))] if full else []),-1); o.append((Q.reshape(-1,3),F,V,N.reshape(-1,3)))
     return o
 MOTHER=(14.,1.55,-21.); CALF=(8.,1.65,-12.)      # 航向（度）、速度（米/秒）、转弯半径（负为顺时针）
 def pair(T,ns=1300,nt=900,t=None,amp=1.,drift=0.,w=2*np.pi/6.4,roll=0.,lift=0.,full=False):

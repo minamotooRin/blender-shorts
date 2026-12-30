@@ -21,7 +21,7 @@ class Coma:
         draw(o,G,px,cx,cy); draw(o,B,px,cx,cy,ext=9.)
         s.arcs(o,px,cx,cy,K,gain)
         for q,i in enumerate(s.sp): # 被吹出来的气体尾巴：一串新星团和电离氢的细丝
-            d=-v[i,:2]; l=np.linalg.norm(v[i])+1e-6; m=np.hypot(*d)+1e-6; d=d/m; L=95.*m/l; a=(np.arange(70)+.5)/70; wd=(1.2+7.5*a**.8); x=p[i,0]+d[0]*a*L-d[1]*wd*s.r[q,:,0]*.55; y=p[i,1]+d[1]*a*L+d[0]*wd*s.r[q,:,0]*.55; X=(x-cx)/px+W/2; Y=H/2-(y-cy)/px; f=np.minimum(s.f[q],5)*np.exp(-a*2.3)*.16*gain; pk=(s.r[q,:,1]>.35)[:,None]; c=np.where(pk,C(1.15,.42,.62),C(.52,.74,1.2)); lens.stars(o,X,Y,c*(f*.7)[:,None]/px**1.2,max(.6*K,.5)); lens.stars(o,X,Y,c*(f*2.2)[:,None]/px**1.2,np.clip(2.4*wd/px*.35,.6,30))
+            d=-v[i,:2]; l=np.linalg.norm(v[i])+1e-6; m=np.hypot(*d)+1e-6; d=d/m; L=95.*m/l; a=(np.arange(70)+.5)/70; wd=(1.2+7.5*a**.8); x=p[i,0]+d[0]*a*L-d[1]*wd*s.r[q,:,0]*.55; y=p[i,1]+d[1]*a*L+d[0]*wd*s.r[q,:,0]*.55; X=(x-cx)/px+W/2; Y=H/2-(y-cy)/px; f=np.minimum(s.f[q],5)*np.exp(-a*2.3)*.16*gain; pk=(s.r[q,:,1]>.35)[:,None]; c=np.where(pk,C(1.15,.42,.62),C(.52,.74,1.2)); lens.stars(o,X,Y,c*(f*.7*max(K,1.)**.8)[:,None]/px**1.2,max(.6*K,.5)); lens.stars(o,X,Y,c*(f*2.2*max(K,1.)**.8)[:,None]/px**1.2,np.clip(2.4*wd/px*.35,.6,30))
     def paint(s,o,fw,ma,K,gain=1.):
         """在主画面里的样子：以太阳为中心、宽 fw（kpc）的画面上，画在真实位置"""
         W=o.shape[1]; s.members(o,fw/W,ma,-XY[0],-XY[1],K,gain)
@@ -40,7 +40,7 @@ class Coma:
             c,z=np.cos(pa),np.sin(pa); u=(X-x)*c+(Y-y)*z; v=-(X-x)*z+(Y-y)*c; d=np.sqrt(q*u*u+v*v/q+rc*rc); a=b*q*u/d; e=b*v/q/d; t=1/np.sqrt(1+(u*u+v*v)/(520.*max(b,LK*60.)/168.)**2); a=a*t; e=e*t; ax+=a*c-e*z; ay+=a*z+e*c
         return (X-ax).astype(np.float32),(Y-ay).astype(np.float32)
 S_=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def _lensed(U,V,G,M):
     h,w=U.shape; O=np.zeros((h,w,3),np.float32)
     for i in prange(h):
@@ -53,7 +53,7 @@ def _lensed(U,V,G,M):
                 _shade(G,g,dx*G[g,3]+dy*G[g,4],-dx*G[g,4]+dy*G[g,3],9.,o); k=(1-r/25)**2*M[i,j]
                 for c in range(3): O[i,j,c]+=k*o[c]
     return O
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def _icl(X,Y,P,g):
     h,w=X.shape; o=np.zeros((h,w,3),np.float32)
     for i in prange(h):

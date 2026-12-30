@@ -62,10 +62,10 @@ def swell_clock(film,t): # 海浪的钟。t：“父岛”一段开头起算的�
     return float(1.6*(film.key['migration']['seconds']+t)+6.4*np.where(t<1,0,np.where(t<3,(t-1)**2/4,t-2)))
 def night(w): return float(lens.sm(np.log(1100.),np.log(5200.),np.log(w)))      # 拉到岛的尺度，海面随之沉进月夜：近处的海是被荧光和水下的光照亮的，远处只剩月光
 def town(out,lm,px,K,t,a=1.):
-    """一盏盏看得见的灯：先是灯头本身，再是空气里极淡的一圈光。地面和水面被照亮的部分在 isles 的 b 图里。前三盏与配乐对拍，亮起时多闪一下"""
-    H,W=out.shape[:2]; x,y=lm[:,0]/px+W/2,H/2-lm[:,1]/px; k=(x>-20)&(x<W+20)&(y>-20)&(y<H+20)&(t>=lm[:,4]-1e-4)
+    """一盏盏看得见的灯：先是灯头本身，再是空气里极淡的一圈光。地面和水面被照亮的部分在 isles 的 b 图里。前三盏与配乐对拍，亮起时多闪一下。B：画幅比 1080p 大多少倍，光点跟着变大，总光量按面积补足"""
+    H,W=out.shape[:2]; B=max(K,1.); x,y=lm[:,0]/px+W/2,H/2-lm[:,1]/px; k=(x>-20)&(x<W+20)&(y>-20)&(y<H+20)&(t>=lm[:,4]-1e-4)
     if a<=0 or not k.any(): return
-    i=np.nonzero(k)[0]; d=np.maximum(t-lm[i,4],0); I=lm[i,2]*np.where(i<3,1.5+5.*np.exp(-d/.8),1-.6*np.exp(-d/.10)); A=(COL[lm[i,3].astype(int)]*(I*min((9./px)**.9,5.)*1.15*a)[:,None]).astype(np.float32); o=np.zeros_like(out); lens.stars(o,x[i],y[i],A,max(.78*max(K,1.),1.4/px)); out+=o+lens.blur(o,max(22/px,1.7*K))*.46+lens.blur(o,max(85/px,4*K))*.30+lens.blur(o,max(320/px,10*K))*.20
+    i=np.nonzero(k)[0]; d=np.maximum(t-lm[i,4],0); I=lm[i,2]*np.where(i<3,1.5+5.*np.exp(-d/.8),1-.6*np.exp(-d/.10)); A=(COL[lm[i,3].astype(int)]*(I*min((9./(px*B))**.9,5.)*B*B*1.15*a)[:,None]).astype(np.float32); o=np.zeros_like(out); lens.stars(o,x[i],y[i],A,max(.78*B,1.4/px)); out+=o+lens.blur(o,max(22/px,1.7*K))*.46+lens.blur(o,max(85/px,4*K))*.30+lens.blur(o,max(320/px,10*K))*.20
 @ti.data_oriented
 class Island(nightsea.NightSea,Isles):
     PATCH=.36

@@ -59,5 +59,6 @@ class Volume:
                     if T<.004: break
             s.img[y,x]=ti.Vector([C,1-T,Zm/Wm,T])
 def write_exr(path,a):
-    import OpenEXR; a=np.ascontiguousarray(a,np.float16) if np.max(a)<6e4 else np.ascontiguousarray(a,np.float32)
-    OpenEXR.File({'compression':OpenEXR.ZIP_COMPRESSION,'type':OpenEXR.scanlineimage},{'RGB':a}).write(path)
+    """半精度、无损。新版 OpenEXR（3.4 起）有 HTJ2K，写得比 ZIP 快一倍，文件还小一点；没有就照旧用 ZIP"""
+    import OpenEXR; a=np.ascontiguousarray(a,np.float16) if np.max(a)<6e4 else np.ascontiguousarray(a,np.float32); c=getattr(OpenEXR,'HTJ2K256_COMPRESSION',OpenEXR.ZIP_COMPRESSION)
+    OpenEXR.File({'compression':c,'type':OpenEXR.scanlineimage},{'RGB':a}).write(path)

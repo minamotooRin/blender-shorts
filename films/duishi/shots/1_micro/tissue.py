@@ -57,7 +57,7 @@ class Tissue(Gel):
         if kind<.5:
             x=(u[0]-F*95.)/12.5; f0=ti.floor(x); K=ti.cast(f0,ti.i32); f=x-f0-.5-.25*(rnd2(K,id,141)-.5); on=.35+.65*rnd2(K,id,142); on=on if rnd2(K,id,143)>.12 else 0.; b=1/(1+(v*95./30./5.)**2); e2=(f/.40)**2+(rho*(.88+.25*f))**2; l=sat(1.6-3.2*px/8.)*b; den=mix(.62,.16+1.25*on*ss(1.35,.45,e2),l)
         else:
-            dr=1. if kind<1.5 else -.62; b=1/(1+(v*ti.abs(dr)*300./30./9.)**2); q=v3(u[0]-300.*dr*F,u[1],u[2]); w3=sat(1.6-3.2*px/7.5)*b; w1=sat(1.6-3.2*px/40.)
+            dr=1. if kind<1.5 else -.62; b=1/(1+(v*ti.abs(dr)*300./30./9.)**2); q=v3(u[0]-300.*dr*F,u[1],u[2]); w3=sat(1.6-3.2*px*s.G/7.5)*b; w1=sat(1.6-3.2*px*s.G/40.)
             den=1+.30*w1*n3(v3(q[0]/46.,q[1]/11.,q[2]/11.+id*.37),143)+.85*w3*n3(q/v3(5.6,4.2,4.2),146)+.45*w3*n3(q/v3(2.9,2.4,2.4),147)
         return ti.max(den,.05)
     @ti.kernel
@@ -79,7 +79,7 @@ class Tissue(Gel):
                     if skip==1: skip=0; z-=ds*j; continue
                     r=s.thick(d,fa,h); lum=0.; den=1.; kind=rb[1]
                     if d[2]<h: lum=fa[2]*ss(h,-h-.04*rb[0],d[2]+WALL*rb[0]); den=s.cells(u,rb[0],kind,px,F,vel) if lum>.01 else 1.
-                    cw=turn(p*.16,3); cw[2]+=s.q[17]*.12; cl=ti.max(1+.45*n3(cw,71)+.35*n3(cw*2.6,72)*sat(1.6-px*.42*3.),.2); r[0]*=cl; r[1]*=mix(1.,cl,.5); r[2]*=ti.min(ti.max(12./rb[0],1.),1.6)
+                    cw=turn(p*.16,3); cw[2]+=s.q[17]*.12; cl=ti.max(1+.45*n3(cw,71)+.35*n3(cw*2.6,72)*sat(1.6-px*s.G*.42*3.),.2); r[0]*=cl; r[1]*=mix(1.,cl,.5); r[2]*=ti.min(ti.max(12./rb[0],1.),1.6)
                     ab=mix(v3(.0270,.076,.074),v3(.0160,.060,.058),1. if kind<1.5 else 0.)*(3.4 if kind<.5 else mix(1.15,.62,ss(8.,40.,rb[0])))*den*lum*(.66+.34*s.q[37]); tot=r[0]+r[1]+r[2]; sc=ab[1]*v3(1.45,.055,.040)*s.q[37]      # 血：红光大多被弹开而不是吸收，所以薄处是透亮的红
                     if tot+ab[1]>1e-5:
                         n=v3(0.);

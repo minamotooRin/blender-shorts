@@ -4,7 +4,7 @@
 拉尼亚凯亚：不另画线。快门一直开着，每颗星系自己拖出一道短而淡的光迹，头在它此刻的位置，尾是它三十五亿年前的方位；方向和长短取自同一套速度场（sims/cosmos_points.py 的 flows），颜色就是它自己的颜色。光迹的长度在空间里是定的，画面张开，它跟着缩，缩到不足一个像素就只剩那颗星系。四面八方的光迹指向画面下方同一处，巨引源就这样看出来，没有边界，也没有哪一刻被抹掉。
 颜色有依据：星系团里以年老的红黄色椭圆星系为主，纤维上多是还在造星的蓝色星系；离我们越远看到的越早、越红；碗口一线暗橙是最古老的光。长度单位 Mpc。"""
 import numpy as np, cv2, taichi as ti
-from shortkit import lens, lumen; from shortkit.lens import C, blur; from shortkit.tix import ss
+from numba import njit, prange; from shortkit import lens, lumen; from shortkit.lens import C, blur; from shortkit.tix import ss
 MPC=3.0857e22; RS=800.; BETA=.5/np.tan(np.radians(27.)); C0=((3.254,1.469),(-1.36,-4.25))      # 后发座与室女座：它们的成员由 gal_coma.py、gal_virgo.py 逐个画，这里让开
 FULL=RS*(BETA+.27)/(.27*BETA)   # 碗口正好占画面高 96% 时的画面宽：全片拉远的终点
 STREAK=1.      # 星系光迹的亮度；改成 0 就完全没有这一层
@@ -14,6 +14,63 @@ S=lambda a,b,x:float(np.clip((x-a)/(b-a),0,1)**2*(3-2*np.clip((x-a)/(b-a),0,1)))
 fil,mid,gold,core=C(.13,.34,.92),C(.54,.54,.96),C(1.,.56,.20),C(1.,.86,.62)
 _s=lambda g,a,b:(lambda t:t*t*(3-2*t))(np.clip((g-a)/(b-a),0,1))[...,None]
 def tint(g): c=fil*(1-_s(g,.15,.80))+mid*_s(g,.15,.80); c=c*(1-_s(g,.60,1.10))+gold*_s(g,.60,1.10); return c*(1-_s(g,1.15,1.85))+core*_s(g,1.15,1.85)
+# 逐像素的着色都在下面几个函数里一遍算完，各行并行
+@njit(inline='always',cache=True)
+def _e(x,a,b): t=min(max((x-a)/(b-a),np.float32(0)),np.float32(1)); return t*t*(3-2*t)
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _tone(m,e,k): # 面密度的反差
+    for i in prange(m.shape[0]):
+        for j in range(m.shape[1]): m[i,j]=max(m[i,j],np.float32(0))**e*k
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _over(m,h): # 最密的几处，留给光晕
+    for i in prange(m.shape[0]):
+        for j in range(m.shape[1]): h[i,j]=min(max(m[i,j]-np.float32(9),np.float32(0)),np.float32(160))
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _mix(o,a,x,b,y):
+    for i in prange(o.shape[0]):
+        for j in range(o.shape[1]): o[i,j]=a[i,j]*x+b[i,j]*y
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _grainy(p,a,b,soft,K): # 星系团里亮度压一压，仍分得出一粒粒星系
+    for i in prange(p.shape[0]):
+        for j in range(p.shape[1]): p[i,j]=p[i,j]/(1+soft*(.35*a[i,j]+.65*b[i,j]))**.78
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _light(o,m,b3,b10,g3,g11,g38,h4,h20,p,k0,k1,gam,dim,F,M,Go,Co):
+    f1=.95*(.12+.88*k1)*(.03+.97*k0**1.5); f2=.32*(.35+.65*k1)*(.12+.88*k0); f3=.13*(.55+.45*k0); f4=.42*(.10+.90*k1)*k0; q=.10-.50*(1-k0); I=(1.,.95,.9)
+    for i in prange(m.shape[0]):
+        for j in range(m.shape[1]):
+            x=np.log10(b3[i,j]*.75+b10[i,j]*.45+1e-3)+q; g=np.log10(max(m[i,j],1e-3)); g=1.05+(g-1.05)*.52 if g>1.05 else g; web=min(max((g+.22)/1.9,0.),1.55)**gam*f1
+            s1,s2,s3=_e(x,.15,.80),_e(x,.60,1.10),_e(x,1.15,1.85); G=(min(max(g3[i,j],0.),6.)*.030+min(max(g11[i,j],0.),5.)*.028+min(max(g38[i,j],0.),3.)*.012)*f2; h=(h4[i,j]*.055+h20[i,j]*.058)*f4; u=p[i,j]*f3; l=0.
+            for c in range(3): t=F[c]*(1-s1)+M[c]*s1; t=t*(1-s2)+Go[c]*s2; t=t*(1-s3)+Co[c]*s3; t=web*t+G*(t*.6+F[c]*.4)+u*(t*.65+.35*I[c])+h*Go[c]; o[i,j,c]=t; l=max(l,t)
+            l+=1e-6; k=3.4*(1-np.exp(-l/3.4))/l*dim
+            for c in range(3): o[i,j,c]*=k
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _theta(o,r,X,Y,px,xr):
+    H,W=o.shape; n=len(X)
+    for i in prange(H):
+        for j in range(W):
+            x=(j+.5-W/2)*px; y=(i+.5-H/2)*px; d=np.sqrt(x*x+y*y); r[i,j]=d/px
+            if d>xr: o[i,j]=np.pi/2+(d-xr)/px*.001; continue
+            k=min(max(np.searchsorted(X,d,side='right')-1,0),n-2); t=(d-X[k])/(X[k+1]-X[k]); o[i,j]=Y[k]+(Y[k+1]-Y[k])*min(max(t,0.),1.)
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _behind(o,b,b1,k2): # 更远的两层：暗一些、偏紫一些、略虚
+    T=(1.02,.96,1.10); Q=(.46*b1*(1-.45*k2),.47*b1*(1-.45*k2),.66*b1*(1-.45*k2)); z=1-.12*b1
+    for i in prange(o.shape[0]):
+        for j in range(o.shape[1]):
+            q=min(max(1-b[i,j,2]/(b[i,j,0]+1e-6),0.),1.)*.75; m=(b[i,j,0]+b[i,j,1]+b[i,j,2])/3
+            for c in range(3): o[i,j,c]=o[i,j,c]*z+(b[i,j,c]*(1-q)+m*q*T[c])*Q[c]
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _rim(o,th,r,xr,K,on): # 越往碗口看到的时代越早：略暗、偏暖。碗口：先让星系在最后几个像素里淡没，再是极细的一线余晖
+    A=(.08,-.14,-.28); B=(.0014,.0021,.0056); D=(1.,.55,.30)
+    for i in prange(o.shape[0]):
+        for j in range(o.shape[1]):
+            u=min(max(th[i,j]/(np.pi/2),0.),1.); w=u**2.2; k=1-.25*u*u; z=1. if th[i,j]<np.pi/2+.0005 else 0.; e=1.; R=0.
+            if on: e=min(max((xr-r[i,j])/(2.5*K+1e-6),0.),1.); q=(r[i,j]-xr*.993)/(xr*.0065); R=(np.exp(-q*q)+.30*np.exp(-(abs(r[i,j]-xr*.988)/(xr*.030))**1.3))*e*.05
+            for c in range(3): o[i,j,c]=(o[i,j,c]*(1+w*A[c])*k+B[c]*z)*e+R*D[c]
+@njit(fastmath=True,parallel=True,cache=True,nogil=True)
+def _halo(o,a,b,c):
+    for i in prange(o.shape[0]):
+        for j in range(o.shape[1]):
+            for k in range(3): o[i,j,k]=(o[i,j,k]+a[i,j,k]*np.float32(.060)+b[i,j,k]*np.float32(.045)+c[i,j,k]*np.float32(.030))*np.float32(1.11)
 @ti.data_oriented
 class Cosmos:
     def __init__(s,ctx):
@@ -75,27 +132,22 @@ class Cosmos:
     def expo(s,w): # 快门开到现在，光迹长到了几成：约 4:15 开始，4:20 弦乐出发时渐快，4:28 众声汇成一个音时停住。之后一直不变
         x=np.log(w/19.3)/np.log(97.2/19.3); return float(np.clip(x,0,1)**2.4) if x<.97 else float(1-.0714*max(1.-(x-.97)/.06,0.)**2) if x<1.03 else 1.
     def theta(s,w,D): # 每个像素落在碗的哪一圈（弧度）；碗口之外返回大于 π/2 的值
-        t=np.linspace(0,np.pi/2,900); z=RS*(1-np.cos(t)); x=RS*np.sin(t)*D/np.maximum(D-z,1e-3); ok=D-z>.05*D; x=np.where(ok,x,1e9); px=w/s.W; X,Y=np.meshgrid((np.arange(s.W)+.5-s.W/2)*px,(np.arange(s.H)+.5-s.H/2)*px); r=np.hypot(X,Y).astype(np.float32); xr=float(x[-1]) if ok[-1] else 1e9; o=np.interp(r,x[ok],t[ok]).astype(np.float32); return np.where(r>xr,np.pi/2+(r-xr)/px*.001,o),r/px,xr/px
+        t=np.linspace(0,np.pi/2,900); z=RS*(1-np.cos(t)); x=RS*np.sin(t)*D/np.maximum(D-z,1e-3); ok=D-z>.05*D; x=np.where(ok,x,1e9); px=w/s.W; xr=float(x[-1]) if ok[-1] else 1e9; o=np.empty((s.H,s.W),np.float32); r=np.empty((s.H,s.W),np.float32); _theta(o,r,x[ok],t[ok],px,xr); return o,r,xr/px
     def shade(s,a,pts,px,w,sc,gam=2.9,soft=0.,dim=1.):
         """面密度变成光。a：五档密度各自的面密度；sc：各档平滑长度的倍数（点越密越不需要平滑）"""
         K=s.K; m=np.zeros((s.H,s.W),np.float32)
         for k in range(5): m+=blur(a[...,k],max(HS[k]/px*sc*(1.6 if k==0 else 1.),.50))
-        k1=L(90,520,w); k0=L(16,210,w); k2=L(500,3000,w); m=m**(1+.42*k2)*(1+.35*k2); f=max(.55,.62/max(px/K,.02)**.30)*max(K,.4); lg=np.log10(blur(m,3.*f)*.75+blur(m,10*f)*.45+1e-3); g=np.log10(np.maximum(m,1e-3)); g=np.where(g>1.05,1.05+(g-1.05)*.52,g); c=tint(lg+.10-.50*(1-k0)); web=np.clip((g+.22)/1.9,0,1.55)**gam
-        G=np.clip(blur(m,3.2*f),0,6)*.030+np.clip(blur(m,11*f),0,5)*.028+np.clip(blur(m,38*f),0,3)*.012; h=np.minimum(np.maximum(m-9,0),160); h=blur(h,4*f)*.055+blur(h,20*f)*.058; p=blur(pts,.50*max(K,.7))*1.9+blur(pts,1.9*K)*1.6
-        p=p/(1+soft*(.35*blur(p,2.5*K)+.65*blur(p,7*K)))**.78   # 星系团里亮度压一压，仍分得出一粒粒星系
-        o=(web*.95*(.12+.88*k1)*(.03+.97*k0**1.5))[...,None]*c+G[...,None]*(c*.6+fil*.4)*(.32*(.35+.65*k1)*(.12+.88*k0))+(p*.13*(.55+.45*k0))[...,None]*(c*.65+.35*C(1,.95,.9))+h[...,None]*gold*(.42*(.10+.90*k1)*k0); l=o.max(-1,keepdims=True)+1e-6; return o*(3.4*(1-np.exp(-l/3.4))/l)*dim,m
+        k1=L(90,520,w); k0=L(16,210,w); k2=L(500,3000,w); _tone(m,1+.42*k2,1+.35*k2); f=max(.55,.62/max(px/K,.02)**.30)*max(K,.4); h=np.empty_like(m); _over(m,h); p=np.empty_like(m); _mix(p,blur(pts,.50*max(K,.7)),1.9,blur(pts,1.9*K),1.6)
+        if soft: _grainy(p,blur(p,2.5*K),blur(p,7*K),soft,K)
+        o=np.empty((s.H,s.W,3),np.float32); _light(o,m,blur(m,3.*f),blur(m,10*f),blur(m,3.2*f),blur(m,11*f),blur(m,38*f),blur(h,4*f),blur(h,20*f),p,k0,k1,gam,dim,fil,mid,gold,core); return o,m
     def main(s,w,T=0.):
         """画面宽 w（Mpc）时的画面。T 不用：这时银幕一秒已是上亿年，动的只有镜头"""
         w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)),.72*L(170,420,w),1.9*L(150,420,w)*(1-.5*L(900,2600,w)),GYR*s.expo(w),.115*STREAK*min(K,1.))
         o,m=s.shade(s.acc.to_numpy(),s.st.to_numpy(),px,w,float(np.interp(np.log(w),np.log([60.,250.,900.,3500.]),[.30,.40,.70,1.02])),soft=.06+.95*(1-L(45,600,w))); b1=L(60,420,w)
-        th,r,xr=s.theta(w,D); u=np.clip(th/(np.pi/2),0,1)[...,None]; old=u**2.2
-        if b1>0: b,_=s.shade(s.bk.to_numpy(),s.sb.to_numpy(),px,w,1.05); b=blur(b,.7*K); q=np.clip(1-b[...,2:]/(b[...,:1]+1e-6),0,1)*.75; b=b*(1-q)+b.mean(-1,keepdims=True)*q*C(1.02,.96,1.10); o=o*(1-.12*b1)+b*(C(.46,.47,.66)*b1*(1-.45*k2))   # 更远的两层：暗一些、偏紫一些、略虚
+        th,r,xr=s.theta(w,D)
+        if b1>0: b,_=s.shade(s.bk.to_numpy(),s.sb.to_numpy(),px,w,1.05); _behind(o,blur(b,.7*K),b1,k2)
         if w<900: # 大小严格照真实比例缩，不随画面宽另外改；画面还窄时只把亮度压低，免得星系团像是在长大
             G=s.G.copy(); f=1/(1-kp*s.Gz/D); G[:,:2]*=f[:,None]; G[:,2]*=f; G[:,6]*=min(w/50.,1.)**1.2; g=np.zeros_like(o); lens.galaxies(g,G,px)
             if STREAK*s.expo(w)>0: s.tails(px,D,kp,GYR*s.expo(w)); t=s.tr.to_numpy(); g+=(blur(t,max(.6*K,.35))*.7+blur(t,1.8*K)*.5)*(.07*STREAK)
             o=o+g*(1-L(260,900,w))*(.28+.72*L(12,110,w))
-        o=o*(1+old*(C(1.08,.86,.72)-1))*(1-.25*u*u)   # 越往碗口看到的时代越早：略暗、偏暖
-        o+=C(.0014,.0021,.0056)*(th<np.pi/2+.0005)[...,None]
-        if xr<1e6/px: # 碗口：先让星系在最后几个像素里淡没，再是极细的一线余晖
-            e=np.clip((xr-r)/(2.5*K+1e-6),0,1)[...,None]; o*=e; q=(r-xr*.993)/(xr*.0065); R=np.exp(-q*q)+.30*np.exp(-(np.abs(r-xr*.988)/(xr*.030))**1.3); o+=(R*e[...,0])[...,None]*C(1.,.55,.30)*.05
-        b=np.minimum(o,7); return (o+blur(b,8*K)*.060+blur(b,28*K)*.045+blur(b,90*K)*.030).astype(np.float32)*1.11
+        _rim(o,th,r,xr,K,xr<1e6/px); b=np.minimum(o,7); _halo(o,blur(b,8*K),blur(b,28*K),blur(b,90*K)); return o

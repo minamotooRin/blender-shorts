@@ -2,7 +2,7 @@
 海浪分成六个波段，每段一张周期贴图，按深水色散关系前进；比两个像素还短的浪不再逐条画，只留下它们对反光的平均效果，所以拉远时不闪烁。
 荧光只在水被剪切的地方亮，一共三处来路：浪尖卷破的那一小片（亮一下，在浪背后拖着熄灭）；海流辐合成的窄带（锋面被涡旋卷成弯钩，风在水面排出一行行细纹）；以及动物的尾迹（pelagic.py）。其余的水是暗的。"""
 import os, numpy as np, cv2, scipy.fft as sf, taichi as ti
-from shortkit import tix, lens, lumen; from shortkit.stage import Shot; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, fbm2, fbm2l, rot2
+from shortkit import tix, lens, lumen; from shortkit.stage import Shot, fine; from shortkit.tix import v2, v3, v4, sat, ss, mix, noise2, fbm2, fbm2l, rot2
 import whale_motion as wm, pelagic
 C=lens.C; NB,NT=6,512; BANDS=[(.15,.6,.080,.9,1.),(.6,2.4,.056,.8,1.),(2.4,9.6,.046,.7,1.),(9.6,38.,.044,.6,.9),(38.,110.,.036,2.4,.35),(110.,210.,.020,2.62,.10)]     # 最短、最长波长（米）、坡度均方根、来向（弧度，去向的数学角）、方向散布
 LSC=[b[0]*NT/3.2 for b in BANDS]; az,el=np.radians(166),np.radians(50); LX,LY=float(np.cos(el)*np.cos(az)),float(np.cos(el)*np.sin(az)); HX,HY=float(np.cos(az)*.40),float(np.sin(az)*.40); SEA=(.0205,.0815,.157); PW=36.
@@ -21,7 +21,7 @@ class NightSea(Shot):
     CUE=(-1.2,1.,3.,5.,7.,9.6,12.1)      # 鱼群一齐转身的时刻（大迁徙开始后的秒数），与配乐对拍（1、3、5、7 秒）
     PATCH=.8      # 母子那一块的清晰度：占画面宽的几成
     def setup(s):
-        lumen.init(); W,H=s.W,s.H; s.SS=2 if s.ctx.q>=1 and W<=2000 else 1; s.w=ti.Vector.field(3,ti.f32,(NB,NT,NT)); s.vis=ti.field(ti.f32,NB); s.img=ti.Vector.field(3,ti.f32,(H,W)); s.L=ti.field(ti.f32,NB); s.L.from_numpy(np.array(LSC,np.float32)); s.F=[]; r=np.random.default_rng(8)
+        lumen.init(); W,H=s.W,s.H; s.SS=2 if s.ctx.q>=1 and fine(W,2000) else 1; s.w=ti.Vector.field(3,ti.f32,(NB,NT,NT)); s.vis=ti.field(ti.f32,NB); s.img=ti.Vector.field(3,ti.f32,(H,W)); s.L=ti.field(ti.f32,NB); s.L.from_numpy(np.array(LSC,np.float32)); s.F=[]; r=np.random.default_rng(8)
         for (a,b,rms,di,sp),L in zip(BANDS,LSC):
             kx,ky=np.meshgrid(np.fft.rfftfreq(NT,L/NT)*2*np.pi,np.fft.fftfreq(NT,L/NT)*2*np.pi); k=np.hypot(kx,ky); lam=2*np.pi/np.maximum(k,1e-9); e=np.exp(-((np.log(lam)-.5*np.log(a*b))/(.36*np.log(b/a)))**2)*(k>0); s1=np.sign(np.cos(np.arctan2(ky,kx)-di)); d=np.arctan2(ky,kx)-di; dd=np.arctan2(np.sin(d),np.cos(d)); fwd=np.cos(dd)>=0; dd=np.where(fwd,dd,np.pi-np.abs(dd)); D=np.exp(-(dd/(.25+.75*sp))**2)
             A=sf.rfft2(r.standard_normal((NT,NT)))*np.sqrt(e*D)/np.maximum(k,1e-9); gx=sf.irfft2(1j*kx*A,s=(NT,NT)); gy=sf.irfft2(1j*ky*A,s=(NT,NT)); A*=rms/np.sqrt((gx**2+gy**2).mean()); s.F.append((A.astype(np.complex64),kx,ky,(np.sqrt(9.81*k)*np.where(fwd,1,-1)).astype(np.float32),float(sf.irfft2(A,s=(NT,NT)).std())))

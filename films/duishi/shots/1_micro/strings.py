@@ -115,11 +115,10 @@ class Veil:
     def crowd(s,mode:ti.i32,n:ti.i32,ns:ti.i32,nt:ti.i32,q:ti.types.ndarray(dtype=ti.math.vec4,ndim=2),w:ti.f32):
         """一群闭弦。q[i]=(中心, 大小)、(四元数)、(种类, 此刻, 浓淡, 错开的量)、(拖尾, 绸的厚薄, 弦的亮度, 受光)"""
         px=w/s.W if mode==1 else w*s._ls[None]/s.LW
-        for c in ti.ndrange(n):
+        for c,i in ti.ndrange(n,ns):      # 每条弦上的每一点各是一个线程。只按弦分线程的话，显卡上同时只有几百个线程在跑，绝大多数核闲着
             A,Q,K,G=q[c,0],q[c,1],q[c,2],q[c,3]; k=ti.cast(K[0],ti.i32); now=K[1]; ds=s.L[k]/ns; dt=4*G[0]/nt; x,y,z,o=Q[0],Q[1],Q[2],Q[3]; f=ti.math.fract(K[1]*7.31+K[3])
             R=ti.Matrix([[1-2*(y*y+z*z),2*(x*y-z*o),2*(x*z+y*o)],[2*(x*y+z*o),1-2*(x*x+z*z),2*(y*z-x*o)],[2*(x*z-y*o),2*(y*z+x*o),1-2*(x*x+y*y)]])
-            for i in range(ns):
-                for j in range(nt): s.drop(mode,k,(i+f)*ds,now-(j+ti.math.fract(f+i*.618))*dt,now,G[0],px/A[3],G[1],G[2],ti.max(.004,1.1*px)/A[3],w,px,ds,dt,A.xyz,v3(0.,0.,0.),R,A[3],K[2],G[3])
+            for j in range(nt): s.drop(mode,k,(i+f)*ds,now-(j+ti.math.fract(f+i*.618))*dt,now,G[0],px/A[3],G[1],G[2],ti.max(.004,1.1*px)/A[3],w,px,ds,dt,A.xyz,v3(0.,0.,0.),R,A[3],K[2],G[3])
     @ti.kernel
     def comp(s,out:ti.types.ndarray(),tau:ti.types.ndarray(),rad:ti.types.ndarray()):
         for y,x in ti.ndrange(s.H,s.W):

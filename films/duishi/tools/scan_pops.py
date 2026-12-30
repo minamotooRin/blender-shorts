@@ -10,7 +10,8 @@
 输出按强度排序：帧、时刻、镜头、位置、大小、类型；另写 pops.csv，并把最强的几十处裁成“前一帧 | 这一帧 | 差”的小图（a 开头是一帧之内，b 开头是几帧之内），拼在 sheet.jpg 里。
 闪电、岸边亮起的灯、鲸眼的小跳动是有意的，会列出来，对照小图认一下即可。逐帧顺序解码，不跳读。
 要查的画面至少 960×540：更小的预览里星点不到五分之一个像素，自己就会一明一灭，太阳系以外的几段会列出一大片假的。"""
-import argparse, ast, collections, os, re, subprocess, sys
+import argparse, ast, collections, os, re, subprocess, sys, time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 os.environ.setdefault('OPENCV_IO_ENABLE_OPENEXR','1')
 HERE=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(HERE.parent.parent)]
@@ -20,6 +21,7 @@ NB,NS,NA=4,3,11      # 与前后各几帧相比；“留得住”看前后各几
 BOLT=('storm','airglow','earth')      # 有闪电的几段：忽然亮起来的多半是它，亮几帧到半秒才暗，往后排
 GAPS=(1,4)     # 与前一帧比，也与四帧以前比：有的东西是三四帧里长出来的，看上去一样突然
 LV=((1.6,.0110),(6.,.0045),(16.,.0022))      # 三级颗粒：每格相当于 960 宽画面的几个像素，以及肉眼刚能察觉的差（0-1）
+LEAD=40        # 分段同时查时，每段前后多看几帧
 BK=8           # 每块 8×8 格，隔 4 格取一块
 def warp(a,r,box=None): # 把宽 w0 的一帧换到宽 w1=w0·r 的画面里：绕正中缩小 r 倍，画外的部分记为 nan。box=(x0,y0,x1,y1)：只算这一块
     h,w=a.shape[:2]; x0,y0,x1,y1=box or (0,0,w,h); return cv2.warpAffine(a,np.float32([[r,0,(1-r)*(w-1)/2+r*x0],[0,r,(1-r)*(h-1)/2+r*y0]]),(x1-x0,y1-y0),flags=cv2.INTER_CUBIC|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT,borderValue=(np.nan,)*3)
@@ -97,13 +99,20 @@ def exe():
     import shutil
     if shutil.which('ffmpeg'): return 'ffmpeg'
     import imageio_ffmpeg; return imageio_ffmpeg.get_ffmpeg_exe()
-def video(p,W,H): # 顺序解码；缩小用面积平均
-    q=subprocess.Popen([exe(),'-v','error','-i',str(p),'-an','-vf',f'scale={W}:{H}:flags=area','-f','rawvideo','-pix_fmt','rgb48le','-'],stdout=subprocess.PIPE,bufsize=W*H*6)
+def video(p,W,H,f0=0,fps=0): # 顺序解码；缩小用面积平均。f0：从第几帧开始，按时间戳落在前后两帧正中间去找，原样逐帧送出，不补帧也不丢帧
+    q=subprocess.Popen([exe(),'-v','error',*(['-ss',f'{(f0-.5)/fps:.6f}'] if f0 else []),'-i',str(p),'-an','-fps_mode','passthrough','-vf',f'scale={W}:{H}:flags=area','-f','rawvideo','-pix_fmt','rgb48le','-'],stdout=subprocess.PIPE,bufsize=W*H*6)
     while True:
         b=q.stdout.read(W*H*6)
         if len(b)<W*H*6: break
         yield np.frombuffer(b,'<u2').reshape(H,W,3).astype(np.float32)/65535
     q.wait()
+def part(x): # 只查视频的一截，前后各多看几十帧，判断才和从头查到尾一样
+    p,W,H,f0,a,b,fps,vf,keep,thr,cuts,rg=x; cv2.setNumThreads(1); F=Film(HERE); s=Scan(lambda f:F.width((f+.5)/fps),lambda f:'|'.join(k for k,_ in F.layers((f+.5)/fps)),keep,thr,cuts); c=max(a-LEAD,0)
+    for i,v in enumerate(video(p,W,H,c,vf)):
+        f=f0+c+i
+        if c+i>=b+LEAD: break
+        if not rg or rg[0]<=(f+.5)/fps<rg[1]: s.add(f,v)
+    s.flush(); return [o for o in s.hits if f0+a<=o['f']<f0+b],i+1
 def looks(F,key): # 该段的成像参数，与 render.py 的 look() 相同
     g={}
     for n in ast.parse(next((HERE/'shots').glob(f"*/{F.key[key]['module']}.py")).read_text(encoding='utf-8')).body:
@@ -119,7 +128,7 @@ def layers(d,F,fps,W,rg): # 一段的层帧，各自成像
         if rg and not rg[0]<=(f+.5)/fps<rg[1]: continue
         v=grade.grade(np.nan_to_num(grade.load(str(p))),seed=f,**L((f+.5)/fps-t0)); h,w=v.shape[:2]; yield f,(v if w<=W else cv2.resize(v,(W,int(round(W*h/w))),interpolation=cv2.INTER_AREA))
 def main():
-    ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__); ap.add_argument('src',nargs='+'); ap.add_argument('--fps',type=float); ap.add_argument('--start',type=float,help='视频从全片第几秒开始；文件名里带区间的会自动认'); ap.add_argument('--range',help='只查全片的某一区间，单位秒，如 56-96'); ap.add_argument('--width',type=int,default=960,help='按多宽来查'); ap.add_argument('--top',type=int,default=40,help='列出并裁图的处数'); ap.add_argument('--thr',type=float,default=1.6,help='强度门槛，调低会列出更多'); ap.add_argument('--out',help='结果目录，默认在视频或层帧旁边'); a=ap.parse_args()
+    ap=argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,description=__doc__); ap.add_argument('src',nargs='+'); ap.add_argument('--jobs',type=int,help='同时开几个进程查视频，默认有几个核开几个'); ap.add_argument('--fps',type=float); ap.add_argument('--start',type=float,help='视频从全片第几秒开始；文件名里带区间的会自动认'); ap.add_argument('--range',help='只查全片的某一区间，单位秒，如 56-96'); ap.add_argument('--width',type=int,default=960,help='按多宽来查'); ap.add_argument('--top',type=int,default=40,help='列出并裁图的处数'); ap.add_argument('--thr',type=float,default=1.6,help='强度门槛，调低会列出更多'); ap.add_argument('--out',help='结果目录，默认在视频或层帧旁边'); a=ap.parse_args()
     F=Film(HERE); fps=a.fps or F.j['fps']; wid=lambda f:F.width((f+.5)/fps); nm=lambda f:'|'.join(k for k,_ in F.layers((f+.5)/fps)); rg=[float(x) for x in a.range.split('-')] if a.range else None; cuts=[int(round(q['t0']*fps)) for q in F.shots if q.get('cut')]; H=[]; n=0
     for p in map(Path,a.src):
         if p.is_dir():
@@ -130,12 +139,10 @@ def main():
             out=Path(a.out) if a.out else p.parent/(p.name+'_pops')
         else:
             m=re.search(r'_([\d.]+)-([\d.]+)s',p.stem); f0=int(round((a.start if a.start is not None else float(m[1]) if m else 0.)*fps)); s=Scan(wid,nm,a.top,a.thr,cuts); hh=int(round(a.width*F.j['height']/F.j['width']))//2*2
-            for i,v in enumerate(video(p,a.width,hh)):
-                f=f0+i; n+=1
-                if n%900==0: print(f'已查 {n} 帧',flush=True)
-                if rg and not rg[0]<=(f+.5)/fps<rg[1]: continue
-                s.add(f,v)
-            s.flush(); H+=s.hits; out=Path(a.out) if a.out else p.parent/(p.stem+'_pops')
+            q=cv2.VideoCapture(str(p)); N=int(q.get(cv2.CAP_PROP_FRAME_COUNT)); vf=q.get(cv2.CAP_PROP_FPS); q.release(); J=max(1,min(a.jobs or len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count(),N//200)); step=max(-(-N//(J*3)),200); X=[(p,a.width,hh,f0,x,min(x+step,N),fps,vf,a.top,a.thr,cuts,rg) for x in range(0,N,step)]; t0=time.time()
+            with ProcessPoolExecutor(J) as ex:
+                for i,(h,_) in enumerate(ex.map(part,X)): H+=h; n=X[i][5]; print(f'已查 {n} 帧  {time.time()-t0:.0f} 秒',flush=True)
+            out=Path(a.out) if a.out else p.parent/(p.stem+'_pops')
     out.mkdir(parents=True,exist_ok=True); [x.unlink() for x in out.glob('[ab][0-9][0-9]_*.jpg')]; H=[o for o in H if o['z']>a.thr*.5]; H.sort(key=lambda o:(o['gap'],-o['z'])); Q=[[o for o in H if o['gap']==g] for g in GAPS]
     T='序,帧,与几帧前比,秒,镜头,左,上,宽,高,颗粒,类型,强度,幅度(0-255),为平时的倍数,留住的比例'; R=[]
     for i,o in enumerate(H): b=o['box']; R.append(f"{i+1},{o['f']},{o['gap']},{(o['f']+.5)/fps:.2f},{o['name']},{b[0]:.3f},{b[1]:.3f},{b[2]-b[0]:.3f},{b[3]-b[1]:.3f},{'细中粗'[o['lv']]},{o['kind']},{o['z']:.1f},{o['amp']:.1f},{o['ratio']:.1f},{o['hold']:.2f}")

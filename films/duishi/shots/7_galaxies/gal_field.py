@@ -4,19 +4,19 @@ import numpy as np, cv2
 from numba import njit, prange
 from shortkit import lens
 KPC=3.0857e19; MPC=KPC*1e3; C=lambda *a:np.array(a,np.float32)
-@njit(fastmath=True,inline='always')
+@njit(fastmath=True,inline='always',cache=True)
 def _h(i,j,s):
     n=(i*73856093)^(j*19349663)^(s*83492791); n=(n^(n>>13))&0xffffffff; n=(n*(n*n*15731+789221)+1376312589)&0x7fffffff; return n/2147483648.
-@njit(fastmath=True,inline='always')
+@njit(fastmath=True,inline='always',cache=True)
 def _vn(x,y,s):
     a=np.floor(x); b=np.floor(y); f=x-a; g=y-b; i=int(a); j=int(b); f=f*f*(3-2*f); g=g*g*(3-2*g); return (_h(i,j,s)*(1-f)+_h(i+1,j,s)*f)*(1-g)+(_h(i,j+1,s)*(1-f)+_h(i+1,j+1,s)*f)*g
-@njit(fastmath=True)
+@njit(fastmath=True,cache=True)
 def _fb(x,y,s,n):
     r=0.; a=.5; t=0.
     for k in range(n): r+=a*_vn(x,y,s+k*17); t+=a; a*=.55; x,y=(x*.8-y*.6)*2.03+7.1,(x*.6+y*.8)*2.03+3.7
     return r/t*2-1
 # 星表各列：0-1 位置 2 盘标长或有效半径 3-4 长轴方位 5 轴比 6 面亮度 7 类型(0 旋涡 1 椭圆 2 不规则 3 高红移) 8 核球占比 9 旋臂数 10 旋开程度 11 旋向 12-14 盘色 15-17 核球色 18 尘埃 19 种子 20 权重
-@njit(fastmath=True)
+@njit(fastmath=True,cache=True)
 def _shade(G,g,u,v,rp,out):
     """u,v：以标长为单位、已转到长轴方向的坐标（未去倾斜）；rp：标长占多少像素"""
     ty=int(G[g,7]); q=G[g,5]; sd=int(G[g,19]); soft=.30/rp; I=G[g,6]; big=min(max((rp-1.6)/2.2,0.),1.)
@@ -47,7 +47,7 @@ def _shade(G,g,u,v,rp,out):
             e=(.34-q)/.34; tau+=big*e*2.6*G[g,18]*np.exp(-((v+.045)/(.055+.03*nz*.5))**2)*np.exp(-abs(u)/2.6)
     e0=np.exp(-.62*tau); e1=np.exp(-1.05*tau); e2=np.exp(-1.7*tau); old=d*.38
     out[0]=I*((d*arm*G[g,12]+hii*d*1.15+old*G[g,15]+bl*G[g,15])*e0); out[1]=I*((d*arm*G[g,13]+hii*d*.36+old*G[g,16]+bl*G[g,16])*e1); out[2]=I*((d*arm*G[g,14]+hii*d*.62+old*G[g,17]+bl*G[g,17])*e2)
-@njit(parallel=True,fastmath=True)
+@njit(parallel=True,fastmath=True,cache=True)
 def draw(img,G,px,cx=0.,cy=0.,smin=.5,ext=5.5):
     """把星表画进画面；px 为一个像素的大小（与星表同单位）。小于像素的星系按总光通量守恒画成软点；侧着的薄盘短轴也不许细过半个像素。
     小的在每个像素里取九个点求平均：只取像素正中一个点的话，细盘落在两行像素之间就看不见，画面一张开便一帧亮一帧暗"""
