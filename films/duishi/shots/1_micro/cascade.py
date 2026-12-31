@@ -115,13 +115,13 @@ class Cascade(Shot):
     def place(s,T,w): # 画面里有哪些视紫红质，各自的位置和微微的晃动
         lim=w*PAD*.5+4; M=s.M; vis=(np.abs(M[:,0])<lim)&(np.abs(M[:,1])<lim*s.H/s.W+3); vis[0]=True; idx=np.flatnonzero(vis); m=M[idx]; ph=s.ph[idx]; an=m[:,2]+.09*np.sin(T*1.7+ph[:,0])+.05*np.sin(T*3.9+ph[:,1]); wx=.22*np.sin(T*1.3+ph[:,2])+.14*np.sin(T*2.9+ph[:,3]); wy=.22*np.sin(T*1.1+ph[:,4])+.14*np.sin(T*3.3+ph[:,5]); wz=.16*np.sin(T*2.1+ph[:,0]); own=float(lens.sm(np.log(8.),np.log(20.),np.log(w))); sway=.12+.88*e_(12.,150.,w)      # 晃动的幅度跟着看得见的尺度走，近处只是微微颤
         return (idx,m,*[np.where(idx==0,q*(own*sway if k else 0.),m[:,2]+(q-m[:,2])*sway if k==0 else q*sway) for k,q in enumerate((an,wx,wy,wz))])
-    def bodies(s,t,w): # 转导蛋白：早就停在膜上，随画面放宽从四边露出来，慢慢靠近，启动时一亮，裂成两半散开；磷酸二酯酶稀疏地伏在膜上。返回 [(珠子 xyzr 与所属螺旋, 属性)]
+    def bodies(s,t,w): # 转导蛋白：早就停在膜上，随画面放宽从四边露出来，慢慢靠近，启动前后渐渐亮起、微微抬高，再裂成两半散开（起落都在一秒上下：若在十分之一秒里亮起来，软壳里的螺旋会像是凭空冒出来）；磷酸二酯酶稀疏地伏在膜上。返回 [(珠子 xyzr 与所属螺旋, 属性)]
         T=t+3; O=[]; lim=w*PAD*.5+6; gone=-.08*float(np.log(np.exp(-w/160/.08)+np.exp(-1/.08))); sway=.10+.90*e_(60.,200.,w)      # 散开的距离跟着画面宽长大，在画面上走得很慢；两百纳米以后就是真实的距离
         for i in range(16):
-            a=t-s.Gt[i]; sp=max(a,0.); go=(6.5*(np.sqrt(sp+.09)-.3)+3.2*sp)*gone; h=s.Ga[i]+.8*(np.sin(i)+(np.sin(T*.7+i)-np.sin(i))*sway); d=np.array([np.cos(s.Ga[i]+.7*np.sin(i)),np.sin(s.Ga[i]+.7*np.sin(i))]); hot=float(np.exp(-max(a,0)/.55)*(a>0)*(1-np.exp(-max(a,0)/.13))); lift=1.25*hot; far=s.Gp[i]/(np.hypot(*s.Gp[i])+1e-6)*3.5*(1-float(lens.sm(-2.2,0.,a)))
+            a=t-s.Gt[i]; sp=max(a,0.); sp*=float(lens.sm(0.,1.6,sp)); go=(6.5*(np.sqrt(sp+.09)-.3)+3.2*sp)*gone; h=s.Ga[i]+.8*(np.sin(i)+(np.sin(T*.7+i)-np.sin(i))*sway); d=np.array([np.cos(s.Ga[i]+.7*np.sin(i)),np.sin(s.Ga[i]+.7*np.sin(i))]); hot=float(np.exp(-max(a,0)/.7)*lens.sm(-.8,.7,a)); lift=.45*hot; far=s.Gp[i]/(np.hypot(*s.Gp[i])+1e-6)*3.5*(1-float(lens.sm(-2.2,0.,a)))
             for kk,(bd,sg) in enumerate(((s.al[i%3],1.),(s.be[(i+i//3)%3],-1.))):
                 bd=turnz(bd,s.Ra[i][kk]); c_,s_=np.cos(h),np.sin(h); x=bd[:,0]*c_-bd[:,1]*s_; y=bd[:,0]*s_+bd[:,1]*c_; off=d*sg*(2.15+go*(1.15 if sg>0 else .8)); wob=np.array([np.sin(T*1.9+i*2+sg),np.cos(T*1.6+i*3+sg)])*.35*sway
-                p=np.stack([s.Gp[i,0]+far[0]+off[0]+wob[0]+x,s.Gp[i,1]+far[1]+off[1]+wob[1]+y,bd[:,2]+1.75+lift],-1)+s.jit(len(bd),T+i,.05*sway); q=np.zeros((len(p),4)); q[:,0]=2.; q[:,1]=(.45+.80*float(lens.sm(np.log(12.),np.log(34.),np.log(w))))*np.exp(-max(a,0)/.8)*(a>0)*(1-np.exp(-max(a,0)/.12)); q[:,3]=.35+.5*((i*.618)%1); O.append((np.c_[p,bd[:,3:]],q))
+                p=np.stack([s.Gp[i,0]+far[0]+off[0]+wob[0]+x,s.Gp[i,1]+far[1]+off[1]+wob[1]+y,bd[:,2]+1.75+lift],-1)+s.jit(len(bd),T+i,.05*sway); q=np.zeros((len(p),4)); q[:,0]=2.; q[:,1]=(.45+.80*float(lens.sm(np.log(12.),np.log(34.),np.log(w))))*.6*hot; q[:,3]=.35+.5*((i*.618)%1); O.append((np.c_[p,bd[:,3:]],q))
         for i,c in enumerate(s.Pp):
             if abs(c[0])>lim+6 or abs(c[1])>lim*s.H/s.W+9: continue
             bd=turnz(s.pd[i%2],s.Rp[i]); b=.10*np.sin(T*.8+i); c_,s_=np.cos(b),np.sin(b); p=np.stack([c[0]+.5*sway*np.sin(T*.9+i)+bd[:,0]*c_-bd[:,1]*s_,c[1]+.5*sway*np.cos(T*.7+2*i)+bd[:,0]*s_+bd[:,1]*c_,bd[:,2]+1.9],-1)+s.jit(len(bd),T+i*1.3,.05*sway); q=np.zeros((len(p),4)); q[:,0]=1.55; q[:,3]=(i*.37)%1; O.append((np.c_[p,bd[:,3:]],q))

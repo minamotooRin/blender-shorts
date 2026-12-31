@@ -136,7 +136,7 @@ class Disc:
     def turn(s,X,Y,a): c,q=np.float32(np.cos(a)),np.float32(np.sin(a)); return c*X-q*Y,q*X+c*Y
     def __init__(s,path):
         z=np.load(path); k=np.abs(z['t']-605)>1; s.t=z['t'][k].astype(float); s.L=float(z['L']); s.LS=float(z['LS']); s.D=np.log(np.maximum(z['d'][k].astype(np.float32),2e-3)); s.A=z['age'][k]; s.S=z['star'][k];   # 605 那张快照的核心正好有一次爆发，留下一个生硬的圆环，跳过它，由前后两张插值
-        s.w=z['w']; s.r1=18.; s.T=Fast(1024,8,8); s.T3=np.stack(s.T.t); lumen.init(); s.T4=put(s.T3); s.c={}; s.wh=s.on=None; s.spin={}
+        s.w=z['w']; s.r1=18.; s.T=Fast(1024,8,8); s.T3=np.stack(s.T.t); lumen.init(); s.T4=put(s.T3); s.c={}; s.wh=s.on=s.near=None; s.spin={}
         rr=(np.arange(180)+.5)/10; s.rr=rr; vc=np.interp(rr,[0,.5,1,2,4,8,14,18],[60,188,188,196,233,252,236,228]); s.om=-vc/rr/977.8   # 物质转动（顺时针）
         r=np.random.default_rng(5); u=lambda n,h:r.gamma(2.,h,n).astype(np.float32); th=lambda n:r.uniform(0,2*np.pi,n).astype(np.float32)
         s.old=[u(2600000,3.4),th(2600000),np.minimum(r.pareto(2.6,2600000)+.5,7).astype(np.float32)]; k=s.old[0]<17.5; s.old=[a[k] for a in s.old]; q=np.sqrt(r.random(900000))*2.2; s.blg=[(r.gamma(1.4,.42,900000)).astype(np.float32),th(900000),np.minimum(r.pareto(2.6,900000)+.5,7).astype(np.float32)]
@@ -194,13 +194,18 @@ class Disc:
         h,w=X.shape; r,warm=q['r'],q['warm']; x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; A=1/px**2; go=lambda P:(lambda a:((a[0]-x0)*px,(y0-a[1])*px))(s.turn(*s.go(P,tm),s.rot)); B=lambda q,m:blur(q.astype(np.float32),max(m,.3))
         x,y=go(s.old); wt=at((warm*np.exp(r/3.4)*3.4**2*2*np.pi/len(s.old[0])).astype(np.float32),x,y); O=np.zeros((h,w),np.float32); splat1(O,x,y,(s.old[2]*wt/1.05/A).astype(np.float32)); x,y=go(s.blg); wt=at((np.where(r<3.2,warm,0)*.55).astype(np.float32),x,y); O2=np.zeros((h,w),np.float32); dn=.42**1.4*.8873; rb=s.blg[0]; pb=rb**.4*np.exp(-rb/.42)/dn/(2*np.pi*np.maximum(rb,1e-3)); splat1(O2,x,y,(s.blg[2]*wt/np.maximum(pb,2e-2)/len(rb)/1.05/A).astype(np.float32)); O=O*np.clip(1.15-.6*np.exp(-r/1.2),0,1)+O2*.5
         ar=np.pi*16.6**2; x,y=go(s.yd); wt=at(q['lagd'],x,y); yd=np.zeros((h,w),np.float32); splat1(yd,x,y,(s.yd[2]*wt*ar/len(wt)/1.42/A).astype(np.float32)); return B(O,.55*K),B(yd,.50*K)
-    def render(s,tm,X,Y,px,K,wide=1e3):
-        """返回 线性光、尘埃光深、暖光（用来遮背景）。wide：画面宽（千秒差距），决定颗粒现出几分"""
-        h,w=X.shape; q=s.base(tm,X,Y,px,K); r,Xn,Yn,tau,warm,blue,sf,clump,fine=(q[k] for k in ('r','Xn','Yn','tau','warm','blue','sf','clump','fine')); B=lambda q,m:blur(q.astype(np.float32),max(m,.3)); x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px
-        O,yd=s.grains(tm,X,Y,px,K,q); L1,L2=[(*s.turn(*l[:2],s.rot),*l[2:]) for l in s.lit(tm)]
-        yo=np.zeros((h,w),np.float32); splat1(yo,(L1[0]-x0)*px,(y0-L1[1])*px,(L1[2]*L1[3]).astype(np.float32)*K*K*(px/42.67/K)**1.2); ob=B(yo,.55*K)*.26+B(yo,1.5*K)*.22+B(yo,5*K)*.35
-        lens3=np.zeros((h,w,3),np.float32); lu=L2[2]; sg=np.maximum(.021*lu**.40*px,.55*K); lens._stars(lens3,(L2[0]-x0)*px,(y0-L2[1])*px,np.repeat((.16*lu**.42*L2[3]*2*np.pi*sg**2)[:,None],3,1).astype(np.float32),sg.astype(np.float32)); rgb=np.empty((h,w,3),np.float32)
-        _shine(s.T3,s.T.k,r,Xn,Yn,tau,warm,blue,q['lagd'],sf,clump,fine,O.astype(np.float32),yd,ob.astype(np.float32),lens3,float(wide),rgb); return rgb,tau,warm
+    def render(s,tm,X,Y,px,K,wide=1e3,near=1.,n=2):
+        """返回 线性光、尘埃光深、暖光（用来遮背景）。wide：画面宽（千秒差距），决定颗粒现出几分；near：太阳附近那些发光区画几分。
+        n：尘埃和气体每个像素横竖各取几个点求平均。盘面上的细丝比像素还细，只取正中一个点的话，画面一缩它们就一格亮一格暗"""
+        h,w=X.shape; x0,y0=X[0,0]-.5/px,Y[0,0]+.5/px; f=np.float32; o=[((a+.5)/n-.5)/px for a in range(n)]; Q=[s.base(tm,X+f(a),Y+f(b),px,K) for b in o for a in o]; q=Q[0] if n==1 else {k:sum(z[k] for z in Q)/f(n*n) for k in ('r','warm','lagd')}; B=lambda q,m:blur(q.astype(f),max(m,.3))
+        O,yd=s.grains(tm,X,Y,px,K,q); L1,L2=[(*s.turn(*l[:2],s.rot),*l[2:]) for l in s.lit(tm)]; g=lambda f:f.astype(np.float32)*K*K*(px/42.67/K)**1.2
+        yo=np.zeros((h,w),f); splat1(yo,(L1[0]-x0)*px,(y0-L1[1])*px,g(L1[2]*L1[3])); lens3=np.zeros((h,w,3),f); lu=L2[2]; sg=np.maximum(.021*lu**.40*px,.55*K); lens._stars(lens3,(L2[0]-x0)*px,(y0-L2[1])*px,np.repeat((.16*lu**.42*L2[3]*2*np.pi*sg**2)[:,None],3,1).astype(f),sg.astype(f)); open_=1.
+        if near>0: # 太阳附近的发光区和星团：旋臂一段里的那些，到这里接着缩小，随物质一起转，尘埃照样让开
+            if s.near is None: from neb_disc import local,CLEAR; s.near=(*local(),CLEAR)
+            N,C1,cl=s.near; go=lambda P:(lambda a:s.turn(np.cos(a)*P[:,0]-np.sin(a)*P[:,1],np.sin(a)*P[:,0]+np.cos(a)*P[:,1],s.rot))(np.interp(np.hypot(P[:,0],P[:,1]),s.rr,s.om)*(tm-600)); u,v=go(C1); splat1(yo,(u-x0)*px,(y0-v)*px,g(C1[:,2]*near)); u,v=go(N); r_=N[:,2]*px/1.35; sg=np.maximum(r_,.55*K).astype(f); a=2*np.pi*r_**2*near; put=lambda im,a:lens._stars(im,((u-x0)*px).astype(f),((y0-v)*px).astype(f),np.repeat(a[:,None],3,1).astype(f),sg); put(lens3,N[:,3]*N[:,4]*a); c=np.zeros((h,w,3),f); put(c,a); open_=1-cl*np.minimum(c[...,0],1.)
+        ob=(B(yo,.55*K)*.26+B(yo,1.5*K)*.22+B(yo,5*K)*.35).astype(f); O=O.astype(f); R=0; T=0
+        for z in Q: t=(z['tau']*open_).astype(f); rgb=np.empty((h,w,3),f); _shine(s.T3,s.T.k,z['r'],z['Xn'],z['Yn'],t,z['warm'],z['blue'],z['lagd'],z['sf'],z['clump'],z['fine'],O,yd,ob,lens3,float(wide),rgb); R=R+rgb/f(n*n); T=T+t/f(n*n)
+        return R,T,q['warm']
     nyo=.055; nh2=.030   # 点亮的比例，对应定稿样张里的星团与电离氢区个数
     def halos(s,o,X,Y,px,K,veil,g=1.):
         """银晕里的恒星。越往外越稀越暗，到 60 千秒差距自然没了，没有边"""

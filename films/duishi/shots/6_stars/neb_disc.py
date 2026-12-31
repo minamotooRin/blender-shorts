@@ -24,12 +24,17 @@ NEARBY=[(352.,425,165,.95,1.25),(9.,410,50,.55,.8),(316.,165,30,.12,.15),(233.,4
 REF=[(166.6,444,11,1.5),(353.0,430,17,1.0),(300.,520,14,.55),(158.3,1000,16,.8),(206.5,1310,18,.7),(104.,1400,20,.6),(28.,900,18,.5),(230.,1000,24,.45),(65.,700,15,.5),(330.,780,20,.5)]   # 反射星云：昴星团、蛇夫座 ρ、变色龙、英仙……
 TM=600.   # 用动力学模拟里的哪一刻（百万年）；“银河”一段从同一刻接着走
 WB=3.2   # 底图的最小范围（千秒差距）：比它窄的画面共用同一张底图
+SUB=((-.25,-.25),(.25,-.25),(-.25,.25),(.25,.25))   # 星云每个像素取四个点：气体的褶皱比像素还细，只取一个点的话，画面一缩它们就一格亮一格暗
+CLEAR=.85   # 空腔里的尘埃被吹走几成
+def local(): # 太阳附近的发光区与星团，换算成以银心为原点的千秒差距，供 gal_disc.py 接着画：拉到整个银盘时它们还在原处，只是缩小。返回 (x,y,半径,亮度,是否电离氢)、(x,y,星团光度)
+    a=[(*gal(l,d),R*.80,A*.62,1.) for l,d,R,A in HII]+[(*gal(l,d),R,A*.62,1.) for l,d,R,A,D in NEARBY]+[(*gal(l,d),R*.85,A*.42,0.) for l,d,R,A in REF]; c=[(*gal(l,d),A*4.) for l,d,R,A in HII]+[(*gal(l,d),A*.8) for l,d,R,A in REF]+[(*gal(l,d),A*1.6) for l,d,R,A,D in NEARBY if A>.35]
+    a,c=np.array(a),np.array(c); a[:,:3]/=KPC; c[:,:2]/=KPC; a[:,:2]-=GCK; c[:,:2]-=GCK; return a,c
 def smx(a,b,x): return float(lens.sm(a,b,x))
 @ti.data_oriented
 class Disc:
     def __init__(s,ctx,ss=1):
-        s.sp=Spin(ctx.film); s.R=ti.field(ti.f32,5); s.th,s.G=0.,np.array(GC); s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.g=GalDisc(ctx.cache/'gal_movie.npz'); s.big=s.near=s.sky=None; s.hz=starsea.Haze(s.W,s.H); s.q=None; s.qw=0.; s.im=ti.Vector.field(3,ti.f32,(s.H,s.W)); s.wh=None; s.wd=ti.field(ti.f32,()); s.tr=None; s.cl=field(CLOUD.reshape(-1,6))
-        s.bh,s.bw=int(s.H*1.25)+4,int(s.W*1.25)+4; s.b=ti.Vector.field(4,ti.f32,(s.bh,s.bw)); s.mg=int(round(s.W*.06)); s.BW,s.BH=s.W+2*s.mg,s.H+2*s.mg; s.tr=ti.Vector.field(4,ti.f32,(s.BH,s.BW)); s.lh,s.lw=s.BH//3+1,s.BW//3+1; s.l=ti.Vector.field(2,ti.f32,(s.lh,s.lw)); r=np.random.default_rng(8)
+        s.sp=Spin(ctx.film); s.R=ti.field(ti.f32,5); s.th,s.G=0.,np.array(GC); s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.g=GalDisc(ctx.cache/'gal_movie.npz'); s.big=s.near=s.sky=None; s.hz=starsea.Haze(s.W,s.H); s.q=None; s.qw=0.; s.im=ti.Vector.field(3,ti.f32,(s.H,s.W)); s.of=ti.Vector.field(2,ti.f32,()); s.wh=None; s.wd=ti.field(ti.f32,()); s.tr=None; s.cl=field(CLOUD.reshape(-1,6))
+        s.bh,s.bw=int(s.H*1.25)+4,int(s.W*1.25)+4; s.b=ti.Vector.field(4,ti.f32,(s.bh,s.bw)); s.mg=int(round(s.W*.06)); s.BW,s.BH=s.W+2*s.mg,s.H+2*s.mg; s.tr=ti.Vector.field(4,ti.f32,(s.BH,s.BW)); s.lh,s.lw=s.BH//3+1,s.BW//3+1; s.l=ti.Vector.field(3,ti.f32,(s.lh,s.lw)); r=np.random.default_rng(8)
         s.f1,s.f2,s.f3,s.f4=[ti.Vector.field(4,ti.f32,(s.BH,s.BW)) for _ in range(4)]; s.f5=ti.field(ti.f32,(s.BH,s.BW)); s.PN=7; z=[(max(s.BH>>k,1),max(s.BW>>k,1)) for k in range(s.PN)]; o=np.cumsum([0]+[h*w for h,w in z]); s.py=ti.Vector.field(2,ti.f32,int(o[-1])); s.po=ti.field(ti.i32,(s.PN,3)); s.pz=z
         s.po.from_numpy(np.array([(o[k],*z[k]) for k in range(s.PN)],np.int32)); s.NR=256; s.rg=ti.Vector.field(4,ti.f32,s.NR); s.rh=ti.Vector.field(4,ti.f32,s.NR); s.Lw,s.Lh=160,90; s.lg=ti.Vector.field(4,ti.f32,(s.Lh,s.Lw)); s.lr=ti.Vector.field(2,ti.f32,(s.Lh,s.Lw))
         s.neb=np.array([(*gal(l,d),R*.55,A) for l,d,R,A in HII],np.float32); s.rf=np.array([(*gal(l,d),R*.6,A) for l,d,R,A in REF],np.float32); rr=np.minimum(r.pareto(1.5,(64,90))*.45+.08,3.2); ph=r.uniform(0,6.2832,(64,90)); s.nb=np.array([(*gal(l,d),R,A) for l,d,R,A,_ in NEARBY if A>.35],np.float32); s.cz=np.stack([rr*np.cos(ph),rr*np.sin(ph)*.8,np.minimum(r.pareto(.85,(64,90))+.03,60),r.random((64,90))],-1)   # 中央密、外围疏，亮度相差上千倍
@@ -47,12 +52,15 @@ class Disc:
         fk=fw/KPC; B=max(WB,1.25*fk); nw=int(s.W*np.clip(.55+.70*smx(np.log(3.),np.log(9.),np.log(fk)),0,1.25)); nh=int(nw*9/16)
         go=fk>1.9; s.R[4]=float(go)      # 画面宽过这个数以后，底图每一帧跟着画面重算
         if s.q is None or go or abs(B-s.qw)>1e-6 or s.qr:
-            s.qr=go; s.g.rot=s.th if go else 0.; X,Y=lens.grid(nw,nh,B,*(-s.G/KPC if go else (-GCK[0],-GCK[1]))); px=nw/B; q=s.g.base(TM,X,Y,px,nw/1920); q['ha']=(.035*q['sf']*q['clump']*q['fine']*np.exp(-q['r']/12)).astype(np.float32); s.L=s.g.lit(TM); s.reg=s.regions(); s.q=q; s.qw=B; s.qg=(X,Y,px,nw,nh); a=np.zeros((s.bh,s.bw,4),np.float32); a[:nh,:nw]=np.stack([np.log(np.maximum(q['tau'],1e-3)),q['warm'],q['blue']+q['lagd']*.68,q['ha']],-1); s.b.from_numpy(a)
+            s.qr=go; s.g.rot=s.th if go else 0.; X,Y=lens.grid(nw,nh,B,*(-s.G/KPC if go else (-GCK[0],-GCK[1]))); px=nw/B; q=s.g.base(TM,X,Y,px,nw/1920); q['ha']=(.035*q['sf']*q['clump']*q['fine']*np.exp(-q['r']/12)).astype(np.float32); s.L=s.g.lit(TM); s.reg=s.regions(); s.own=np.arange(len(s.reg))<len(HII)+len(NEARBY)+len(REF); s.q=q; s.qw=B; s.qg=(X,Y,px,nw,nh); a=np.zeros((s.bh,s.bw,4),np.float32); a[:nh,:nw]=np.stack([np.log(np.maximum(q['tau'],1e-3)),q['warm'],q['blue']+q['lagd']*.68,q['ha']],-1); s.b.from_numpy(a)
         return s.q
     def regions(s):
         """全部发光区：星表里的电离氢区、反射星云，加上盘面模拟里被点亮的那些。列：x, y, 半径（光年）, 亮度, 类别（0 电离氢 1 反射）, 花纹编号, 壁的浓度"""
         L2=s.L[1]; a=[(*gal(l,d),R*.80,A*.62,0,i*7+3,1.) for i,(l,d,R,A) in enumerate(HII)]+[(*gal(l,d),R,A*.62,0,i*11+401,D) for i,(l,d,R,A,D) in enumerate(NEARBY)]+[(*gal(l,d),R*.85,A*.42,1,i*5+205,.25) for i,(l,d,R,A) in enumerate(REF)]
         x,y=(L2[0]+GCK[0])*KPC,(L2[1]+GCK[1])*KPC; b=np.stack([x,y,1.35*.021*L2[2]**.40*KPC,.16*L2[2]**.42*L2[3],0*x,600+np.floor(L2[4]*9973),.8+0*x],-1); return np.vstack([np.array(a),b]).astype(np.float32)
+    def clear(s,X_,Y_,Rp,near,v,k3):
+        """发光区把尘埃吹开了：画成空腔的那一份由着色器管，这里管其余的。空腔随画面缩小，尘埃不会回头把它盖住"""
+        c=np.zeros((s.lh,s.lw,3),np.float32); J=np.where(near&(v>0))[0]; r=Rp[J]*k3/1.35; sg=np.maximum(r,.55*s.K); lens._stars(c,((X_[J]+s.BW/2)*k3).astype(np.float32),((s.BH/2-Y_[J])*k3).astype(np.float32),((v[J]*2*np.pi*r**2)[:,None]*np.float32([0,0,1])).astype(np.float32),sg.astype(np.float32)); return c
     @ti.func
     def smp(s,u,v,nw,nh): # 三次卷积取样
         x=u*nw-.5; y=v*nh-.5; i=ti.floor(x); j=ti.floor(y); a=x-i; b=y-j; I=ti.cast(i,ti.i32); J=ti.cast(j,ti.i32); o=v4(0.,0.,0.,0.)
@@ -61,20 +69,26 @@ class Disc:
             for m in range(4): o+=s.b[ti.max(ti.min(J+n-1,nh-1),0),ti.max(ti.min(I+m-1,nw-1),0)]*wx[m]*wy[n]
         return o
     @ti.func
-    def pyr(s,x,y,l): # 尘埃密度的多级缩小图，(x,y) 为缓冲里的像素坐标，l 为级数：投影时一步跨得远，就取粗一级，不会漏掉细丝也不会闪
+    def bsp(s,o,h,w,u,v): # 二次 B 样条
+        a=ti.floor(u+.5); b=ti.floor(v+.5); p=u-a; q=v-b; I=ti.cast(a,ti.i32); J=ti.cast(b,ti.i32); A=v3(.5*(.5-p)**2,.75-p*p,.5*(.5+p)**2); B=v3(.5*(.5-q)**2,.75-q*q,.5*(.5+q)**2); r=v2(0.,0.)
+        for n in ti.static(range(3)):
+            for m in ti.static(range(3)): r+=s.py[o+ti.max(ti.min(J+n-1,h-1),0)*w+ti.max(ti.min(I+m-1,w-1),0)]*A[m]*B[n]
+        return r
+    @ti.func
+    def pyr(s,x,y,l): # 尘埃密度的多级缩小图，(x,y) 为缓冲里的像素坐标，l 为级数：投影时一步跨得远，就取粗一级，不会漏掉细丝；粗的几级先抹平再缩小、用 B 样条取，取到的影子不随格子对着哪儿而变，受光的尘墙才不会闪
         l=ti.max(ti.min(l,ti.cast(s.PN,ti.f32)-1.001),0.); i=ti.cast(l,ti.i32); f=l-i; r=v2(0.,0.)
         for k in range(2):
             n=ti.min(i+k,s.PN-1); o,h,w=s.po[n,0],s.po[n,1],s.po[n,2]; z=ti.pow(.5,ti.cast(n,ti.f32)); u=x*z-.5; v=y*z-.5; a=ti.floor(u); b=ti.floor(v); p=u-a; q=v-b; I=ti.cast(a,ti.i32); J=ti.cast(b,ti.i32); i0=ti.max(ti.min(I,w-1),0); i1=ti.max(ti.min(I+1,w-1),0); j0=ti.max(ti.min(J,h-1),0); j1=ti.max(ti.min(J+1,h-1),0)
-            r+=((s.py[o+j0*w+i0]*(1-p)+s.py[o+j0*w+i1]*p)*(1-q)+(s.py[o+j1*w+i0]*(1-p)+s.py[o+j1*w+i1]*p)*q)*(1-f if k==0 else f)
+            r+=(s.bsp(o,h,w,u,v) if n>0 else (s.py[o+j0*w+i0]*(1-p)+s.py[o+j0*w+i1]*p)*(1-q)+(s.py[o+j1*w+i0]*(1-p)+s.py[o+j1*w+i1]*p)*q)*(1-f if k==0 else f)
         return r
     @ti.kernel
     def _rho(s,fw:ti.f32,B:ti.f32,nw:ti.i32,nh:ti.i32,am:ti.f32,gx:ti.f32,gy:ti.f32,nr:ti.i32):
         """第一遍：只定“哪里有什么”。中层的尘墙和尘柱、前景的暗帘、空腔里的电离气体，都是世界里固定的函数"""
         px=fw/s.W
         for y,x in s.f1:
-            P=s.wld(v2((x-s.mg+.5)/s.W-.5,(s.H/2-(y-s.mg)-.5)/s.W)*fw); l=tex2c(s.l,(x+.5)/s.BW,(y+.5)/s.BH)
+            P=s.wld(v2((x-s.mg+.5+s.of[None][0])/s.W-.5,(s.H/2-(y-s.mg)-.5-s.of[None][1])/s.W)*fw); l=tex2c(s.l,(x+.5)/s.BW,(y+.5)/s.BH)
             w0=v2(fbm2l(P/420.+v2(3.1,.2),41,px/420.,9,.55),fbm2l(P/420.+v2(.7,5.3),43,px/420.,9,.55)); w1=v2(fbm2l(P/96.+w0*.6+v2(1.7,2.9),45,px/96.,8,.55),fbm2l(P/96.+w0*.6+v2(6.2,.4),47,px/96.,8,.55))
-            q=P+(w0*42.+w1*8.)*am; ta=v2(q[0]*.543+q[1]*.840,q[1]*.543-q[0]*.840); qa=v2(ta[0]*.52,ta[1]); qb=s.buf(q); b=s.smp(qb[0]/B+.5,.5-qb[1]/B*(ti.cast(nw,ti.f32)/nh),nw,nh); r=ti.sqrt((P[0]-gx)**2+(P[1]-gy)**2)/3261.56; tb=ti.exp(b[0]); warm=ti.max(b[1],0.); blue=ti.max(b[2],0.); ha=ti.max(b[3],0.); rf=l[1]
+            q=P+(w0*42.+w1*8.)*am; ta=v2(q[0]*.543+q[1]*.840,q[1]*.543-q[0]*.840); qa=v2(ta[0]*.52,ta[1]); qb=s.buf(q); b=s.smp(qb[0]/B+.5,.5-qb[1]/B*(ti.cast(nw,ti.f32)/nh),nw,nh); r=ti.sqrt((P[0]-gx)**2+(P[1]-gy)**2)/3261.56; tb=ti.exp(b[0]); warm=ti.max(b[1],0.); blue=ti.max(b[2],0.); ha=ti.max(b[3],0.); rf=l[1]; ha+=l[0]; clr=ti.min(l[2],1.)
             # 往下补的细节：三级脊线加对数正态的起伏，密处抽成细丝，疏处透亮
             r1=ridge2l(qa/250.+w0*.45,51,px/250.,10,.60); r2=ridge2l(qa/82.+w0*.4+w1*.22,53,px/82.,9,.60); r3=ridge2l(q/25.+w1*.45,55,px/25.,8,.68); c1=fbm2l(qa/310.+w0*.4,57,px/310.,10,.58); c2=fbm2l(q/52.+w1*.35,59,px/52.,8,.63)
             c4=fbm2l(q/15.+w1*.25,67,px/15.,8,.66)       # 最细的一档：气体的絮、尘墙边上的毛刺
@@ -94,7 +108,7 @@ class Disc:
                     z=u-1.02-.42*open+.62*n0+.62*(n1-.22)*(.15+.85*pl)+.30*(r3-.35)+.22*c2+.20*c1+.13*c4; wt=H[2]; f=ss(2.6,1.7,u); sz=ss(25.,170.,G[2]/px*1920./s.W); cv=(1-ss(-.02,mix(1.0,.24,sz),z))*wt*f; cav=ti.max(cav,cv); wall=ti.max(wall,ss(-.02,mix(.9,.20,sz),z)*mix(.30,1.,sz)*(1-ss(.8,1.8,u+.4*n0+.3*open))*wt*H[3]*(.10+.90*pl)*ti.max(.15+1.0*n1+.8*c2+2.6*r3*r3+.5*r2,0.)); g=G[3]*ti.exp(-(u/1.15)**2)*wt*f*(.30+.70*ss(mix(1.3,.75,sz),-.55,z))
                     if H[0]<1.5: gas+=g; teal+=g*H[0]*ss(1.25,.05,u-.25*open+.10*n0)
                     else: ref+=g
-            rm=tau*(1-.93*cav*am)+ti.max(wall,0.)*2.6*am
+            rm=tau*(1-.93*cav*am)*(1-CLEAR*clr)+ti.max(wall,0.)*2.6*am
             # 前景的暗帘与暗球：离镜头近，花纹更大、更软（不在焦点上），后面的光只从薄处和边缘透过来
             pf=P*.93+v2(311.,-127.); s1=ridge2l(pf/205.+w0*.7+v2(2.7,8.1),71,px/205.*2.2,7,.52); s2=fbm2l(pf/150.+w0*.5,73,px/150.*2.2,7,.55); s3=ridge2l(pf/61.+w1*.35,75,px/61.*2.4,6,.55); rf_=ti.max(s1*1.25+.62*s2-.36,0.)*(.5+1.7*s3)*2.4*mix(.0,1.,ss(150.,430.,R0+150.*w0[1]))*(1-ss(2600.,9000.,fw))
             wis=mix(1.,ti.exp(.9*c2+.5*c1)*(.22+1.35*ti.pow(r2,1.4)+.7*ti.pow(r3,1.4)),am)
@@ -105,7 +119,7 @@ class Disc:
         紫外光在最外一层就被吃掉，那层皮就是发红的电离前沿；从后往前叠：远处的星光和气体、中层尘墙、前景暗帘"""
         px=fw/s.W; wd=s.wd[None]
         for y,x in s.im:
-            Y,X=y+s.mg,x+s.mg; P=s.wld(v2((x+.5)/s.W-.5,(s.H/2-y-.5)/s.W)*fw); F1=s.f1[Y,X]; F2=s.f2[Y,X]; F3=s.f3[Y,X]; F4=s.f4[Y,X]; c1,c2,r2,r3=F3[0],F3[1],F3[2],F3[3]; r=ti.sqrt((P[0]-gx)**2+(P[1]-gy)**2)/3261.56
+            Y,X=y+s.mg,x+s.mg; P=s.wld(v2((x+.5+s.of[None][0])/s.W-.5,(s.H/2-y-.5-s.of[None][1])/s.W)*fw); F1=s.f1[Y,X]; F2=s.f2[Y,X]; F3=s.f3[Y,X]; F4=s.f4[Y,X]; c1,c2,r2,r3=F3[0],F3[1],F3[2],F3[3]; r=ti.sqrt((P[0]-gx)**2+(P[1]-gy)**2)/3261.56
             G=v4(0.,0.,0.,0.); Q=v2(0.,0.); u=(x+.5)/s.W*s.Lw-.5; v=(y+.5)/s.H*s.Lh-.5; a=ti.floor(u); b=ti.floor(v)
             for j,i in ti.static(ti.ndrange(2,2)): I=ti.max(ti.min(ti.cast(a,ti.i32)+i,s.Lw-1),0); J=ti.max(ti.min(ti.cast(b,ti.i32)+j,s.Lh-1),0); g=((u-a) if i else 1-(u-a))*((v-b) if j else 1-(v-b)); G+=s.lg[J,I]*g; Q+=s.lr[J,I]*g
             Ii=G[2]; dn=ti.sqrt(G[0]**2+G[1]**2)+1e-6; coh=dn/(Ii+1e-6); dx,dy=G[0]/dn,-G[1]/dn; Re=ti.max(Q[1],1.); tm_=ti.min(ti.max(Q[0]/px*.94,2.),.20*s.W); I0=ti.pow(Ii,1.35)/(1+.45*Ii)
@@ -140,7 +154,7 @@ class Disc:
         """恒星要用的：尘埃的透过率和恒星的疏密。连画面四周的余量一起算，画外的亮星照样取得到自己那一处的值，星芒先进画面时才不会忽明忽暗"""
         px=fw/s.W; wd=s.wd[None]
         for y,x in s.tr:
-            P=s.wld(v2((x-s.mg+.5)/s.W-.5,(s.H/2-(y-s.mg)-.5)/s.W)*fw); F1=s.f1[y,x]; F2=s.f2[y,x]; F4=s.f4[y,x]; c1=s.f3[y,x][0]; tau=F1[0]; rf=F1[1]; warm=F2[0]; blue=F2[1]
+            P=s.wld(v2((x-s.mg+.5+s.of[None][0])/s.W-.5,(s.H/2-(y-s.mg)-.5-s.of[None][1])/s.W)*fw); F1=s.f1[y,x]; F2=s.f2[y,x]; F4=s.f4[y,x]; c1=s.f3[y,x][0]; tau=F1[0]; rf=F1[1]; warm=F2[0]; blue=F2[1]
             s.tr[y,x]=v4(ti.exp(-.70*tau-.75*rf),ti.exp(-1.12*tau-1.10*rf),ti.exp(-1.75*tau-1.55*rf),(mix(.55,.10+.45*wd,am)+ti.min(warm*2.2+blue*2.2,1.8)*mix(1.,mix(.25+1.5*ss(-.55,.75,F4[0]+.5*c1),1.,wd),am)+.30*am*(1-wd)*ss(-.3,.9,F4[0])))
     def draw(s,w,T,stars=1.,gain=1.,TN=181.):
         """w：画面宽（米）；T：全片秒数，管转动；TN：脚本自己的钟，只管近处气体的翻动。返回线性光"""
@@ -152,11 +166,14 @@ class Disc:
         G=s.reg; sc=W/fw; gx,gy=s.scr(G[:,0],G[:,1]); X_=gx*sc; Y_=gy*sc; Rp=G[:,2]*sc; wt=lens.sm(5.*K,15.*K,Rp)*am; near=(np.abs(X_)<s.BW/2+3.4*Rp)&(np.abs(Y_)<s.BH/2+3.4*Rp); I=np.where(near&(wt>0))[0]
         if len(I)>s.NR: I=I[np.argsort(-wt[I]*Rp[I],kind='stable')[:s.NR]]
         ga=np.zeros((s.NR,4),np.float32); gb=ga.copy(); n=len(I); ga[:n]=G[I,:4]; gb[:n]=np.stack([np.where(G[I,4]>.5,2.,lens.sm(30.*K,170.*K,Rp[I])),G[I,5],wt[I],G[I,6]],-1); s.rg.from_numpy(ga); s.rh.from_numpy(gb)
-        l=np.zeros((s.lh,s.lw,3),np.float32); k3=s.lw/s.BW; J=np.where(near&(wt<1))[0]; sg=np.maximum(Rp[J]/1.35*k3,.55*K); a=G[J,3]*(1-wt[J])*2*np.pi*sg**2; lens._stars(l,((X_[J]+s.BW/2)*k3).astype(np.float32),((s.BH/2-Y_[J])*k3).astype(np.float32),(a[:,None]*np.eye(3,dtype=np.float32)[G[J,4].astype(int)]).astype(np.float32),sg.astype(np.float32)); s.l.from_numpy(l[...,:2])
+        l=np.zeros((s.lh,s.lw,3),np.float32); k3=s.lw/s.BW; J=np.where(near&(wt<1))[0]; sg=np.maximum(Rp[J]/1.35*k3,.55*K); a=G[J,3]*(1-wt[J])*2*np.pi*(np.where(s.own[J],Rp[J]/1.35*k3,sg))**2; lens._stars(l,((X_[J]+s.BW/2)*k3).astype(np.float32),((s.BH/2-Y_[J])*k3).astype(np.float32),(a[:,None]*np.eye(3,dtype=np.float32)[G[J,4].astype(int)]).astype(np.float32),sg.astype(np.float32)); s.l.from_numpy(l+s.clear(X_,Y_,Rp,near,1-wt*am,k3))
         lg,lr=_lights(np.c_[gx,gy,G[:,2:]].astype(np.float32),fw,H/W,s.Lw,s.Lh); s.lg.from_numpy(lg); s.lr.from_numpy(lr)
-        ac=1-smx(np.log(1.2e18),np.log(6e18),np.log(w)); s.wd[None]=smx(np.log(1700.),np.log(7000.),np.log(fw)); s._rho(fw,s.qw*KPC,nw,nh,am,*GC,n); D=s.f1.to_numpy()[...,:2]; z=[D]
-        for h_,w_ in s.pz[1:]: z.append(cv2.resize(z[-1],(w_,h_),interpolation=cv2.INTER_AREA))
-        s.py.from_numpy(np.concatenate([q_.reshape(-1,2) for q_ in z])); s._lit(fw,am,un,*GC,TN-176.,ac); s._thru(fw,am); o=s.im.to_numpy(); tb=s.tr.to_numpy(); tr=tb[s.mg:s.mg+H,s.mg:s.mg+W]; tb=lens.blur(tb,1.6*max(K,.6)); ts=lambda X,Y:_pick(tb,X+s.mg,Y+s.mg)      # 给恒星取值：先抹平一两个像素再插值，尘带边上的星才不会一格亮一格暗
+        ac=1-smx(np.log(1.2e18),np.log(6e18),np.log(w)); s.wd[None]=smx(np.log(1700.),np.log(7000.),np.log(fw)); o=0; tb=0
+        for of in SUB:
+            s.of[None]=of; s._rho(fw,s.qw*KPC,nw,nh,am,*GC,n); D=s.f1.to_numpy()[...,:2]; z=[D]
+            for h_,w_ in s.pz[1:]: z.append(cv2.resize(cv2.GaussianBlur(z[-1],(0,0),1.2),(w_,h_),interpolation=cv2.INTER_AREA))
+            s.py.from_numpy(np.concatenate([q_.reshape(-1,2) for q_ in z])); s._lit(fw,am,un,*GC,TN-176.,ac); s._thru(fw,am); o=o+s.im.to_numpy()/np.float32(len(SUB)); tb=tb+s.tr.to_numpy()/np.float32(len(SUB))
+        tr=tb[s.mg:s.mg+H,s.mg:s.mg+W]; tb=lens.blur(tb,1.6*max(K,.6)); ts=lambda X,Y:_pick(tb,X+s.mg,Y+s.mg)      # 给恒星取值：先抹平一两个像素再插值，尘带边上的星才不会一格亮一格暗
         a=smx(np.log(1.0e18),np.log(4e18),np.log(w)); l=starsea.level(w)      # a：从太阳附近的空处走进尘埃里
         if l>0: o=o+s.hz.draw(W,H,fw,s.th,s.O)*(l*(1-a+a*tr[...,:3]))
         pw=smx(np.log(6e19),np.log(2.6e20),np.log(w))

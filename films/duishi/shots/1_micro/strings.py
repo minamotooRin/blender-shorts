@@ -244,11 +244,10 @@ class Strings(Shot):
     @staticmethod
     def shutter(u,a,b): # 快门：慢慢收短，猛然放开，带一点回弹
         return float(1-sm(-a,-.02,u)**1.5) if u<0 else float(1-np.exp(-(u/b)**2)+.18*np.exp(-((u-2.2*b)/(.9*b))**2))
-    def fog(s,T,w): # 网外的雾：夸克四周的那一团，与下一段是同一个函数。钉在世界里，从网的边上往外才有
+    def fog(s,T,w): # 网外的雾：夸克四周的那一团，与下一段是同一个函数。钉在世界里，从网的边上往外才有；中间空出的那一块跟着世界一路缩小，缩到不足一个像素就自己没了
         import nucleon
         if s.core is None: f=s.ctx.film; f=getattr(f,'f',f); g=Inner(f,'gluon'); s.gl=g; s.core=nucleon.Core(Ctx(g,s.W,s.H,s.ctx.fps),g.key['gluon'])
-        m=FOG
-        if w<4000: X,Y=lens.grid(s.W,s.H,w); m=m*lens.sm(np.log(95.),np.log(420.),np.log(np.hypot(X/1.3,Y)+1.))[...,None]
+        X,Y=lens.grid(s.W,s.H,w); m=FOG*lens.sm(np.log(95.),np.log(420.),np.log(np.hypot(X/1.3,Y)+1.))[...,None]
         return s.core.frame(s.gl.c(T)-s.core.shot['t0'],w*U,tip=False)*m
     core=None; wide=0.
     def frame(s,t,w):
