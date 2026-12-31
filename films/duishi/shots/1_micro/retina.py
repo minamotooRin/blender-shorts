@@ -6,7 +6,7 @@
 依据：视杆端面与切迹、反光膜的多边形细胞和暗点（毛细血管穿过反光膜处）、中央无血管区、血红蛋白吸收光谱；光子命中与电信号的亮度是转译。"""
 import os, numpy as np, cv2, taichi as ti
 from shortkit import lumen, lens; from shortkit.noise import Tex, fbm as nfbm; from shortkit.stage import Shot, Ctx, Inner, detail; from shortkit.relief import *; from tissue import Tissue, KAPPA
-LOOK={'colour':[[0,{'ev':.9,'contrast':1.18,'sat':1.}],[3.,{'ev':.9,'contrast':1.18,'sat':1.1}]],'rods':[[0,{'ev':.9,'contrast':1.18,'sat':1.1}],[5.,{'ev':.9,'contrast':1.24,'sat':1.05}]],'neurons':[[0,{'ev':.9,'contrast':1.24,'sat':1.05}],[4.5,{'ev':.9,'contrast':1.24,'sat':.86}]],'capillaries':[[0,{'ev':.9,'contrast':1.24,'sat':.86}],[1.6,{'ev':.9,'contrast':1.24,'sat':.86}],[4.,{'ev':.9,'contrast':1.13,'sat':.97}]]}      # 开头与“信号级联”的收尾相同，末尾与鲸眼相同，中间反差略大；蓝绿色在血管一带最满，这里把饱和度压低一些
+LOOK={'colour':[[0,{'ev':.88,'contrast':1.18,'sat':1.}],[2.5,{'ev':.9,'contrast':1.18,'sat':1.0833}],[3.,{'ev':.9,'contrast':1.18,'sat':1.1}]],'rods':[[0,{'ev':.9,'contrast':1.18,'sat':1.1}],[5.,{'ev':.9,'contrast':1.24,'sat':1.05}]],'neurons':[[0,{'ev':.9,'contrast':1.24,'sat':1.05}],[4.5,{'ev':.9,'contrast':1.24,'sat':.86}]],'capillaries':[[0,{'ev':.9,'contrast':1.24,'sat':.86}],[1.6,{'ev':.9,'contrast':1.24,'sat':.86}],[4.,{'ev':.9,'contrast':1.13,'sat':.97}]]}      # 开头与“信号级联”的收尾相同，末尾与鲸眼相同，中间反差略大；蓝绿色在血管一带最满，这里把饱和度压低一些
 SIMS={'neurons':{'script':'sims/neurons.py','args':['{cache}/neurons.npz'],'makes':'neurons.npz'},'capillaries':{'script':'sims/capillaries.py','args':['{cache}/capillaries.npz'],'makes':'capillaries.npz'}}
 OD=(13200.,-7000.)      # 视神经乳头：神经纤维和血管都朝它汇拢，它自己藏在瞳孔缘后面
 def beat(T,P=1.5): # 心跳：流速与走过的路程
@@ -92,9 +92,9 @@ class Core:
             a,b=s.raw('a',s.t0),s.raw('b',s.t0); n=int(2560*CW/CX); m=int(n*9/16); y,x=(2560-m)//2,(2560-n)//2; c=b[y:y+m,x:x+n]; k=cv2.resize(a,(n,m),interpolation=cv2.INTER_AREA); s.n=np.array([c.mean(),k.std()/c.std(),k.mean()],np.float32)      # 两张的曝光对齐，此后一直用这一组数
             t=f.with_name(f'{f.stem}_{os.getpid()}.npz'); np.savez(t,n=s.n,a0=a.astype(np.float16),a=s.get('a',s.tb).astype(np.float16),b=s.get('b',s.tb).astype(np.float16)); os.replace(t,f)
         z=np.load(f); s.n=z['n']; s.end={k:z[k] for k in 'ab'}; r=f.with_name(f'{f.stem}_{W}.npy')
-        if not r.exists(): # 上一段收尾那一格在这个画幅下的平均亮度：曝光以它为准，接过去才没有明暗的跳变
-            X,Y=lens.grid(W,H,1.); w=film.width(s.t0); v=cascade.make(Ctx(s.g,W,H,30),s.q).frame(s.q['seconds'],w).mean(-1)/(1.06-.55*(X*X+Y*Y)); a=z['a0'].astype(np.float32); k=.5*w*1e6/CW; h,l=a.shape; t=r.with_name(f'{r.stem}_{os.getpid()}.npy'); np.save(t,np.float32(v.mean()/a[int(h*(.5-k)):int(h*(.5+k)),int(l*(.5-k)):int(l*(.5+k))].mean())); os.replace(t,r)
-        s.k=float(np.load(r))
+        if not r.exists(): # 上一段收尾那一格在这个画幅下的平均亮度和明暗分布：曝光以它为准，接过去才没有明暗的跳变。上一段的光池跟着画面走，这一段的钉在膜上，正中和四边差到一成，所以记下两者之比，交接后慢慢放开
+            X,Y=lens.grid(W,H,1.); w=film.width(s.t0); v=cascade.make(Ctx(s.g,W,H,30),s.q).frame(s.q['seconds'],w).mean(-1)/(1.06-.55*(X*X+Y*Y)); a=z['a0'].astype(np.float32); k=.5*w*1e6/CW; h,l=a.shape; t=r.with_name(f'{r.stem}_{os.getpid()}.npy'); c=a[int(h*(.5-k)):int(h*(.5+k)),int(l*(.5-k)):int(l*(.5+k))]; e=v.mean()/c.mean(); g=lambda q:lens.blur(cv2.resize(q.astype(np.float32),(192,108),interpolation=cv2.INTER_AREA),9.); np.save(t,np.r_[np.float32(e),(g(v)/(g(c)*e)).ravel()].astype(np.float32)); os.replace(t,r)
+        q=np.load(r); s.k=float(q[0]); s.even=cv2.resize(q[1:].reshape(108,192),(W,H),interpolation=cv2.INTER_CUBIC)[...,None]
     def raw(s,k,T): # 上一段的渲染器在全片第 T 秒的画面
         import cascade; c,x,y=(CW,2304,1296) if k=='a' else (CX,2560,2560)
         if k not in s.S: s.S[k]=(cascade.make if k=='a' else spread(cascade.make))(Ctx(s.g,x,y,30),s.q)
@@ -309,7 +309,8 @@ class Fundus:
     def lamp(s,w): # 照明很平滑，用一半的画幅算
         h=max(s.W//2,240); return cv2.resize(s.gl(h,h*s.H//s.W,w).astype(np.float32),(s.W,s.H),interpolation=cv2.INTER_LINEAR)
     def draw(s,T,w):
-        im=s.finish(s.view(T,w)*s.lamp(w),w); q=1-sm(lg(.40),lg(.62),lg(w*1e6))
+        im=s.finish(s.view(T,w)*s.lamp(w),w); q=1-sm(lg(.40),lg(.62),lg(w*1e6)); e=1-sm(s.core.t0,s.core.t0+2.5,T)
+        if e>0: im=im*(1+(s.core.even-1)*np.float32(e))
         return (im*(1+q*np.float32([-.015,0.,.02]))).astype(np.float32) if q>0 else im      # “信号级联”收尾时的银灰略微偏冷，一起带过来，再慢慢放开
 def in_pupil(shot,im,t,w,T):
     """鲸眼那一段的开头：瞳孔里看到的仍是同一片眼底，由瞳孔里的那团光照亮，一直缩小。焦点从眼底慢慢退到虹膜和角膜，血管先细后虚；t 是 gaze.py 按画面宽换算的先后，到 5 就是定稿画面本身；T 为全片秒数"""
