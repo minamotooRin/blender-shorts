@@ -36,7 +36,8 @@ def _develop(a,h1,h2,h3,o,ev,halo,sat,T,V,kv,LO,HI):
                 v=r0 if c==0 else r1 if c==1 else r2; bits[0]=min(max(l+(v-l)*sat,lo),hi); e=ib[0]; j=(((e>>23)-127-LO)<<12)+((e&0x7fffff)>>11); f=np.float32(e&0x7ff)*u; o[y,x,c]=T[j]*(one-f)+T[j+1]*f      # 浮点数的指数和尾数直接就是表里的格号
 @njit(fastmath=True,nogil=True,parallel=True,cache=True)
 def _grain(v,g,k):
-    H,W=g.shape; k=np.float32(k); a=np.float32(.35); b=np.float32(.9); one=np.float32(1); z=np.float32(0); t=np.float32(1/3)
+    H,W=g.shape; k=np.float32(k); a=np.float32(.3); b=np.float32(1.);      # 近黑处留一点底，只够把渐变打散、不出色带
+    one=np.float32(1); z=np.float32(0); t=np.float32(1/3)
     for y in prange(H):
         for x in range(W):
             m=(v[y,x,0]+v[y,x,1]+v[y,x,2])*t; d=g[y,x]*k*(a+b*np.sqrt(max(m*(one-m),z)))

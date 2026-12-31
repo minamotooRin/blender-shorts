@@ -61,6 +61,10 @@ class Local:
             u,v=X/.66,Y; T=s.d.T; u,v=u.astype(np.float32),v.astype(np.float32); n1,n2,n3=T(u,v,.055,1),T(u,v,.16,2),T(u,v,.42,3); r=np.sqrt(u*u+v*v)*(1+.035*n1+.012*n2)+.05; th=np.arctan2(v,u); ph=2*th-7.6*np.log(r)*.62+.8+.30*n1+.16*n2; a1=np.exp(2.2*(np.cos(ph)-1)); e=lambda c,q:np.exp(-((r-c)/q)**2); arm=(.75*a1*np.clip((r-2.5)/2.5,0,1)*np.exp(-r/9.5)+.62*e(10.6,1.5)*(.55+.45*a1)+.30*e(15.6,1.9)*(.4+.6*a1))*np.clip(.92+.26*n2+.24*n3,.25,1.8); l=z[...,:3].max(-1); tx=np.clip((l+.02)/(lens.blur(l,1.5*p)+.02),.35,2.6)[...,None]**1.25
             n=(np.exp(-r/2.1)*1.5+.26*np.exp(-r/6.5))[...,None]*C(1.08,.80,.52)+arm[...,None]*C(.66,.80,1.10)*.95; z[...,:3]=z[...,:3]*(1-d)+n*tx*np.clip((30.-r)/8.,0,1)[...,None]*1.05*d; z[...,3]*=1-.45*d
         z=cv2.resize(z,(a,b),interpolation=cv2.INTER_AREA).reshape(b,a,4)*k; o[sl]=o[sl]*(1-z[...,3:])+z[...,:3]*g
+def mist(r,w1=2200.,p=1.15,w0=300.):
+    """宇宙网在离银河 r 千秒差距处露出几成。只看它在世界里的位置，不看画面有多宽，所以网里每一颗星系从进画面起就是那个亮度，缩小途中不会在原地变亮；
+    最里面空着的一小片随画面一起缩小，那里本来就挤满了前面缩进来的星系。新的亮处一律从四边进来，缩没了的星系就化在它的弥散光里"""
+    d=np.maximum(2*r,1.); u=np.clip(np.log(d/w0)/np.log(3.),0,1); return (1+(w1/d)**(2*p))**-.5*u*u*(3-2*u)
 class Sky:
     """从银河刚离开画面边缘，一直到可观测宇宙收成一个圆：深空、本星系群、星系团、宇宙网，同一次曝光"""
     def __init__(s,ctx): s.ctx=ctx; s.W,s.H,s.K=ctx.W,ctx.H,ctx.K; s.l=s.deep=s.c=s.v=s.web=None
@@ -72,12 +76,16 @@ class Sky:
         if k>0: X,Y=lens.grid(W,H,fw,-GC[0],-GC[1]); s.l.d.halos(o,X,Y,W/fw,K,np.ones((H,W),np.float32),k)
         if fw>1500: # 后发座在右上，室女座在左下，银河居中；曝光与背后的深空一同放长。1500 时画面里还一个成员都没有
             g=S(np.log(fw/1500.)/np.log(2.5))*expo(fw)/expo(3000.); s.c=s.c or Coma(); s.v=s.v or Virgo(); s.c.paint(o,fw,5.*t,K,g); s.v.paint(o,fw,g*(1+2.2*S(np.log(fw/5000.)/np.log(3.))))      # 室女座的成员缩到一两个像素以后，曝光再放长一些，否则压不过背景
-        s.l.paint(o,t,W,H,K,w); o+=C(.0030,.0036,.0062); u=S(np.log(fw/72.)/np.log(30.)); b=np.minimum(o,6); o=o+lens.blur(b,9*K)*(.07-.01*u)+lens.blur(b,45*K)*(.06-.015*u)
-        if fw>5000: o=o*(1-S(np.log(fw/26000)/np.log(90000/26000)))+s.net(w,t)*S(np.log(fw/5000)/np.log(4.2))      # 宇宙网要在后发座入画时就跟着来，后面的星系团才会亮着从四边进来，不在画面里原地变亮
+        n=s.near(fw); s.l.paint(o,t,W,H,K,w); o+=C(.0030,.0036,.0062)*(1-n); u=S(np.log(fw/72.)/np.log(30.)); b=np.minimum(o,6); o=o+lens.blur(b,9*K)*(.07-.01*u)+lens.blur(b,45*K)*(.06-.015*u)
+        if fw>260: o=o*(1-S(np.log(fw/26000)/np.log(90000/26000)))+s.net(w,t,n)
         return o
-    def net(s,w,t): # 宇宙网：星系小到一个像素以下以后，由它的光点和弥散光接手；两者的星系是同一批点
+    def near(s,fw): X,Y=lens.grid(s.W,s.H,fw,0.,0.); n=mist(np.sqrt(X*X+Y*Y))[...,None].astype(np.float32); return n+(1-n)*S(np.log(fw/4e4)/np.log(4.))
+    def net(s,w,t,n=None): # 宇宙网：星系小到一个像素以下以后，由它的光点和弥散光接手；两者的星系是同一批点
         if s.web is None: from cosmos import Cosmos; s.web=Cosmos(s.ctx)
-        return s.web.main(w/MPC,t)
+        q=s.web.main(w/MPC,t); fw=w/KPC
+        if fw>=1.6e5: return q      # 露得少的那一小片到这里只剩画面的百分之一，已经全露出来；再往后的画面与定稿逐像素相同
+        n=s.near(fw) if n is None else n; m=np.median(q[::4,::4],(0,1))*2; k=s.W*min(.08,900./fw); q=q*n; f=C(.0030,.0036,.0062)
+        return q+(1-n)*np.maximum(lens.blur(np.minimum(q,m),k)/(lens.blur(n*np.ones(3,np.float32),k)+.12)-f,0)*.9      # 正中露得少的那一小片，由四周的弥散光匀过来补平（亮点和星系团不算）：看上去只是一片均匀的底光，没有一块发黑的圆
 class Space(Shot):
     """“本星系群”“后发座星系团”“长城与空洞”“宇宙网”“宇宙全貌”五段共用"""
     def setup(s): s.s=Sky(s.ctx); f=s.ctx.film; s.z=f.f.key['localgroup']['t0']

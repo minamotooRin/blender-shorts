@@ -10,7 +10,7 @@
 import numpy as np, taichi as ti, cv2
 from scipy.interpolate import CubicSpline; from scipy.spatial import Voronoi; from scipy.spatial.transform import Rotation as Ro
 from types import SimpleNamespace
-from shortkit import lens, lumen; from shortkit.stage import Shot, Ctx, Inner; from shortkit.silver import silver; from shortkit.tix import v2, v3, sat, ss
+from shortkit import lens, lumen; from shortkit.stage import Shot, Ctx, Inner, detail; from shortkit.silver import silver; from shortkit.tix import v2, v3, sat, ss
 LOOK={'foam_storm':{'ev':1.05,'contrast':1.2},'foam_desert':{'ev':1.05,'contrast':1.2},'landing':{'ev':1.05,'contrast':1.2}}      # 与“夸克”一段的成像参数不同，雾借过来时按 FOG 折算
 FOG=2.**(.1-1.05)
 FAR=900.     # 画面宽到多少 U 以后，弦网按这个宽度拍好，再缩小放回正中，直到成为一个点
@@ -30,7 +30,7 @@ sm=lambda a,b,x:float(lens.sm(a,b,x))
 class Veil:
     """沉积式渲染：世界面上每个 (σ,τ) 样点重量相同，等于按停留时间曝光；先沿光方向沉积一遍求自阴影，再沿视线沉积，分深度层合成"""
     def __init__(s,W,H,D=40,LD=28):
-        s.W,s.H,s.D,s.LD=W,H,D,LD; s.LW,s.LH=W//2,W//2
+        s.W,s.H,s.D,s.LD=W,H,D,LD; s.LW,s.LH=W//2,W//2; s.G=detail(W)      # 丝的疏密、弦的粗细按画面比例定：4K 与 1080p 是同一匹绸
         s.A=ti.Vector.field(3,ti.f32,(NK,NT)); s.B=ti.Vector.field(3,ti.f32,(NK,NT)); s.L=ti.field(ti.f32,NK)
         s.tau=ti.field(ti.f32,(D,H,W)); s.rad=ti.field(ti.f32,(D,H,W)); s.sh=ti.field(ti.f32,(LD,s.LH,s.LW))
         s.l=ti.Vector.field(3,ti.f32,3); s.pars(); s.setlight((-.80,.42,.42))
@@ -101,7 +101,7 @@ class Veil:
     def drop(s,mode,k,sg,ta,now,E,on,kap,core,cw,w,px,ds,dt,C,D,R,sc,fade,lit):
         X,T,V=s.pt(k,sg,ta); X+=D*ta; V+=D; p=(R@X*sc+C)/w; age=now-ta
         if ti.abs(p[0])<s._mx[None] and ti.abs(p[1])<s._my[None] and age>0:
-            z=ti.abs(p[2])/s._zh[None]; tr=s._th[None]*ti.exp(-age/E)*(1-ss(3.,4.,age/E))*kap*ti.max(1+s._lm[None]*s.silk(ta,V.norm()*sc/w*s.W),0.); W=(tr+core*ti.exp(-(age/cw)**2)/cw)*ss(0.,on,age)*(1-ss(s._zs[None],.98,z))*fade
+            z=ti.abs(p[2])/s._zh[None]; tr=s._th[None]*ti.exp(-age/E)*(1-ss(3.,4.,age/E))*kap*ti.max(1+s._lm[None]*s.silk(ta,V.norm()*sc/w*s.W/s.G),0.); W=(tr+core*ti.exp(-(age/cw)**2)/cw)*ss(0.,on,age)*(1-ss(s._zs[None],.98,z))*fade
             if W>0:
                 m=ds*dt*sc*sc/(px*px)*W
                 if mode==0: s.putl(p,m)
@@ -118,7 +118,7 @@ class Veil:
         for c,i in ti.ndrange(n,ns):      # 每条弦上的每一点各是一个线程。只按弦分线程的话，显卡上同时只有几百个线程在跑，绝大多数核闲着
             A,Q,K,G=q[c,0],q[c,1],q[c,2],q[c,3]; k=ti.cast(K[0],ti.i32); now=K[1]; ds=s.L[k]/ns; dt=4*G[0]/nt; x,y,z,o=Q[0],Q[1],Q[2],Q[3]; f=ti.math.fract(K[1]*7.31+K[3])
             R=ti.Matrix([[1-2*(y*y+z*z),2*(x*y-z*o),2*(x*z+y*o)],[2*(x*y+z*o),1-2*(x*x+z*z),2*(y*z-x*o)],[2*(x*z-y*o),2*(y*z+x*o),1-2*(x*x+y*y)]])
-            for j in range(nt): s.drop(mode,k,(i+f)*ds,now-(j+ti.math.fract(f+i*.618))*dt,now,G[0],px/A[3],G[1],G[2],ti.max(.004,1.1*px)/A[3],w,px,ds,dt,A.xyz,v3(0.,0.,0.),R,A[3],K[2],G[3])
+            for j in range(nt): s.drop(mode,k,(i+f)*ds,now-(j+ti.math.fract(f+i*.618))*dt,now,G[0],px*s.G/A[3],G[1],G[2],ti.max(.004,1.1*px*s.G)/A[3],w,px,ds,dt,A.xyz,v3(0.,0.,0.),R,A[3],K[2],G[3])
     @ti.kernel
     def comp(s,out:ti.types.ndarray(),tau:ti.types.ndarray(),rad:ti.types.ndarray()):
         for y,x in ti.ndrange(s.H,s.W):
@@ -243,10 +243,10 @@ class Strings(Shot):
         l=np.log10(w); K=float(np.interp(l,*s.EXPO))*sm(.02,.95,t)*sm(.02,.12,t); now=s.tau(t); v=s.v; un=sm(.15,1.7,t)      # 开头一秒：先亮起弦的前沿，绸面随后铺开
         q1,q2=s.shutter(t-s.T1,1.5,.30*back),s.shutter(t-s.T2,1.0,.24*back); zh=max(.42/(1+(w/125)**3)**(1/3),1.7/w+.10*(w<30)); e=min(zh,.6); v.set(zh=zh,ls=2*np.sqrt(.62**2+.4**2+zh**2),mx=.62+.3*e,my=.40+.3*e)
         v.set(kd=.55*K,ks=2.4*K,ks2=.75*K,amb=(.010+.05*(1-q1)**2)*K,ksh=.9*q1+.4*(1-q1),rim=(.12+.40*(1-q1)**2)*K)
-        px=w/s.W; pl=w*v._ls[None]/v.LW; core=.0045*(1+.9*sm(0.,.3,l)); cw=max(.004,1.1*px); C=s.cells(t,w); O=(0.,0.,0.); P2=tuple(s.P2)
+        px=w/s.W; pl=w*v._ls[None]/v.LW; core=.0045*(1+.9*sm(0.,.3,l)); cw=max(.004,1.1*px*v.G); C=s.cells(t,w); O=(0.,0.,0.); P2=tuple(s.P2)
         def sheet(m,k,t0,t1,E,q,C=O,D=O,now=now): # 一张世界面，只画曝光还够得着的那一段
             t0=max(t0,now-4*E); p=(px if m else pl)*.62; L=s.tab[k][2]
-            if t1-t0>1e-5: v.sheet(m,k,0.,L,t0,t1,int(np.clip(L/p,64,20000)),int(np.clip((t1-t0)/p*.8,4,9000)),now,E,px*1.3,.55/(.55+.45*q),core*(1+5*(1-q)),cw,w,v3(*C),v3(*D))
+            if t1-t0>1e-5: v.sheet(m,k,0.,L,t0,t1,int(np.clip(L/p,64,20000)),int(np.clip((t1-t0)/p*.8,4,9000)),now,E,px*v.G*1.3,.55/(.55+.45*q),core*(1+5*(1-q)),cw,w,v3(*C),v3(*D))
         for m in (0,1):
             v.clear(m); E=(.50-.10*sm(.25,.66,l)+.16*sm(.75,1.2,l))*(.016+.984*q1)*(.03+.97*un)
             for k in (0,1): sheet(m,k,-1e9,min(now,TM),E,q1)

@@ -195,7 +195,7 @@ class Near:
         H,W=o.shape[:2]; u=W*LY/w; gain=K*K*9*(1.6e17/w)**.22*(1e18/max(w,1e18))**1.7; hi=4.*(max(w,2e17)/2e17)**1.2; yr=s.when(w); X,Y=scr(s.X[:,0]+s.V[:,0]*yr,s.X[:,1]+s.V[:,1]*yr); X=X*u+W/2; Y=H/2-Y*u; f=s.f*a; v=(f>2e-3)&(X>-40)&(X<W+40)&(Y>-40)&(Y<H+40); X,Y,c,F=X[v],Y[v],s.c[v],f[v]; f=F*gain
         for e,sg in ((1.05,.72*max(K,.6)),(.26,np.clip(2.2*K*F**.16,1.,9*K)),(.20,np.clip(7*K*F**.20,1.,34*K))): lens.stars(o,X,Y,c*(f*e)[:,None],sg)
         b=np.where(F>hi)[0]
-        if len(b): lens.spikes(o,X[b],Y[b],c[b]*(f[b]*.034/K)[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.2,2,W*.030)*lens.sm(hi,2.3*hi,F[b]),.85*max(K,.6))
+        if len(b): lens.spikes(o,X[b],Y[b],c[b]*(f[b]*.034/max(K,K*K))[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.2,2,W*.030)*lens.sm(hi,2.3*hi,F[b]),.85*max(K,.6))
 @njit(parallel=True,fastmath=True,cache=True)
 def _lights(G,fw,ar,Lw,Lh):
     """粗网格上的光场：每处的光朝哪边来、有多强、离光源多远、光源的空腔多大。各个星团按 1/距离² 加权，连续变化"""

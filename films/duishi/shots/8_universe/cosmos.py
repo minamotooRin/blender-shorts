@@ -128,7 +128,7 @@ class Cosmos:
     def tails(s,px:ti.f32,D:ti.f32,kp:ti.f32,tl:ti.f32): # 看得出形状的那些星系，光迹带着各自的冷暖
         for I in ti.grouped(s.tr): s.tr[I]=ti.Vector([0.,0.,0.])
         for i in range(s.g.shape[0]):
-            a=s.g[i,0]; c=s.g[i,1]; q=a.xyz; f=1/(1-kp*q[2]/D); s.tail(s.tr,q,f,px,kp,D,tl,c.xyz*(ti.min(c[3],3.)*ti.min(a[3]/px/s.K*.9,2.2)))
+            a=s.g[i,0]; c=s.g[i,1]; q=a.xyz; f=1/(1-kp*q[2]/D); s.tail(s.tr,q,f,px,kp,D,tl,c.xyz*(ti.min(c[3],3.)*ti.min(a[3]/px/s.K*.9,2.2)*ti.max(s.K,1.)))
     def expo(s,w): # 快门开到现在，光迹长到了几成：约 4:15 开始，4:20 弦乐出发时渐快，4:28 众声汇成一个音时停住。之后一直不变
         x=np.log(w/19.3)/np.log(97.2/19.3); return float(np.clip(x,0,1)**2.4) if x<.97 else float(1-.0714*max(1.-(x-.97)/.06,0.)**2) if x<1.03 else 1.
     def theta(s,w,D): # 每个像素落在碗的哪一圈（弧度）；碗口之外返回大于 π/2 的值
@@ -136,13 +136,14 @@ class Cosmos:
     def shade(s,a,pts,px,w,sc,gam=2.9,soft=0.,dim=1.):
         """面密度变成光。a：五档密度各自的面密度；sc：各档平滑长度的倍数（点越密越不需要平滑）"""
         K=s.K; m=np.zeros((s.H,s.W),np.float32)
-        for k in range(5): m+=blur(a[...,k],max(HS[k]/px*sc*(1.6 if k==0 else 1.),.50))
+        q=max(K,1.)      # 画幅大时最少也按 1080p 的一个像素化开（连同撒点时摊到四格的那一点展宽）：下面取对数，点越尖，暗处的雾越亮
+        for k in range(5): m+=blur(a[...,k],float(np.hypot(max(HS[k]/px*sc*(1.6 if k==0 else 1.),.50*q),np.sqrt((q*q-1)/6))))
         k1=L(90,520,w); k0=L(16,210,w); k2=L(500,3000,w); _tone(m,1+.42*k2,1+.35*k2); f=max(.55,.62/max(px/K,.02)**.30)*max(K,.4); h=np.empty_like(m); _over(m,h); p=np.empty_like(m); _mix(p,blur(pts,.50*max(K,.7)),1.9,blur(pts,1.9*K),1.6)
         if soft: _grainy(p,blur(p,2.5*K),blur(p,7*K),soft,K)
         o=np.empty((s.H,s.W,3),np.float32); _light(o,m,blur(m,3.*f),blur(m,10*f),blur(m,3.2*f),blur(m,11*f),blur(m,38*f),blur(h,4*f),blur(h,20*f),p,k0,k1,gam,dim,fil,mid,gold,core); return o,m
     def main(s,w,T=0.):
         """画面宽 w（Mpc）时的画面。T 不用：这时银幕一秒已是上亿年，动的只有镜头"""
-        w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)),.72*L(170,420,w),1.9*L(150,420,w)*(1-.5*L(900,2600,w)),GYR*s.expo(w),.115*STREAK*min(K,1.))
+        w=min(w,FULL); W,H,K=s.W,s.H,s.K; px=w/W; kp=L(250,1500,w); D=BETA*w; k0=L(16,210,w); k2=L(500,3000,w); s.splat(px,D,kp,.030*(1-.35*L(500,3000,w)),K*K,L(60,420,w),.28+.30*k2,.30+.18*(1-L(60,500,w)),.72*L(170,420,w),1.9*L(150,420,w)*(1-.5*L(900,2600,w)),GYR*s.expo(w),.115*STREAK*min(K,1/K))      # 光迹按像素逐点铺：画幅大一倍，一条线占的像素只多一倍、面积却是四倍，星点已按面积补过，这里退回一半
         o,m=s.shade(s.acc.to_numpy(),s.st.to_numpy(),px,w,float(np.interp(np.log(w),np.log([60.,250.,900.,3500.]),[.30,.40,.70,1.02])),soft=.06+.95*(1-L(45,600,w))); b1=L(60,420,w)
         th,r,xr=s.theta(w,D)
         if b1>0: b,_=s.shade(s.bk.to_numpy(),s.sb.to_numpy(),px,w,1.05); _behind(o,blur(b,.7*K),b1,k2)

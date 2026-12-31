@@ -43,7 +43,7 @@ class Stars(Shot):
         put(X,Y,f,c)
         def rays(X,Y,f,c,k=1.): # 星芒只给够亮的；画面越宽，门槛越高，所以同时带芒的总是那么几颗
             F=f/gain; b=np.where((F>hi)&(X>-W*.1)&(X<W*1.1)&(Y>-H*.1)&(Y<H*1.1))[0]
-            if len(b): lens.spikes(o,X[b],Y[b],c[b]*(k*f[b]*.034/K)[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.2,2,W*.030)*sm_(hi,2.3*hi,F[b]),.85*max(K,.6))
+            if len(b): lens.spikes(o,X[b],Y[b],c[b]*(k*f[b]*.034/max(K,K*K))[:,None],np.clip(W*.0075*(F[b]/6.)**.42*1.2,2,W*.030)*sm_(hi,2.3*hi,F[b]),.85*max(K,.6))
         rays(X[:-1],Y[:-1],f[:-1],c[:-1])
         if sf>0: lens.spikes(o,X[-1:],Y[-1:],c[-1:]*1.5*sf*(sb/15)**.7,W*.0125*(sb/15)**.55,.8*max(K,.6))
         v=lsm(5e15,9e17,w)

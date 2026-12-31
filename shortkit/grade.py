@@ -6,7 +6,8 @@ from shortkit import fast
 def load(p):
     import OpenEXR; c=OpenEXR.File(p).channels(); a=c['RGB'].pixels if 'RGB' in c else c['RGBA'].pixels[...,:3] if 'RGBA' in c else np.stack([c[k].pixels for k in 'RGB'],-1)
     a=a.astype(np.float32); return a if np.isfinite(a).all() else np.nan_to_num(a)
-def grade(a,ev=0.,seed=0,halo=.045,grain=.018,contrast=1.12,vig=.16,sat=1.):
+GRAIN=.007      # 颗粒的轻重：中间调标准差约 1.4/255，近黑处约 .6。从前是 3.6 和 2，满屏都看得出噪点；再轻，暗部的渐变会出色带
+def grade(a,ev=0.,seed=0,halo=.045,grain=GRAIN,contrast=1.12,vig=.16,sat=1.):
     """曝光、镜头光晕、暗角、饱和、反差与胶片肩部、颗粒。算法在 fast.py，逐像素只走一遍"""
     v=fast.develop(a,ev,halo,contrast,vig,sat); fast._grain(v,fast.film_grain(*v.shape[:2],seed),grain); return v
 if __name__=='__main__':

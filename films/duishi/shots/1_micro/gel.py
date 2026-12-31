@@ -9,6 +9,12 @@ LS=np.array([-.80,.50,.36]); LS/=np.linalg.norm(LS)      # 侧光：左上方，
 LB=np.array([.46,-.40,-.80]); LB/=np.linalg.norm(LB)      # 逆光：从右下方的背后射过来
 NM=4      # 材质：0 分子的电子云，1 主链（浓的芯），2 侧链与水，3 裹着整个蛋白的水合层
 NS=7      # 景深分几层
+SUB=4      # 算光照的格子上下多厚，就在这个厚度里取几处平均；取一处的话，格子在细分子上滑过时会一明一暗
+def seat(B,edge): # 微粒落在景深的哪一层：多一列层号。靠近两层的交界时按远近分给两层，一层渐渐让给另一层，免得穿过交界的那一格里忽然变实、冒出一个亮点
+    e=np.asarray(edge,float); g=-np.diff(e); h=.3*np.minimum(np.r_[g[0],g],np.r_[g,g[-1]]); z=B[:,2]; O=[]
+    u=np.clip((z[:,None]-e)/h*.5+.5,0,1); u=u*u*(3-2*u); w=np.c_[u[:,:1],u[:,1:]*(1-u[:,:-1]),1-u[:,-1:]]      # u：在第几条交界之前占几成；w：分到各层的份
+    for q in range(len(e)+1): i=w[:,q]>1e-4; O.append(np.c_[B[i,:4],B[i,4]*w[i,q],np.full(i.sum(),q)])
+    return np.ascontiguousarray(np.concatenate(O),np.float32)
 @ti.data_oriented
 class Gel:
     def __init__(s,W,H,q=1.):
@@ -79,13 +85,15 @@ class Gel:
         return r
     @ti.kernel
     def bake(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),I:ti.types.ndarray(dtype=ti.i32,ndim=1),J:ti.types.ndarray(dtype=ti.i32,ndim=1)):
-        h=ti.max(s.q[6]/s.gn[0],.5*(s.q[9]-s.q[8])/s.gn[2])*1.1
+        dz=(s.q[9]-s.q[8])/s.gn[2]; h=ti.max(s.q[6]/s.gn[0],.5*dz)*1.1
         for K in ti.grouped(s.D):
-            p=s.gp(K); c=s.tile(p[0],p[1]); r=0.
-            if c>=0:
-                if J[c]<J[c+1]: d,G,at,ex,core,cd,st=s.field(p,c,P,Q,I,J,h); u=s.dens(d,core,h); r=u[0]+u[1]+u[2]+u[3]+.3*u[4]
-            if s.q[10]>0.: r+=s.q[11]*ss(h,-h-.2,p[2]-s.sheet(v2(p[0],p[1]))[0])
-            s.D[K]=r
+            p=s.gp(K); c=s.tile(p[0],p[1]); r=0.; z=p[2]; on=1 if c>=0 else 0
+            for m in range(SUB): # 一格上下各处都取到再平均：格子随画面放宽在物体上滑过时，总量不变，明暗才不会一格一闪
+                p[2]=z+((m+.5)/SUB-.5)*dz
+                if on==1:
+                    if J[c]<J[c+1]: d,G,at,ex,core,cd,st=s.field(p,c,P,Q,I,J,h); u=s.dens(d,core,h); r+=u[0]+u[1]+u[2]+u[3]+.3*u[4]; on=0 if ti.min(st,cd[0])>h+dz else 1      # 离什么都远，这一格是空的
+                if s.q[10]>0.: r+=s.q[11]*ss(h,-h-.2,p[2]-s.sheet(v2(p[0],p[1]))[0])
+            s.D[K]=r/SUB
     @ti.kernel
     def spread(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),a:ti.f32): # 画面宽到光照网格的一格比蛋白还粗时，逐点取样会漏：改成把每颗的质量摊进周围八格。a：换过来多少
         n=v3(s.gn[0],s.gn[1],s.gn[2]); c=v3(2*s.q[6]/n[0],2*s.q[7]/n[1],(s.q[9]-s.q[8])/n[2]); V=c[0]*c[1]*c[2]
@@ -112,6 +120,10 @@ class Gel:
             for x in ti.static(range(3)):
                 for e in ti.static((-1.,1.)): g=v3(0.); g[x]=e*ra; o+=s.gs(s.D,p+g)+.7*s.gs(s.D,p+g*2.3)
             s.Am[K]=ti.exp(-o*ra*.28)
+        for x,y in ti.ndrange(s.gn[0],s.gn[1]): # 上下相邻三层匀一匀：一层层的落差小了，物体在层与层之间时明暗就接得上
+            for f in ti.static((s.Ts,s.Tb,s.Am)):
+                a=f[x,y,0]
+                for z in range(s.gn[2]): b=f[x,y,z]; c=f[x,y,ti.min(z+1,s.gn[2]-1)]; f[x,y,z]=.25*a+.5*b+.25*c; a=b
     # ---------- 膜 ----------
     @ti.func
     def sheet(s,p): # 膜面的高低：液晶一样的双分子层，慢慢起伏
@@ -139,18 +151,19 @@ class Gel:
             s.t1[y,x]=v4(h-6.*hole,hole,id,0.)
         for y,x in s.Hm: px=s.q[0]/s.W; a=s.t1[y,x]; b=s.t1[y,ti.min(x+1,s.W-1)]; c=s.t1[y,ti.max(x-1,0)]; d=s.t1[ti.max(y-1,0),x]; e=s.t1[ti.min(y+1,s.H-1),x]; s.Hm[y,x]=v4(a[0],(b[0]-c[0])/(2*px),(d[0]-e[0])/(2*px),a[1])
     # ---------- 沿视线积分 ----------
+    # pr：物体边缘化开多宽、步子多细，按 1080p 的一个像素算。按 4K 的像素算的话，发亮的那层薄边会细一半，整张暗下去将近一成，步数也不够走到底
     @ti.kernel
     def march(s,P:ti.types.ndarray(dtype=ti.f32,ndim=2),Q:ti.types.ndarray(dtype=ti.f32,ndim=2),I:ti.types.ndarray(dtype=ti.i32,ndim=1),J:ti.types.ndarray(dtype=ti.i32,ndim=1),Z:ti.types.ndarray(dtype=ti.f32,ndim=2),ls:v3,lb:v3,edge:ti.types.ndarray(dtype=ti.f32,ndim=1)):
         H=(ls+v3(0.,0.,1.)).normalized(); ks,kb,ka,ksp,krm=s.q[20],s.q[21],s.q[22],s.q[23],s.q[24]; mem=s.q[10]
         for y,x in ti.ndrange(s.H,s.W):
-            px=s.q[0]/s.W; p0=v2((x+.5-s.W*.5)*px,(s.H*.5-y-.5)*px); c=s.tile(p0[0],p0[1]); z=-1e6; zb=1e6; T=1.; E=v2(0.,0.); wt=0.; sl=0; hm=s.Hm[y,x]; spot=mix(s.q[32],1.,ti.exp(-(p0.norm()/(.40*s.q[0]))**2)); any_=J[c]<J[c+1]
+            px=s.q[0]/s.W; pr=px*s.G; p0=v2((x+.5-s.W*.5)*px,(s.H*.5-y-.5)*px); c=s.tile(p0[0],p0[1]); z=-1e6; zb=1e6; T=1.; E=v2(0.,0.); wt=0.; sl=0; hm=s.Hm[y,x]; spot=mix(s.q[32],1.,ti.exp(-(p0.norm()/(.40*s.q[0]))**2)); any_=J[c]<J[c+1]
             for k in range(NS): s.S[k,y,x]=v4(0.)
             if any_: z=Z[c,0]; zb=Z[c,1]
             if mem>0.: z=ti.max(z,hm[0]+.1); zb=ti.min(zb,hm[0]-s.q[19])
             j=ti.math.fract(52.9829189*ti.math.fract(.06711056*x+.00583715*y)); skip=1
             for it in range(s.maxit):
                 if z<zb or T<.012: break
-                p=v3(p0[0],p0[1],z); cc=s.q[26]*ti.abs(z-s.q[27])*.35; h=.5*px+cc; dm=1e6; ds=1e6; d=ti.Vector([9.,9.,9.,9.]); G=ti.Matrix.zero(ti.f32,4,3); at=ti.Vector([0.,0.,0.,0.]); ex=at; core=0.
+                p=v3(p0[0],p0[1],z); cc=s.q[26]*ti.abs(z-s.q[27])*.35; h=.5*pr+cc; dm=1e6; ds=1e6; d=ti.Vector([9.,9.,9.,9.]); G=ti.Matrix.zero(ti.f32,4,3); at=ti.Vector([0.,0.,0.,0.]); ex=at; core=0.
                 if any_ and z<Z[c,0] and z>Z[c,1]:
                     d,G,at,ex,core,cd,st=s.field(p,c,P,Q,I,J,h)
                     dm=ti.min(dm,st-h)      # 离得远时，几个物体融在一起会鼓出来一点，步子留出余量
@@ -159,8 +172,8 @@ class Gel:
                     dm=ti.min(dm,cd[0]); ds=ti.min(ds,ti.max(.30*(cd[0]+2.2*cd[1]),.10*cd[1])) if cd[0]<1e-4 else ds
                 elif any_ and z>=Z[c,0]: dm=z-Z[c,0]+1e-4
                 if mem>0.: e=(z-hm[0]); dm=ti.min(dm,ti.max(e-h,0.)*.8+(1e-3 if e>h else 0.)); ds=ti.min(ds,.07*s.q[14] if e<h else 1e6)
-                if dm>1e-5: z-=ti.max(dm*.92,.7*px); skip=1; continue
-                ds=ti.max(ti.min(ds,s.q[25]*6.),.7*px)
+                if dm>1e-5: z-=ti.max(dm*.92,.7*pr); skip=1; continue
+                ds=ti.max(ti.min(ds,s.q[25]*6.),.7*pr)
                 if skip==1: skip=0; z-=ds*j; continue      # 刚进到东西里：起点错开不到一步，步子的印子才不会在表面上连成一圈圈细纹
                 r=s.dens(d,core,h); rm=0.; u=turn(p*s.q[16]*.42,3); u[2]+=s.q[17]*.35; cl=ti.max(1+s.q[33]*(1.1*n3(u,71)+.7*n3(u*2.3,72)),.15)      # 胶里面本来就有疏有密
                 for o in ti.static(range(4)): r[o]*=cl
@@ -203,10 +216,9 @@ class Gel:
             for d,e in ti.static(ti.ndrange(2,2)): r+=(a if d else 1-a)*(b if e else 1-b)*s.Fg[k,ti.max(ti.min(i0+d,s.gn[0]-1),0),ti.max(ti.min(j0+e,s.gn[1]-1),0)]
             s.S[k,y,x]+=r
     @ti.kernel
-    def motes(s,B:ti.types.ndarray(dtype=ti.f32,ndim=2),edge:ti.types.ndarray(dtype=ti.f32,ndim=1)): # 水里悬着的微粒：被光照到才亮，被前面的东西挡住就看不见。落在哪一层，就跟那一层一起虚化成光斑。B：x y z 半径（像素） 亮度
+    def motes(s,B:ti.types.ndarray(dtype=ti.f32,ndim=2)): # 水里悬着的微粒：被光照到才亮，被前面的东西挡住就看不见。落在哪一层，就跟那一层一起虚化成光斑。B：x y z 半径（像素） 亮度 层
         for n in range(B.shape[0]):
-            p=v3(B[n,0],B[n,1],B[n,2]); x=(p[0]/s.q[0]+.5)*s.W; y=s.H*.5-p[1]/s.q[0]*s.W; r=B[n,3]; sl=0; m=ti.cast(ti.ceil(r*2.6),ti.i32); i0=ti.cast(ti.floor(y),ti.i32); j0=ti.cast(ti.floor(x),ti.i32)
-            while sl<NS-1 and p[2]<edge[sl]: sl+=1
+            p=v3(B[n,0],B[n,1],B[n,2]); x=(p[0]/s.q[0]+.5)*s.W; y=s.H*.5-p[1]/s.q[0]*s.W; r=B[n,3]; sl=ti.cast(B[n,5],ti.i32); m=ti.cast(ti.ceil(r*2.6),ti.i32); i0=ti.cast(ti.floor(y),ti.i32); j0=ti.cast(ti.floor(x),ti.i32)
             e=B[n,4]*v2(.55*s.gs(s.Ts,p),1.1*s.gs(s.Tb,p))
             for i in range(ti.max(i0-m,0),ti.min(i0+m+1,s.H)):
                 for j in range(ti.max(j0-m,0),ti.min(j0+m+1,s.W)):
@@ -263,7 +275,7 @@ class Gel:
     maxit=260
     def draw(s,P,Q,w,zr,look,film=None,T=0.,G=None,coc=None):
         """P (n,8) 圆头圆柱；Q (n,5) 材质、深浅、芯、权重、激发；w 画面宽；zr (低, 高) 光照网格的上下界；look 参数。返回 (H,W,2)：侧光、逆光两份亮度"""
-        s.w=w; px=w/s.W; s.ts=int(np.clip(2**round(np.log2(max(look.get('cell',.05)/px,1.))),8,64)); s.pad=(int(np.ceil(.13*s.W/s.ts))*s.ts,int(np.ceil(.13*s.W/s.ts))*s.ts); s.tn=(-(-(s.W+2*s.pad[0])//s.ts),-(-(s.H+2*s.pad[1])//s.ts)); ok=Q[:,3]>.004; P=np.ascontiguousarray(P[ok],np.float32); Q=np.ascontiguousarray(Q[ok],np.float32); mk=np.array([3.*m[0] for m in look['mat']]+[0.]); I,J,Z,P=s.tiles(P,look.get('margin',.05)+2.*w/s.W+mk[Q[:,0].astype(int)])
+        s.w=w; px=w/s.W; s.ts=int(np.clip(2**round(np.log2(max(look.get('cell',.05)/px,1.))),8,64)); s.pad=(int(np.ceil(.13*s.W/s.ts))*s.ts,int(np.ceil(.13*s.W/s.ts))*s.ts); s.tn=(-(-(s.W+2*s.pad[0])//s.ts),-(-(s.H+2*s.pad[1])//s.ts)); ok=Q[:,3]>.004; P=np.ascontiguousarray(P[ok],np.float32); Q=np.ascontiguousarray(Q[ok],np.float32); mk=np.array([3.*m[0] for m in look['mat']]+[0.]); I,J,Z,P=s.tiles(P,look.get('margin',.05)+2.*w/s.W*s.G+mk[Q[:,0].astype(int)])
         M=np.zeros((NM,8),np.float32)
         for k,v in enumerate(look['mat']): M[k]=v
         s.M.from_numpy(M); g=lambda k,d:float(look.get(k,d)); mem=film or {}; q=[w,s.pad[0],s.pad[1],s.ts,s.tn[0],s.tn[1],.60*w,.60*w*s.gn[1]/s.gn[0],zr[0],zr[1],1. if film else 0.,mem.get('sig',.5),mem.get('z',0.),mem.get('amp',.5),mem.get('unit',1.),g('sigcore',60.),g('fr',8.),T,mem.get('hole',0.),mem.get('deep',3.),g('side',2.2),g('back',3.4),g('amb',.05),g('spec',.35),g('rim',1.6),g('ds',.01),g('coc',.03),g('zf',0.),mem.get('al',.3),mem.get('tr',.4),g('alcore',1.4),g('ruf',.10),g('pool',.45),g('milk',.55),max(5.*max(m[0] for m in look['mat']),.03)]
@@ -275,5 +287,5 @@ class Gel:
         zf=g('zf',0.); a=g('coc',.03)*s.W/w; cm=g('cmax',.030)*s.W; far=max(zr[1]-zf,zf-zr[0],1e-3); C=min(a*far,cm); e=np.array([1.,.55,.20,-.20,-.55,-1.])*C/a; edge=(zf+e).astype(np.float32); mid=np.array([1.35,.78,.37,.0,.37,.78,1.35])*C      # 层的切口按弥散圆的大小等分
         s.march(P,Q,I,J,Z,ti.Vector(LS),ti.Vector(LB),edge); f=g('fog',0.)
         if f>0: s.fog(f/w,edge); s.haze()
-        if look.get('dust',0.)>0: s.motes(s.dust(w,T,zf,look.get('persp',1.7),look['dust']),edge)
+        if look.get('dust',0.)>0: s.motes(seat(s.dust(w,T,zf,look.get('persp',1.7),look['dust']),edge))
         s.defocus(mid); return s.Nn.to_numpy()[...,:2]

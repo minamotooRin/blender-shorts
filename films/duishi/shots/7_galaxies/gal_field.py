@@ -90,8 +90,8 @@ def true_size(n,seed,L):
 DENS=60.      # 每平方百万秒差距里有几个照真实大小画的星系。各级都一样，一级传给下一级时个数才对得上
 _s01=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1)))
 class Deep:
-    """跨很多倍变焦的深空背景：每个倍频一张星表，越大的一级收进越亮越大的星系；画面张开时一级级接替，个数大致不变。
-    每一级正中央那一块，也就是上一级铺满的范围，不另撒新的，而是从上一级里挑：亮的留在原位、接着缩小，太暗的才让它淡没。所以没有星系会在画面里原地冒出来，新的一律从四边进来。
+    """跨很多倍变焦的深空背景：每个倍频一张星表，越大的一级收进越亮越大的星系；画面张开时一级级接上去，个数越来越多。
+    每一级正中央那一块，也就是上一级铺满的范围，不另撒新的，上一级的星系一颗不少全留下，接着缩小。所以没有星系会在画面里原地冒出来，也没有哪颗中途淡没：新的一律从四边进来，旧的越缩越小、越挤越密，最后化成一片光。每一级单位面积上的总光量相同，挤在一起也不会比四周亮。
     最小的一级宽 86 千秒差距，是银河背后的那几十粒；最大的一级宽九千万秒差距，已经是宇宙网"""
     def __init__(s,k0=-6,k1=5,L0=5600.,n=9000,seed=71,size=.80,web=None):
         s.L=[L0*2**k if k>-6 else 86. for k in range(k0,k1)]; s.G=[]
@@ -116,12 +116,7 @@ class Deep:
                 for x,y,R in ((6.9,-4.5,170.),(21.1,711.4,230.),(-135.3,713.9,90.)): G[(G[:,2]>np.where(G[:,7]==1,1.6,3.2))&(np.hypot(G[:,0]-x,G[:,1]-y)<R),0]=1e9
         s.N=[np.zeros(len(s.G[0]),np.int32)]      # 每个星系最早出现在哪一级
         for k in range(1,len(s.G)):
-            A,B=s.G[k-1],s.G[k]; h=s.L[k-1]; f=lambda G:G[:,6]*G[:,2]**2; c=(np.abs(B[:,0])<h/2)&(np.abs(B[:,1])<h*.28); t=np.sort(f(B[c]))[::-1]; i=np.where((np.abs(A[:,0])<h/2)&(np.abs(A[:,1])<h*.28))[0]; i=i[np.argsort(-f(A[i]))]; q=np.searchsorted(-f(A[i]),-t); n=0; J=[]
-            for x in q: # 按这一级该有的明暗分布，从亮到暗逐个对号
-                n=max(n,x)
-                if n>=len(i): break
-                J.append(i[n]); n+=1
-            J=np.array(J,int); s.G[k]=np.vstack([B[~c],A[J]]); s.N.append(np.r_[np.full((~c).sum(),k,np.int32),s.N[k-1][J]])
+            A,B=s.G[k-1],s.G[k]; h=s.L[k-1]; c=(np.abs(B[:,0])<h/2)&(np.abs(B[:,1])<h*.28); J=np.where((np.abs(A[:,0])<h/2)&(np.abs(A[:,1])<h*.28))[0]; s.G[k]=np.vstack([B[~c],A[J]]); s.N.append(np.r_[np.full((~c).sum(),k,np.int32),s.N[k-1][J]])
     def paint(s,im,px,gain=1.,cx=0.,cy=0.):
         W=im.shape[1]; w=px*W; e=expo(w); P=np.ones(len(s.L))      # P：某一级起头的星系，到眼下为止还缺多少没画满
         for k,(L,G) in enumerate(zip(s.L,s.G)):
